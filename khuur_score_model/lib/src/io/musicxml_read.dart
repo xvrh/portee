@@ -617,6 +617,10 @@ final class _BarReader {
   /// notes.
   final homes = <int, int>{};
 
+  /// The voices that cross staves outside tuplets. Their notes on another
+  /// staff than their home are a voice of their own there.
+  final split = <int>{};
+
   BarRecord read(XmlElement measure) {
     _findHomes(measure);
     for (final child in measure.childElements) {
@@ -733,19 +737,24 @@ final class _BarReader {
     return number;
   }
 
-  _Lane _lane(int voice, int staff, Source source) => lanes.putIfAbsent(
-    voice,
-    () => _Lane(
-      LaneRecord(
-        voice: voice,
-        staff: homes[voice] ?? staff,
-        voiceSource: source,
+  _Lane _lane(int voice, int staff, Source source) {
+    final home = homes[voice] ?? staff;
+    final away = staff != home && split.contains(voice);
+    return lanes.putIfAbsent(
+      away ? -(voice * 100 + staff + 1) : voice,
+      () => _Lane(
+        LaneRecord(
+          voice: voice,
+          staff: away ? staff : home,
+          voiceSource: source,
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   void _findHomes(XmlElement measure) {
     final counts = <int, Map<int, int>>{};
+    final inTuplets = <int>{};
     for (final note in measure.findElements('note')) {
       if (note.getElement('rest') != null) {
         continue;
@@ -754,6 +763,9 @@ final class _BarReader {
       final voice = _voice(note, staff);
       final byStaff = counts.putIfAbsent(voice, () => {});
       byStaff[staff] = (byStaff[staff] ?? 0) + 1;
+      if (note.getElement('time-modification') != null) {
+        inTuplets.add(voice);
+      }
     }
     for (final MapEntry(key: voice, value: byStaff) in counts.entries) {
       var home = byStaff.keys.first;
@@ -766,11 +778,20 @@ final class _BarReader {
       if (byStaff.length < 2) {
         continue;
       }
-      part.warnings.add(
-        Source(measure).warning(
-          'voice $voice crosses staves; drawn on staff ${home + 1}',
-        ),
-      );
+      if (inTuplets.contains(voice)) {
+        part.warnings.add(
+          Source(measure).warning(
+            'voice $voice crosses staves; drawn on staff ${home + 1}',
+          ),
+        );
+      } else {
+        split.add(voice);
+        part.warnings.add(
+          Source(measure).warning(
+            'voice $voice crosses staves; split into a voice on each',
+          ),
+        );
+      }
     }
   }
 
@@ -778,7 +799,14 @@ final class _BarReader {
   /// of them claim one voice slot.
   List<LaneRecord> _finishedLanes() {
     final kept = <LaneRecord>[];
-    for (final lane in lanes.values) {
+    // The notes a voice left on another staff come last, so the voices of
+    // that staff keep their slots.
+    for (final lane in [
+      for (final MapEntry(:key, :value) in lanes.entries)
+        if (key > 0) value,
+      for (final MapEntry(:key, :value) in lanes.entries)
+        if (key < 0) value,
+    ]) {
       while (lane.frames.isNotEmpty) {
         final frame = lane.frames.last;
         if (!frame.implicit) {

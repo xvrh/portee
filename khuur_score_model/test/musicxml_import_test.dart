@@ -2870,7 +2870,7 @@ void main() {
       expect(items(moved, 0), items(lined(''), 0));
     });
 
-    test('keeps a voice on its staff when a note crosses to the other', () {
+    test('draws a note that crosses to the other staff there', () {
       final score = imported(
         keyboard([
           [
@@ -2884,8 +2884,13 @@ void main() {
         ]),
       );
 
-      expect(items(score, 0), ['C5/quarter', 'G3/quarter', 'E5/half']);
+      expect(items(score, 0), ['C5/quarter', 'rest/quarter', 'E5/half']);
       expect(items(score, 0, staff: 1), ['C3/whole']);
+      expect(items(score, 0, staff: 1, slot: VoiceSlot.two), [
+        'gap 1/4',
+        'G3/quarter',
+        'gap 1/2',
+      ]);
     });
 
     test('keeps the staves apart when the file numbers no voices', () {
@@ -2929,32 +2934,64 @@ void main() {
         ]);
       });
 
-      test('a voice that crosses staves is drawn on the staff of most of '
-          'its notes', () {
+      test('a voice that crosses staves is split into a voice on each', () {
+        String cross(String pitch, int staff, [String more = '']) => note(
+          pitch,
+          4,
+          'quarter',
+          '$more<voice>1</voice><staff>$staff</staff>',
+        );
         final xml = keyboard([
           [
             grand,
-            note('C4', 4, 'quarter', '<voice>1</voice><staff>2</staff>'),
-            note('E5', 4, 'quarter', '<voice>1</voice><staff>1</staff>'),
-            note('F5', 4, 'quarter', '<voice>1</voice><staff>1</staff>'),
-            note('G5', 4, 'quarter', '<voice>1</voice><staff>1</staff>'),
+            cross('C4', 2),
+            cross('E5', 1),
+            cross('F5', 1),
+            cross('G5', 1),
           ],
         ]);
         final score = imported(xml);
 
         expect(items(score, 0), [
-          'C4/quarter',
+          'rest/quarter',
           'E5/quarter',
           'F5/quarter',
           'G5/quarter',
         ]);
+        expect(items(score, 0, staff: 1).first, 'C4/quarter');
+        expect(warned(xml), [
+          'voice 1 crosses staves; split into a voice on each',
+        ]);
+      });
+
+      test('a voice that crosses staves in a tuplet is drawn on the staff of '
+          'most of its notes', () {
+        String cross(String pitch, int staff, [String more = '']) => note(
+          pitch,
+          4,
+          'eighth',
+          '<time-modification><actual-notes>3</actual-notes>'
+              '<normal-notes>2</normal-notes></time-modification>'
+              '$more<voice>1</voice><staff>$staff</staff>',
+        );
+        final xml = keyboard([
+          [
+            grand.replaceFirst('>4</divisions>', '>12</divisions>'),
+            cross('C4', 2),
+            cross('E5', 1),
+            cross('F5', 1),
+            note('G5', 36, 'half', '<dot/><voice>1</voice><staff>1</staff>'),
+          ],
+        ]);
+
+        expect(items(imported(xml), 0).last, 'G5/half.');
         expect(warned(xml), ['voice 1 crosses staves; drawn on staff 1']);
       });
 
       test('a value with more dots than three, keeping the times', () {
         final xml = flute([
           [
-            opening(divisions: 8, beats: 4),
+            opening(divisions: 8),
             note('C5', 15, 'half', '<dot/><dot/><dot/><dot/>'),
             note('D5', 17, 'half'),
           ],
@@ -2969,9 +3006,7 @@ void main() {
       test('several meters at once, as one over their shortest unit', () {
         final xml = flute([
           [
-            opening(
-              more: '',
-            ).replaceFirst(
+            opening().replaceFirst(
               '<time><beats>4</beats><beat-type>4</beat-type></time>',
               '<time><beats>3</beats><beat-type>8</beat-type>'
                   '<beats>2</beats><beat-type>4</beat-type></time>',
