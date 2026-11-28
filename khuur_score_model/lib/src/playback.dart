@@ -82,7 +82,7 @@ final class PlaybackCompiler {
     List<(Moment, Moment)> held(_Fragment of, bool Function(StaffId) on) => [
       for (final timed in of.events)
         if (on(timed.ref.staff) &&
-            timed.event.articulations.contains(Articulation.fermata))
+            holdsPause(timed.event.articulations))
           (timed.onset, timed.onset + timed.duration),
     ];
     final holds = held(own, (staff) => !from.containsKey(staff));

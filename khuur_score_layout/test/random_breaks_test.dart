@@ -4,9 +4,9 @@ import 'package:khuur_score_layout/src/bar_layout.dart';
 import 'package:khuur_score_layout/src/breaking.dart';
 import 'package:khuur_score_layout/src/signatures.dart';
 import 'package:khuur_score_layout/src/style.dart';
-import 'package:khuur_score_model/khuur_score_model.dart';
 import 'package:test/test.dart';
 
+import '../../khuur_score_model/test/editor/editor.dart';
 import '../../khuur_score_model/test/random_edits.dart';
 import '../../khuur_score_model/test/support.dart';
 import 'support/fake_measurer.dart';

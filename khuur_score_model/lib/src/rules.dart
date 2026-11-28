@@ -123,8 +123,17 @@ String? stringProblem(Instrument instrument, int string) =>
     ? null
     : 'the instrument has no such string';
 
+/// The pauses, which hold time under them.
+const Set<Articulation> fermatas = {
+  Articulation.fermata,
+  Articulation.invertedFermata,
+};
+
+/// Whether [marks] hold a pause.
+bool holdsPause(Set<Articulation> marks) => marks.any(fermatas.contains);
+
 /// The only articulations a rest can carry.
-const Set<Articulation> restMarks = {Articulation.fermata};
+const Set<Articulation> restMarks = fermatas;
 
 /// Refuses rest [marks] that hold anything but a fermata.
 String? restMarksProblem(Set<Articulation> marks) =>

@@ -312,44 +312,6 @@ List<BarItem> placeChord(
   for (final drawable in plan._ink.drawables) BarItem(slice, staff, drawable),
 ];
 
-/// A note of [base] and [head] at [step] as it stands alone in its bar,
-/// against its own slice line. The head comes first, then its ledger
-/// lines, its stem and its flag. The stem is on the side its step gives a
-/// note with no other voice on its staff. The note is in no score, so
-/// nothing owns what it draws.
-List<Drawable> loneNote({
-  required DurationBase base,
-  required NoteHead head,
-  required int step,
-  required int lines,
-  required EngravingStyle style,
-}) {
-  final stem = _sideOfSteps(step, 1);
-  return _ChordInk.of(
-    heads: [
-      HeadPlan(
-        // Keys the ink's own table of head boxes, which nothing reads here.
-        id: const NoteId(0),
-        glyph: noteheadGlyph(base, head),
-        step: step,
-        column: 0,
-        ink: InkRole.notehead,
-      ),
-    ],
-    lines: lines,
-    stem: stem,
-    dots: 0,
-    flag: _flagOf(base, stem),
-    tremolo: 0,
-    stemming: _stemmingOf(base),
-    slashed: false,
-    scale: 1,
-    owner: null,
-    headOwner: (_) => null,
-    style: style,
-  ).drawables;
-}
-
 /// The grace chords of [plan], left of the principal at the style's grace
 /// scale, each with its stem up and its flag, and a slash through the stem
 /// of each acciaccatura, where the font's eighth flag puts it.

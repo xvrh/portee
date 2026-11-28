@@ -462,7 +462,7 @@ final class _Voices {
   }
 
   Set<Articulation> _restMarks(RestRecord rest) =>
-      rest.fermata ? const {Articulation.fermata} : const {};
+      Set.unmodifiable(rest.fermatas);
 
   Content _content(LaneItem item, LaneRecord lane) => switch (item) {
     ChordRecord() => _chord(item, lane),

@@ -94,6 +94,14 @@ SystemLayout assembleSystem(
     }
   }
 
+  final aligned = alignDynamics([
+    for (final (index, unit) in units.indexed)
+      if (unit case SingleBar(:final bar))
+        (of: bar, frame: frames[index])
+      else
+        null,
+  ], style: style);
+
   for (final (index, unit) in units.indexed) {
     final frame = frames[index];
     final heads = unit.first.heads;
@@ -108,7 +116,9 @@ SystemLayout assembleSystem(
       case SingleBar(:final bar):
         singles.add((bar: bar, frame: frame));
         for (final item in bar.items) {
-          final drawable = frame.place(item);
+          final drawable = frame
+              .place(item)
+              .shift(0, aligned.dynamics[item] ?? 0);
           drawables.add(drawable);
           addSignature(
             drawable,
@@ -159,6 +169,7 @@ SystemLayout assembleSystem(
         left: headEnd,
         right: leaveBy,
         style: style,
+        lines: aligned.hairpins,
       ),
     )
     ..addAll(

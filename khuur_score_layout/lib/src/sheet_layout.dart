@@ -5,7 +5,6 @@ import 'package:khuur_score_model/khuur_score_model.dart';
 import 'assembly.dart';
 import 'bar_layout.dart';
 import 'breaking.dart';
-import 'chords.dart' show loneNote;
 import 'drawable.dart';
 import 'geometry.dart';
 import 'hit.dart';
@@ -50,8 +49,7 @@ Box? _onTheBeat(SystemLayout system, EventRef ref) => system
 /// place through [systemCount], [tops] and [heightOf]. A system's drawables are
 /// assembled the first time [systemAt] is asked for it and kept by the system's
 /// key, so a view that shows five systems of a hundred assembles five.
-/// [hitTest], [signatureAt], [boundsOf], [caretOf], [selectionBoxes] and
-/// [playheadAt] assemble the systems they read and lay nothing out.
+/// [hitTest], [signatureAt], [boundsOf] and [playheadAt] assemble the systems they read and lay nothing out.
 ///
 /// Sheet space has its origin at the top-left of the header block, y down. The
 /// layout is a value to its readers. Nothing it reports ever changes.
@@ -307,22 +305,6 @@ final class SheetLayout {
         null => null,
       };
 
-  /// Where a note entered at [point] in [voice] would go, whatever is drawn
-  /// there. It is steps 1, 4 and 5 of [hitTest], so the hit has no target,
-  /// and it is null where [hitTest] is null.
-  ///
-  /// An editor asks this for a finger that is held on the sheet to place a
-  /// note. [hitTest] at a rest in the middle of its bar gives the rest's
-  /// onset, which is the start of the bar and far from the finger.
-  SheetHit? entryAt(
-    SpPoint point, {
-    VoiceSlot voice = VoiceSlot.one,
-    DurationBase grid = DurationBase.sixteenth,
-  }) => switch (_systemUnder(point)) {
-    (final system, final local) => _entryIn(system, local, voice, grid, null),
-    null => null,
-  };
-
   /// The system a tap at [point] belongs to, with the point in that
   /// system's space. Null where no system is and on a system without a
   /// staff.
@@ -409,30 +391,6 @@ final class SheetLayout {
         : systemAt(index).boundsOf(ElementOwner(ref))?.shift(0, tops[index]);
   }
 
-  /// The caret for [cursor] in sheet space. It is a box of no width at the
-  /// cursor's x, spanning its staff.
-  Box? caretOf(VoicePoint cursor) {
-    final index = systemOf(cursor.at.measure);
-    return index == null ? null : caretIn(index, cursor)?.shift(0, tops[index]);
-  }
-
-  /// The caret in the space of system [index], or null when the cursor is
-  /// on another system or a hidden staff. The overlay of one system tile
-  /// asks this for its own system.
-  Box? caretIn(int index, VoicePoint cursor) {
-    if (systemOf(cursor.at.measure) != index) {
-      return null;
-    }
-    final system = systemAt(index);
-    final staff = system.staffOf(cursor.staff);
-    final bar = system.barOf(cursor.at.measure);
-    if (staff == null || bar == null) {
-      return null;
-    }
-    final x = bar.time.xAt(cursor.at.offset);
-    return Box(x, staff.top, x, staff.top + staffHeight);
-  }
-
   /// The column over the playing [events] in the space of system [index],
   /// or null when none of them is drawn here.
   ///
@@ -488,154 +446,6 @@ final class SheetLayout {
       (_?, final bar?, _?) => Box(bar.left, 0, bar.right, 0),
       _ => null,
     };
-  }
-
-  /// The box of what is drawn for [preview], in sheet space: its head, its
-  /// ledger lines, its stem and its flag. Null when it is drawn nowhere (a
-  /// hidden staff, or a bar the score lacks).
-  Box? boundsOfPreview(NotePreview preview) {
-    final index = systemOf(preview.at.measure);
-    return index == null
-        ? null
-        : previewIn(index, preview)
-              .map((drawable) => drawable.bounds)
-              .fold<Box?>(null, (a, b) => a?.union(b) ?? b)
-              ?.shift(0, tops[index]);
-  }
-
-  /// The note of [preview] in the space of system [index]. The head comes
-  /// first, then the ledger lines it needs, its stem and its flag. Nothing
-  /// when its bar is on another system or its staff is hidden.
-  ///
-  /// The note is drawn as one that stands alone in its bar. Its head is at
-  /// the x of [caretIn], and its stem is on the side its step gives it. It
-  /// has no dot and no accidental, and nothing in the system moves for it.
-  /// A note entered there may get a beam, or a stem from its voice, that the
-  /// preview does not show.
-  List<Drawable> previewIn(int index, NotePreview preview) {
-    final system = systemAt(index);
-    final staff = system.staffOf(preview.staff);
-    final bar = system.barOf(preview.at.measure);
-    if (staff == null || bar == null) {
-      return const [];
-    }
-    final x = bar.time.xAt(preview.at.offset);
-    return [
-      for (final drawable in loneNote(
-        base: preview.base,
-        head: preview.head,
-        step: preview.staffStep,
-        lines: staff.lines,
-        style: style,
-      ))
-        drawable.shift(x, staff.top),
-    ];
-  }
-
-  /// Boxes to shade for [selection], in sheet space. An item asks the score
-  /// once for the system that draws it. A spanner gives a box on each
-  /// system it is drawn on.
-  List<Box> selectionBoxes(Selection selection) => switch (selection) {
-    ItemSelection(:final items, :final spanners) => [
-      for (final ref in items) ?boundsOf(ref),
-      for (final id in spanners) ..._spannerBoxes(id),
-    ],
-    _ => [
-      for (var index = 0; index < systemCount; index++)
-        for (final box in selectionIn(index, selection))
-          box.shift(0, tops[index]),
-    ],
-  };
-
-  /// Boxes to shade on system [index] for [selection], in system space. An
-  /// item gives its bounds, and so does a spanner for what it draws on the
-  /// system. A range gives one box from its start to its exclusive end
-  /// (which may be a bar's end) over the visible staves from `top` to
-  /// `bottom`, and no box when it holds nothing.
-  List<Box> selectionIn(int index, Selection selection) {
-    switch (selection) {
-      case NoSelection():
-        return const [];
-      case ItemSelection(:final items, :final spanners):
-        return [
-          for (final ref in items)
-            if (systemOfRef(ref) == index)
-              ?systemAt(index).boundsOf(ElementOwner(ref)),
-          for (final id in spanners)
-            ?systemAt(index).boundsOf(SpannerOwner(id)),
-        ];
-      case RangeSelection(:final from, :final to, :final top, :final bottom):
-        final first = systemOf(from.measure);
-        final ending = systemOf(to.measure);
-        if (first == null || ending == null) {
-          return const [];
-        }
-        // The end is exclusive. A range that ends at the very start of a
-        // system holds nothing of it, and would shade its clef and key.
-        final last =
-            ending > first &&
-                to.offset == Moment.zero &&
-                firstBarOf(ending) == to.measure
-            ? ending - 1
-            : ending;
-        if (index < first || index > last) {
-          return const [];
-        }
-        final covered = score.stavesBetween(top, bottom)?.toSet();
-        if (covered == null) {
-          return const [];
-        }
-        final system = systemAt(index);
-        final staves = [
-          for (final staff in system.staves)
-            if (covered.contains(staff.staff)) staff,
-        ];
-        if (staves.isEmpty) {
-          return const [];
-        }
-        // A continuation starts at its first bar's first point, after the
-        // clef and signatures, as a range starting there would.
-        final start = system.barOf(from.measure) ?? system.bars.first;
-        final end = system.bars.indexWhere((bar) => bar.measure == to.measure);
-        // A range to the start of a bar ends where the bar before it ends,
-        // short of the bar's clef before the barline and of the signatures
-        // it opens with.
-        final right = switch (end) {
-          -1 => system.bars.last.right,
-          > 0 when to.offset == Moment.zero => system.bars[end - 1].right,
-          _ => system.bars[end].time.xAt(to.offset),
-        };
-        final left = start.time.xAt(
-          start.measure == from.measure ? from.offset : Moment.zero,
-        );
-        // A range that ends where it starts, or before, holds nothing.
-        if (right <= left) {
-          return const [];
-        }
-        return [
-          Box(left, staves.first.top, right, staves.last.top + staffHeight),
-        ];
-    }
-  }
-
-  /// The boxes of what spanner [id] draws in sheet space, one on each system
-  /// from the one of its first bar to the one of its last. None when the
-  /// score lacks it.
-  Iterable<Box> _spannerBoxes(SpannerId id) sync* {
-    final spanner = score.spanners.where((s) => s.id == id).firstOrNull;
-    if (spanner == null) {
-      return;
-    }
-    final first = systemOf(spanner.first.measure);
-    final last = systemOf(spanner.last.measure);
-    if (first == null || last == null) {
-      return;
-    }
-    for (var index = first; index <= last; index++) {
-      if (systemAt(index).boundsOf(SpannerOwner(id)) case final box?) {
-        yield box.shift(0, tops[index]);
-      }
-    }
   }
 
   /// The playhead for [point] in sheet space. It is a box of no width

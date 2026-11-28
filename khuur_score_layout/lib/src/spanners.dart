@@ -13,12 +13,14 @@ import 'dart:math' as math;
 
 import 'package:khuur_score_model/khuur_score_model.dart';
 
+import 'bar_layout.dart' show BarLayout;
 import 'bar_space.dart';
 import 'chords.dart';
 import 'drawable.dart';
 import 'geometry.dart';
 import 'glyphs.dart';
 import 'ink.dart';
+import 'marks.dart' show dynamicDepth, dynamicMiddle, dynamicSpan;
 import 'slurs.dart';
 import 'smufl_font.dart';
 import 'spacing.dart';
@@ -714,6 +716,10 @@ List<SpannerPiece> spannerPieces(
         segments[index].$1,
         skylines[segments[index].$2],
         chords,
+        dynamics: [
+          ...view.staves[segments[index].$2].source.directions
+              .whereType<DynamicMark>(),
+        ],
         staff: segments[index].$2,
         barLength: view.column.length,
         times: times,
@@ -740,6 +746,7 @@ SpannerPiece _piece(
   SpannerSegment segment,
   Skyline sky,
   Map<EventId, PlacedChord> chords, {
+  required List<DynamicMark> dynamics,
   required int staff,
   required Length barLength,
   required List<Moment> times,
@@ -874,19 +881,33 @@ SpannerPiece _piece(
           ? text.measure(kind.text, style.specOf(TextRole.expression))
           : null;
       final room = _roomOf(kind, style, extent)!;
-      final (slice: fromSlice, dx: fromDx) = _lineStart(
+      // A hairpin starts after a dynamic at its start and stops before one
+      // at its end, so it can share the dynamic's line.
+      ({double left, double right})? dynamicAt(Moment at) => kind is Hairpin
+          ? switch (dynamics.where((d) => d.offset == at).firstOrNull) {
+              final dynamic? => dynamicSpan(dynamic.level, style.font),
+              null => null,
+            }
+          : null;
+      var (slice: fromSlice, dx: fromDx) = _lineStart(
         start,
         startChord,
         times,
       );
+      if (dynamicAt(start.at) case final span? when segment.startsHere) {
+        fromDx = math.max(fromDx, span.right + _lineGap);
+      }
       final untilSlice = segment.endsHere
           ? endChord?.slice ?? times.indexOf(end.at)
           : times.length - 1;
-      final untilDx = endChord != null
+      var untilDx = endChord != null
           ? _centre(endChord.plan)
           : segment.endsHere
           ? -_endPad
           : 0.0;
+      if (dynamicAt(end.at) case final span? when segment.endsHere) {
+        untilDx = math.min(untilDx, span.left - _lineGap);
+      }
       final x0 = xs[fromSlice] + fromDx;
       final x1 = xs[untilSlice] + untilDx;
       final clear = free(x0, x1);
@@ -983,8 +1004,12 @@ double _centre(ChordPlan plan) =>
     case Slur() || Glissando():
       return null;
     case Hairpin():
+      // Below the line it keeps room for a dynamic moved onto the line.
       final height = _hairpinOpening + defaults.hairpinThickness;
-      return (top: -height / 2, bottom: height / 2);
+      return (
+        top: -height / 2,
+        bottom: math.max(height / 2, dynamicDepth(font)),
+      );
     case OctaveLine(:final shift):
       return _glyphRoom(font, [
         _octaveGlyph(shift),
@@ -1091,6 +1116,7 @@ List<Drawable> placeSpanners(
   required double left,
   required List<double> right,
   required EngravingStyle style,
+  Map<SpannerOwner, double> lines = const {},
 }) => [
   for (final run in _runs(bars))
     ..._placeRun(
@@ -1098,8 +1124,115 @@ List<Drawable> placeSpanners(
       left: left,
       right: right[run.first.piece.from.staff],
       style: style,
+      line: lines[run.first.piece.owner],
     ),
 ];
+
+/// The line each hairpin of a system is drawn on, and how far down each
+/// dynamic moves to stand on it, as Verovio does.
+///
+/// A hairpin joins the dynamics at the slice it starts at, at the slice it
+/// ends at and at the slice after that, where its last note ends when
+/// nothing else starts on the staff before. A slice at the bar's end is
+/// the next bar's first. A hairpin that starts where another ends joins
+/// that one. Every
+/// hairpin and dynamic so joined, on one staff, shares the line of the one
+/// that lies farthest below: a hairpin's middle, a dynamic's
+/// [dynamicMiddle]. Nothing moves up, so nothing comes nearer the notes.
+/// A dynamic joined to no hairpin stays where its bar put it.
+///
+/// [bars] are the system's units in order, null for a multi-measure rest,
+/// which joins nothing across it.
+({Map<SpannerOwner, double> hairpins, Map<BarItem, double> dynamics})
+alignDynamics(List<Framed<BarLayout>?> bars, {required EngravingStyle style}) {
+  final middle = dynamicMiddle(style.font);
+  final parent = <Object, Object>{};
+  Object find(Object node) {
+    var root = node;
+    while (parent[root] != null && parent[root] != root) {
+      root = parent[root]!;
+    }
+    return root;
+  }
+
+  void join(Object a, Object b) => parent[find(a)] = find(b);
+
+  final dynamicYs = <BarItem, double>{};
+  for (final (index, bar) in bars.indexed) {
+    if (bar == null) {
+      continue;
+    }
+    for (final item in bar.of.items) {
+      if (bar.frame.place(item) case GlyphDraw(
+        :final origin,
+        ink: InkRole.dynamics,
+      )) {
+        dynamicYs[item] = origin.y + middle;
+        join(item, (index, item.slice, item.staff));
+      }
+    }
+  }
+  final runs = _runs([
+    for (final bar in bars.nonNulls) (of: bar.of.spanners, frame: bar.frame),
+  ]).where((run) => run.first.piece.kind is Hairpin).toList();
+  final indexOf = {
+    for (final (index, bar) in bars.indexed)
+      if (bar != null) bar.frame: index,
+  };
+  final centres = <SpannerOwner, double>{};
+  for (final run in runs) {
+    final first = run.first;
+    final last = run.last;
+    final owner = first.piece.owner;
+    final staff = first.piece.from.staff;
+    centres[owner] = _hairpinCentre(run, style);
+    if (first.piece.startsHere) {
+      join(owner, (indexOf[first.frame]!, first.piece.from.slice, staff));
+    }
+    if (last.piece.endsHere) {
+      final index = indexOf[last.frame]!;
+      final end = last.frame.xs.length - 1;
+      for (final slice in {
+        last.piece.until.slice,
+        last.piece.until.slice + 1,
+      }) {
+        join(
+          owner,
+          slice < end ? (index, slice, staff) : (index + 1, 0, staff),
+        );
+      }
+    }
+  }
+  final lines = <Object, double>{};
+  void lower(Object member, double y) => lines.update(
+    find(member),
+    (line) => math.max(line, y),
+    ifAbsent: () => y,
+  );
+  centres.forEach(lower);
+  dynamicYs.forEach(lower);
+  return (
+    hairpins: {
+      for (final owner in centres.keys) owner: lines[find(owner)]!,
+    },
+    dynamics: {
+      for (final MapEntry(key: item, value: y) in dynamicYs.entries)
+        if (centres.keys.any((owner) => find(owner) == find(item)))
+          item: lines[find(item)]! - y,
+    },
+  );
+}
+
+/// The middle of the hairpin of [run] as [_placeRun] draws it on its own,
+/// at the outermost room its pieces reserved.
+double _hairpinCentre(List<_Placed> run, EngravingStyle style) {
+  final first = run.first.piece;
+  final limit = run
+      .map((placed) => placed.piece.limit)
+      .reduce(first.side == Side.above ? math.min : math.max);
+  final room = _roomOf(first.kind, style, null)!;
+  return limit + run.first.frame.tops[first.from.staff] - room.bottom;
+}
 
 typedef _Placed = ({SpannerPiece piece, BarFrame frame});
 
@@ -1128,6 +1261,7 @@ List<Drawable> _placeRun(
   required double left,
   required double right,
   required EngravingStyle style,
+  double? line,
 }) {
   final first = run.first;
   final last = run.last;
@@ -1197,7 +1331,7 @@ List<Drawable> _placeRun(
       ];
     case Hairpin(:final crescendo):
       final room = _roomOf(kind, style, null)!;
-      final centre = limit - room.bottom;
+      final centre = line ?? limit - room.bottom;
       double half({required bool point, required bool cut}) => cut
           ? _hairpinOpening / 4
           : point

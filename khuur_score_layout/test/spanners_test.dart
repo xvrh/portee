@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:khuur_score_layout/src/drawable.dart';
 import 'package:khuur_score_layout/src/geometry.dart';
 import 'package:khuur_score_layout/src/glyphs.dart';
+import 'package:khuur_score_layout/src/marks.dart' show dynamicMiddle;
 import 'package:khuur_score_layout/src/sheet_layout.dart';
 import 'package:khuur_score_layout/src/spanners.dart';
 import 'package:khuur_score_layout/src/style.dart';
@@ -10,10 +11,11 @@ import 'package:khuur_score_layout/src/system_layout.dart';
 import 'package:khuur_score_model/khuur_score_model.dart';
 import 'package:test/test.dart';
 
+import '../../khuur_score_model/test/editor/editor.dart';
 import '../../khuur_score_model/test/random_edits.dart';
 import '../../khuur_score_model/test/support.dart';
-import 'support/bars.dart' show graceOf, restOf;
 import 'support/bars.dart' as bars show scoreOf, staffOf;
+import 'support/bars.dart' show graceOf, restOf;
 import 'support/fake_measurer.dart';
 import 'support/sheets.dart';
 
@@ -1169,6 +1171,119 @@ void main() {
         expect(max(line.from.y, line.to.y), lessThan(ped.bounds.top));
         expect(min(line.from.y, line.to.y), greaterThan(bottomOf(system)));
       }
+    });
+  });
+
+  group('dynamics and hairpins', () {
+    final middle = dynamicMiddle(style.font);
+
+    /// [score] with [level] on its staff at [offset] of bar [bar].
+    Score withDynamic(Score score, int bar, Moment offset, Dynamic level) {
+      final column = score.measures[bar];
+      final staff = column.staves.first;
+      return score.copyWith(
+        measures: score.measures.replaceAt(
+          bar,
+          column.withStaff(
+            staff.copyWith(
+              directions: Seq([
+                ...staff.directions,
+                DynamicMark(offset, level),
+              ]),
+            ),
+          ),
+        ),
+      );
+    }
+
+    GlyphDraw dynamicOf(SystemLayout system, Glyph glyph) => system.drawables
+        .whereType<GlyphDraw>()
+        .singleWhere((draw) => draw.glyph == glyph);
+
+    /// The y of the middle of [hairpin]'s two lines at x [x].
+    double middleOf(List<LineDraw> hairpin, {required bool start}) {
+      final [a, b] = hairpin;
+      return start ? (a.from.y + b.from.y) / 2 : (a.to.y + b.to.y) / 2;
+    }
+
+    test('a crescendo into a dynamic stops before it, and the dynamic comes '
+        'down onto the hairpin\'s line, clear of the notes the hairpin '
+        'passes under', () {
+      // The crescendo passes under notes on ledger lines. The f is under a
+      // note in the staff, so on its own it stands higher. A hairpin covers
+      // the event its last point is on, so it stops where the f is.
+      final notes = scoreOf([quartersOf(1, 'A3'), quartersOf(5, 'G4')]);
+      final marked = withDynamic(notes, 1, at(2, 4), Dynamic.f);
+      final score = withSpanner(
+        marked,
+        const Hairpin(crescendo: true),
+        pointAt(marked, 0, Moment.zero),
+        pointAt(marked, 1, at(1, 4)),
+      );
+      final alone = dynamicOf(
+        sheetOf(marked).systemAt(0),
+        Glyph.dynamicForte,
+      );
+      final system = sheetOf(score).systemAt(0);
+      final f = dynamicOf(system, Glyph.dynamicForte);
+      final hairpin = linesOf(system, owner: spanner).toList();
+      final ink = system.drawables.where(
+        (draw) => const {
+          InkRole.notehead,
+          InkRole.stem,
+          InkRole.ledgerLine,
+        }.contains(draw.ink),
+      );
+
+      expect(hairpin, hasLength(2));
+      expect(
+        hairpin.map((line) => line.to.x).reduce(max),
+        lessThan(f.bounds.left),
+      );
+      expect(
+        middleOf(hairpin, start: false),
+        closeTo(f.origin.y + middle, 1e-9),
+      );
+      expect(f.origin.y, greaterThan(alone.origin.y));
+      for (final line in hairpin) {
+        expect(
+          min(line.from.y, line.to.y),
+          greaterThan(ink.map((note) => note.bounds.bottom).reduce(max)),
+        );
+      }
+    });
+
+    test('a diminuendo from a dynamic to the onset of the last note of its '
+        'bar joins the dynamic on the next downbeat, and a dynamic away from '
+        'every hairpin keeps its place', () {
+      final notes = scoreOf([quartersOf(1, 'C5'), quartersOf(5, 'G4')]);
+      var marked = withDynamic(notes, 0, Moment.zero, Dynamic.mf);
+      marked = withDynamic(marked, 0, at(1, 4), Dynamic.f);
+      marked = withDynamic(marked, 1, Moment.zero, Dynamic.p);
+      final score = withSpanner(
+        marked,
+        const Hairpin(crescendo: false),
+        pointAt(marked, 0, at(1, 4)),
+        pointAt(marked, 0, at(2, 4)),
+      );
+      final before = sheetOf(marked).systemAt(0);
+      final system = sheetOf(score).systemAt(0);
+      final hairpin = linesOf(system, owner: spanner).toList();
+      final f = dynamicOf(system, Glyph.dynamicForte);
+      final p = dynamicOf(system, Glyph.dynamicPiano);
+      final line = middleOf(hairpin, start: true);
+
+      expect(
+        hairpin.map((line) => line.from.x).reduce(min),
+        greaterThan(f.bounds.right),
+      );
+      expect(middleOf(hairpin, start: false), closeTo(line, 1e-9));
+      expect(f.origin.y + middle, closeTo(line, 1e-9));
+      expect(p.origin.y + middle, closeTo(line, 1e-9));
+      expect(
+        dynamicOf(system, Glyph.dynamicMF).origin,
+        dynamicOf(before, Glyph.dynamicMF).origin,
+      );
     });
   });
 

@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:khuur_score_model/khuur_score_model.dart';
 import 'package:test/test.dart';
 
+import 'editor/editor.dart';
+
 /// One token per item: `F4/quarter`, `F4/quarter~` (tied),
 /// `F4/quarter~lv` (let-ring), `rest/half`, `measure-rest`, `gap 1/4`, and
 /// `3:2[...]` for a tuplet's members.

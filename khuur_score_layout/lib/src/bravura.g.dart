@@ -863,6 +863,10 @@ const bravuraGlyphs = <Glyph, GlyphMetrics>{
     box: Box(0.012, 0, 2.42, 1.328),
     advance: 2.42,
   ),
+  Glyph.breathMarkComma: GlyphMetrics(
+    box: Box(0.004, -1.004, 0.608, -0.008),
+    advance: 0.612,
+  ),
   Glyph.stringsHarmonic: GlyphMetrics(
     box: Box(0, -0.8, 0.8, 0),
     advance: 0.8,

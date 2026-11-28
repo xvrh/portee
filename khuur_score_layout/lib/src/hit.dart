@@ -115,62 +115,6 @@ final class SignatureHit {
   String toString() => 'SignatureHit($staff, ${kind.name}, $at)';
 }
 
-/// A note that is not in the score, drawn where an entry would put it.
-///
-/// An app makes one from a [SheetHit] while a finger is down on the sheet,
-/// and enters the note when the finger lifts.
-final class NotePreview {
-  /// A note of [base] and [head] at [at] on [staffStep] of [staff].
-  const NotePreview({
-    required this.staff,
-    required this.at,
-    required this.staffStep,
-    this.base = DurationBase.quarter,
-    this.head = NoteHead.normal,
-  });
-
-  /// A note of [base] and [head] entered where [hit] is.
-  NotePreview.at(
-    SheetHit hit, {
-    DurationBase base = DurationBase.quarter,
-    NoteHead head = NoteHead.normal,
-  }) : this(
-         staff: hit.staff,
-         at: hit.at,
-         staffStep: hit.staffStep,
-         base: base,
-         head: head,
-       );
-
-  /// The staff the note is drawn on.
-  final StaffId staff;
-
-  /// The onset the note would be entered at.
-  final ScorePoint at;
-
-  /// In the convention of [SheetHit.staffStep].
-  final int staffStep;
-
-  /// The value of the note. It gives the head, the stem of a value that
-  /// has one, and the flag of an eighth and of every shorter value.
-  final DurationBase base;
-
-  /// The kind of the head. A drum's note has its kit sound's.
-  final NoteHead head;
-
-  @override
-  bool operator ==(Object other) =>
-      other is NotePreview &&
-      other.staff == staff &&
-      other.at == at &&
-      other.staffStep == staffStep &&
-      other.base == base &&
-      other.head == head;
-
-  @override
-  int get hashCode => Object.hash(staff, at, staffStep, base, head);
-}
-
 /// One voice of one bar in time. `onsets` holds its events' onsets in time
 /// order. Grace chords ride on their principal and are not in it.
 typedef VoiceTimes = ({List<Moment> onsets, List<TupletSpan> tuplets});

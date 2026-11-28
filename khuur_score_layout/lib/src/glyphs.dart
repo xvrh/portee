@@ -461,6 +461,9 @@ enum Glyph {
   /// Fermata below the note.
   fermataBelow(0xE4C1),
 
+  /// Breath mark, a comma.
+  breathMarkComma(0xE4CE),
+
   /// Harmonic, a small circle over the note.
   stringsHarmonic(0xE614),
 

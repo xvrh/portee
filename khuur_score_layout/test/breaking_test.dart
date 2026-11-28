@@ -11,6 +11,7 @@ import 'package:khuur_score_layout/src/style.dart';
 import 'package:khuur_score_model/khuur_score_model.dart';
 import 'package:test/test.dart';
 
+import '../../khuur_score_model/test/editor/editor.dart';
 import 'support/bars.dart';
 import 'support/fake_measurer.dart';
 

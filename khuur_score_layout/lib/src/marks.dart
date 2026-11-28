@@ -240,6 +240,9 @@ List<SliceReach> markReach(
         }
         final chord = marks.chord;
         final slice = marks.slice;
+        if ((marks._breath, chord) case (final breath?, final chord?)) {
+          hold(slice, 0, _breathLeft(chord) + breath.row.box.width);
+        }
         for (final width in marks.widths) {
           if (timed.event is MeasureRest) {
             hold(slice, 0, width);
@@ -350,7 +353,8 @@ final class EventMarks {
     this.voices,
     this._articulations,
     this._stacked,
-    this._fermata,
+    this._fermatas,
+    this._breath,
   );
 
   /// The event.
@@ -374,14 +378,18 @@ final class EventMarks {
   /// The ornament, then the string marks, each outside the one before.
   final List<_Hung> _stacked;
 
-  /// The fermata, outside every other mark.
-  final _Hung? _fermata;
+  /// The fermatas, outside every other mark: the upright one, then the
+  /// inverted one.
+  final List<_Hung> _fermatas;
+
+  /// The breath mark, above the staff after the chord.
+  final _Hung? _breath;
 
   /// The width of every row of the event.
   Iterable<double> get widths => [
     for (final entry in _articulations) entry.mark.row.box.width,
     for (final mark in _stacked) mark.row.box.width,
-    ?_fermata?.row.box.width,
+    for (final fermata in _fermatas) fermata.row.box.width,
   ];
 }
 
@@ -426,7 +434,8 @@ Map<EventId, EventMarks> eventMarks(
                   ),
                   ..._stringMarks(plan, voices, strings, style, text),
                 ],
-          _fermata(timed, voices, style),
+          _fermatas(timed, voices, style),
+          plan == null ? null : _breath(plan, style),
         );
       }
     }
@@ -457,8 +466,12 @@ Map<EventId, EventMarks> eventMarks(
 /// or a roman numeral (`style.stringNumbers`). A string the instrument does
 /// not have draws nothing.
 ///
+/// A breath mark goes above the staff, past its chord's heads, dots and
+/// flag, and the chord's slice keeps room for it.
+///
 /// A fermata goes above, and on a staff with two voices or more on its
-/// voice's side, inverted below. A measure rest's is centred in the bar with
+/// voice's side, inverted below. An inverted fermata goes below whatever
+/// the voice. A measure rest's is centred in the bar with
 /// its rest and keeps the whole bar's width clear, since a stretch moves it
 /// against the bar's slices. A hidden rest draws none.
 List<BarItem> eventMarkItems(
@@ -485,34 +498,46 @@ List<BarItem> _hangEvent(
           ..._hangOnChord(mark, skyline, chord, xs, font),
       ]);
   }
-  final fermata = event._fermata;
-  if (fermata == null) {
-    return items;
-  }
-  if (event.timed.event is! MeasureRest) {
-    return items..addAll(
-      _hang(
-        fermata,
-        skyline,
-        event.timed,
-        chord,
-        slice: event.slice,
-        staff: event.staff,
-        xs: xs,
-        font: font,
-      ),
+  if ((event._breath, chord) case (final breath?, final chord?)) {
+    final row = breath.row;
+    final x = _breathLeft(chord) - row.box.left;
+    final box = row.box.shift(xs[event.slice] + x, 0);
+    final dy = skyline.clearance(
+      breath.side,
+      box,
+      breath.gap,
+      box.left,
+      box.right,
     );
+    skyline.add(box.shift(0, dy));
+    items.addAll(row.items(event.slice, event.staff, x, dy));
   }
-  final row = fermata.row;
-  final x = -(row.box.left + row.box.right) / 2;
-  final box = row.box.shift((xs[event.slice] + xs.last) / 2 + x, 0);
-  final left = math.min(box.left, xs[event.slice]);
-  final right = math.max(box.right, xs.last);
-  final dy = skyline.clearance(fermata.side, box, fermata.gap, left, right);
-  skyline.add(Box(left, box.top + dy, right, box.bottom + dy));
-  return items..addAll(
-    row.items(event.slice, event.staff, x, dy, centred: true),
-  );
+  for (final fermata in event._fermatas) {
+    if (event.timed.event is! MeasureRest) {
+      items.addAll(
+        _hang(
+          fermata,
+          skyline,
+          event.timed,
+          chord,
+          slice: event.slice,
+          staff: event.staff,
+          xs: xs,
+          font: font,
+        ),
+      );
+      continue;
+    }
+    final row = fermata.row;
+    final x = -(row.box.left + row.box.right) / 2;
+    final box = row.box.shift((xs[event.slice] + xs.last) / 2 + x, 0);
+    final left = math.min(box.left, xs[event.slice]);
+    final right = math.max(box.right, xs.last);
+    final dy = skyline.clearance(fermata.side, box, fermata.gap, left, right);
+    skyline.add(Box(left, box.top + dy, right, box.bottom + dy));
+    items.addAll(row.items(event.slice, event.staff, x, dy, centred: true));
+  }
+  return items;
 }
 
 /// Whether [event] has a mark of its own to draw, which is an articulation,
@@ -642,6 +667,8 @@ Glyph _articulationGlyph(Articulation mark, Side side) {
       above ? Glyph.articMarcatoAbove : Glyph.articMarcatoBelow,
     Articulation.harmonic => Glyph.stringsHarmonic,
     Articulation.fermata => above ? Glyph.fermataAbove : Glyph.fermataBelow,
+    Articulation.invertedFermata => Glyph.fermataBelow,
+    Articulation.breathMark => Glyph.breathMarkComma,
   };
 }
 
@@ -713,23 +740,45 @@ List<BarItem> _hangArticulations(
   return items;
 }
 
-_Hung? _fermata(TimedEvent timed, int voices, EngravingStyle style) {
+List<_Hung> _fermatas(TimedEvent timed, int voices, EngravingStyle style) {
   final event = timed.event;
-  if (!event.articulations.contains(Articulation.fermata) ||
-      (event is RestEvent && event.hidden)) {
-    return null;
+  if (event is RestEvent && event.hidden) {
+    return const [];
   }
-  final side = _sideOf(timed.voice, voices, Side.above);
-  return (
+  _Hung fermata(Articulation kind, Side side) => (
     row: _Row(
       style.font,
       ink: InkRole.articulation,
       owner: ElementOwner(timed.ref),
-    )..glyph(_articulationGlyph(Articulation.fermata, side)),
+    )..glyph(_articulationGlyph(kind, side)),
     side: side,
     gap: _markGap,
   );
+  return [
+    if (event.articulations.contains(Articulation.fermata))
+      fermata(Articulation.fermata, _sideOf(timed.voice, voices, Side.above)),
+    if (event.articulations.contains(Articulation.invertedFermata))
+      fermata(Articulation.invertedFermata, Side.below),
+  ];
 }
+
+/// The comma of a chord marked to breathe after it, above the staff.
+_Hung? _breath(ChordPlan plan, EngravingStyle style) =>
+    plan.chord.articulations.contains(Articulation.breathMark)
+    ? (
+        row: _Row(
+          style.font,
+          ink: InkRole.articulation,
+          owner: ElementOwner(plan.timed.ref),
+        )..glyph(Glyph.breathMarkComma),
+        side: Side.above,
+        gap: _markGap,
+      )
+    : null;
+
+/// Where a breath mark starts against its chord's slice line: past the
+/// chord's heads, dots and flag.
+double _breathLeft(PlacedChord chord) => chord.plan.reach.right + _markGap;
 
 /// The ornament's sign, with the accidental printed below it nearer the
 /// head and the one above it farther when the sign is above, and the other
@@ -994,20 +1043,15 @@ List<_Wide> _directions(
     }
   }
 
-  final head = font[Glyph.noteheadBlack].box;
   for (final direction in directions) {
     if (direction is DynamicMark) {
       final glyph = dynamicGlyph(direction.level);
-      final metrics = font[glyph];
-      final centre =
-          metrics.anchors[GlyphAnchor.opticalCenter]?.x ??
-          (metrics.box.left + metrics.box.right) / 2;
       add(
         _Row(font, ink: InkRole.dynamics)..glyph(glyph),
         direction,
         Side.below,
         _Lane.dynamics,
-        x: (head.left + head.right) / 2 - centre,
+        x: _dynamicX(glyph, font),
       );
     }
   }
@@ -1034,6 +1078,37 @@ List<_Wide> _directions(
   }
   return marks;
 }
+
+/// The x of a dynamic's origin from its slice line, which puts its
+/// `opticalCenter` under the middle of a notehead.
+double _dynamicX(Glyph glyph, SmuflFont font) {
+  final head = font[Glyph.noteheadBlack].box;
+  final metrics = font[glyph];
+  final centre =
+      metrics.anchors[GlyphAnchor.opticalCenter]?.x ??
+      (metrics.box.left + metrics.box.right) / 2;
+  return (head.left + head.right) / 2 - centre;
+}
+
+/// The x extent of the dynamic [level] against its slice line.
+({double left, double right}) dynamicSpan(Dynamic level, SmuflFont font) {
+  final glyph = dynamicGlyph(level);
+  final box = font[glyph].box;
+  final x = _dynamicX(glyph, font);
+  return (left: box.left + x, right: box.right + x);
+}
+
+/// How far the middle of a dynamic's lowercase letters stands above its
+/// baseline, as a y offset. A hairpin beside a dynamic is drawn on it.
+double dynamicMiddle(SmuflFont font) => font[Glyph.dynamicMezzo].box.top / 2;
+
+/// How far the dynamic letter reaching lowest goes below the line a
+/// hairpin beside it is drawn on.
+double dynamicDepth(SmuflFont font) =>
+    Dynamic.values
+        .map((level) => font[dynamicGlyph(level)].box.bottom)
+        .reduce(math.max) -
+    dynamicMiddle(font);
 
 /// Stacks [mark] outside everything the skyline has over it and reserves
 /// its room. [left] is the bar's content start, for a mark held there.

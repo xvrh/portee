@@ -4,6 +4,7 @@ import 'package:khuur_score_model/khuur_score_model.dart';
 import 'package:test/test.dart';
 import 'package:xml/xml.dart';
 
+import 'editor/editor.dart';
 import 'support.dart';
 
 /// What the file's previous exporter wrote for [fourShapes], with the note to

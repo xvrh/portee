@@ -10,6 +10,7 @@ import 'package:khuur_score_layout/src/text.dart';
 import 'package:khuur_score_model/khuur_score_model.dart';
 import 'package:test/test.dart';
 
+import '../../khuur_score_model/test/editor/editor.dart';
 import '../../khuur_score_model/test/support.dart';
 import 'support/fake_measurer.dart';
 

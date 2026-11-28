@@ -9,7 +9,7 @@ library;
 export 'src/drawable.dart';
 export 'src/geometry.dart';
 export 'src/glyphs.dart';
-export 'src/hit.dart' show NotePreview, SheetHit, SignatureHit, SignatureKind;
+export 'src/hit.dart' show SheetHit, SignatureHit, SignatureKind;
 export 'src/sheet_layout.dart';
 export 'src/signatures.dart' show keySignatureSteps, timeSignatureRows;
 export 'src/smufl_font.dart';

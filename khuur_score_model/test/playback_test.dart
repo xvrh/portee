@@ -3,6 +3,7 @@ import 'dart:math' show log;
 import 'package:khuur_score_model/khuur_score_model.dart';
 import 'package:test/test.dart';
 
+import 'editor/editor.dart';
 import 'support.dart';
 
 /// A blank 4/4 score of [bars] bars with [marks] applied, keyed by 1-based
@@ -1777,6 +1778,35 @@ void main() {
         (1.8, 1.188, 62, 1, 5),
       ]);
       expect(sources(compiled(score), 1), [1, 4]);
+    });
+
+    test('an inverted fermata holds its event as an upright one does', () {
+      Score held(Articulation fermata) => fill(blankScore(), 0, [
+        withMarks(quarters(1, 'C4'), {fermata}),
+        quarters(2, 'D4'),
+        halves(3, 'E4'),
+      ]);
+
+      expect(
+        timings(held(Articulation.invertedFermata)),
+        timings(held(Articulation.fermata)),
+      );
+      expect(
+        notes(compiled(held(Articulation.invertedFermata))),
+        notes(compiled(held(Articulation.fermata))),
+      );
+      expect(
+        timings(held(Articulation.fermata)),
+        isNot(
+          timings(
+            fill(blankScore(), 0, [
+              quarters(1, 'C4'),
+              quarters(2, 'D4'),
+              halves(3, 'E4'),
+            ]),
+          ),
+        ),
+      );
     });
   });
 

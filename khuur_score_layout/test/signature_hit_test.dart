@@ -2,6 +2,7 @@ import 'package:khuur_score_layout/khuur_score_layout.dart';
 import 'package:khuur_score_model/khuur_score_model.dart';
 import 'package:test/test.dart';
 
+import '../../khuur_score_model/test/editor/editor.dart';
 import '../../khuur_score_model/test/support.dart' show withSpanner;
 import 'support/bars.dart';
 import 'support/fake_measurer.dart';

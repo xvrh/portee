@@ -3,8 +3,8 @@ library;
 
 import 'dart:math';
 
-import 'events.dart';
-import 'score.dart';
+import 'package:khuur_score_model/src/events.dart';
+import 'package:khuur_score_model/src/score.dart';
 
 /// The largest id in [score], of any kind, or 0 when it holds none. The id
 /// of a note a [Glissando] names counts though the note is gone, so that no

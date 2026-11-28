@@ -16,13 +16,14 @@
 /// - Key and clef changes keep sounding pitches. See [SetKey], [SetClef].
 library;
 
-import '../events.dart';
-import '../measure.dart';
-import '../pitch.dart';
-import '../refs.dart';
-import '../score.dart';
-import '../seq.dart';
-import '../time.dart';
+import 'package:khuur_score_model/src/events.dart';
+import 'package:khuur_score_model/src/measure.dart';
+import 'package:khuur_score_model/src/pitch.dart';
+import 'package:khuur_score_model/src/refs.dart';
+import 'package:khuur_score_model/src/score.dart';
+import 'package:khuur_score_model/src/seq.dart';
+import 'package:khuur_score_model/src/time.dart';
+
 import 'session.dart' show ScoreClip, Selection;
 
 /// One change to a score, as plain data. `EditSession.run` applies it as one

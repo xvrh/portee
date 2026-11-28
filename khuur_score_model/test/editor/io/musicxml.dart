@@ -44,21 +44,22 @@ library;
 
 import 'dart:math';
 
+import 'package:khuur_score_model/src/events.dart';
+import 'package:khuur_score_model/src/io/musicxml_names.dart';
+import 'package:khuur_score_model/src/measure.dart';
+import 'package:khuur_score_model/src/measure_repeats.dart';
+import 'package:khuur_score_model/src/pitch.dart';
+import 'package:khuur_score_model/src/refs.dart';
+import 'package:khuur_score_model/src/rules.dart';
+import 'package:khuur_score_model/src/score.dart';
+import 'package:khuur_score_model/src/seq.dart';
+import 'package:khuur_score_model/src/spanner_ends.dart';
+import 'package:khuur_score_model/src/stable_sort.dart';
+import 'package:khuur_score_model/src/time.dart';
+import 'package:khuur_score_model/src/views.dart';
 import 'package:xml/xml.dart';
 
-import '../events.dart';
-import '../measure.dart';
-import '../measure_repeats.dart';
-import '../pitch.dart';
-import '../refs.dart';
-import '../score.dart';
 import '../score_ids.dart';
-import '../seq.dart';
-import '../spanner_ends.dart';
-import '../stable_sort.dart';
-import '../time.dart';
-import '../views.dart';
-import 'musicxml_names.dart';
 
 /// [score] as a MusicXML 4.0 partwise document.
 String scoreToMusicXml(Score score) {
@@ -791,8 +792,10 @@ final class _Export {
         if (ornaments.isNotEmpty) _el('ornaments', ornaments),
         if (technical.isNotEmpty) _el('technical', technical),
         if (articulations.isNotEmpty) _el('articulations', articulations),
-        if (first && event.articulations.contains(Articulation.fermata))
-          _el('fermata'),
+        if (first)
+          for (final fermata in fermatas)
+            if (event.articulations.contains(fermata))
+              _el('fermata', const [], {'type': ?fermataType(fermata)}),
       ];
       return children.isEmpty ? null : _el('notations', children);
     }

@@ -4,6 +4,8 @@ library;
 
 import 'package:khuur_score_model/khuur_score_model.dart';
 
+import '../../../khuur_score_model/test/editor/editor.dart';
+
 /// Gate 2's first fixture, 500 bars of four staves.
 ///
 /// A voice, a violin and a piano repeat one bar of 4/4, moved up a step from

@@ -106,7 +106,16 @@ final Map<String, Ornament> ornamentByName = {
   for (final ornament in Ornament.values) ornamentName(ornament): ornament,
 };
 
-/// The `<articulations>` child for [articulation], or null for the two
+/// The fermata a `<fermata>` element reads as: inverted when its `type`
+/// says so.
+Articulation fermataOf(String? type) =>
+    type == 'inverted' ? Articulation.invertedFermata : Articulation.fermata;
+
+/// The `type` of the `<fermata>` for [fermata].
+String? fermataType(Articulation fermata) =>
+    fermata == Articulation.invertedFermata ? 'inverted' : null;
+
+/// The `<articulations>` child for [articulation], or null for those
 /// written elsewhere: a fermata under `<notations>`, a harmonic under
 /// `<technical>`.
 String? articulationName(Articulation articulation) => switch (articulation) {
@@ -115,7 +124,10 @@ String? articulationName(Articulation articulation) => switch (articulation) {
   Articulation.accent => 'accent',
   Articulation.marcato => 'strong-accent',
   Articulation.tenuto => 'tenuto',
-  Articulation.fermata || Articulation.harmonic => null,
+  Articulation.breathMark => 'breath-mark',
+  Articulation.fermata ||
+  Articulation.invertedFermata ||
+  Articulation.harmonic => null,
 };
 
 /// The articulation each `<articulations>` child reads as.

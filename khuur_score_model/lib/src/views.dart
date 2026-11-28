@@ -10,6 +10,7 @@ import 'events.dart';
 import 'measure.dart';
 import 'pitch.dart';
 import 'refs.dart';
+import 'rules.dart';
 import 'score.dart';
 import 'time.dart';
 
@@ -113,9 +114,7 @@ final class MeasureView {
             staff.source.directions.isEmpty &&
             staff.source.voices.every(
               (voice) => switch (voice.items.singleOrNull) {
-                MeasureRest(:final articulations) => !articulations.contains(
-                  Articulation.fermata,
-                ),
+                MeasureRest(:final articulations) => !holdsPause(articulations),
                 _ => false,
               },
             ),

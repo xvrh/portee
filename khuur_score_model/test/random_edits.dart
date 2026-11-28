@@ -9,6 +9,7 @@ import 'package:khuur_score_model/src/voice_walk.dart'
         voicesAtBarline,
         voicesInside;
 
+import 'editor/editor.dart';
 import 'support.dart';
 
 /// Everything layout reads from [view] but the bar number, as one string

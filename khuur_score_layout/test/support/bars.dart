@@ -4,6 +4,8 @@ library;
 
 import 'package:khuur_score_model/khuur_score_model.dart';
 
+import '../../../khuur_score_model/test/editor/editor.dart';
+
 const piano = Instrument(key: 'piano', program: 0);
 
 /// A kit with two sounds at one position, one of them with a cross head.

@@ -10,6 +10,7 @@ import 'package:khuur_score_layout/src/style.dart';
 import 'package:khuur_score_model/khuur_score_model.dart';
 import 'package:test/test.dart';
 
+import '../../khuur_score_model/test/editor/editor.dart';
 import 'breaking_test.dart' show barsOf, breaksOf, layoutsOf, startsOf;
 import 'support/bars.dart' show after;
 import 'support/fake_measurer.dart';

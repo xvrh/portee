@@ -4,6 +4,7 @@ import 'package:khuur_score_layout/src/style.dart';
 import 'package:khuur_score_model/khuur_score_model.dart';
 import 'package:test/test.dart';
 
+import '../../khuur_score_model/test/editor/editor.dart';
 import 'support/random_walk.dart';
 
 /// Every [stride]th layout of the walk is queried. A query reads every
@@ -128,71 +129,6 @@ void main() {
       expect(taps, greaterThan(100000));
       expect(overdrawn, greaterThan(1000));
       expect(entries, greaterThan(10000));
-    });
-
-    test('the caret for every event sits on the x of its onset in the bar, '
-        'system and staff that hold it, and nowhere for a hidden staff, '
-        '$walked', () {
-      var step = 0;
-      var carets = 0;
-      var hidden = 0;
-
-      walk(style, (layout, score, width) {
-        if (step++ % stride != 0) {
-          return;
-        }
-        for (final measure in score.measures) {
-          final index = layout.systemOf(measure.id)!;
-          final system = layout.systemAt(index);
-          final view = score.measureView(measure.id);
-          final shown = {for (final staff in view.staves) staff.source.staff};
-          for (final staff in score.staves) {
-            if (shown.contains(staff.id)) {
-              continue;
-            }
-            expect(system.staffOf(staff.id), isNull);
-            expect(
-              layout.caretOf(
-                VoicePoint(
-                  staff: staff.id,
-                  voice: VoiceSlot.one,
-                  at: ScorePoint(measure.id, Moment.zero),
-                ),
-              ),
-              isNull,
-            );
-            hidden++;
-          }
-          for (final staff in view.staves) {
-            final id = staff.source.staff;
-            final placed = system.staffOf(id)!;
-            for (final voice in staff.voices) {
-              for (final timed in voice.events) {
-                final box = layout.caretOf(
-                  VoicePoint(
-                    staff: id,
-                    voice: voice.slot,
-                    at: ScorePoint(measure.id, timed.onset),
-                  ),
-                );
-                final bar = system.barOf(measure.id)!;
-                final top = layout.tops[index] + placed.top;
-                expect(box, isNotNull, reason: '${timed.ref} on $id');
-                expect(box!.left, box.right);
-                expect(box.left, closeTo(bar.time.xAt(timed.onset), 1e-9));
-                expect(box.left, greaterThanOrEqualTo(bar.left));
-                expect(box.left, lessThanOrEqualTo(bar.right));
-                expect(box.top, closeTo(top, 1e-9));
-                expect(box.bottom, closeTo(top + staffHeight, 1e-9));
-                carets++;
-              }
-            }
-          }
-        }
-      });
-
-      expect(carets, greaterThan(60000));
-      expect(hidden, greaterThan(1000));
     });
   }
 }

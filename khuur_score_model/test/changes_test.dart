@@ -4,6 +4,7 @@ import 'package:khuur_score_model/khuur_score_model.dart';
 import 'package:khuur_score_model/src/score.dart' show BarRuns;
 import 'package:test/test.dart';
 
+import 'editor/editor.dart';
 import 'random_edits.dart';
 import 'support.dart';
 

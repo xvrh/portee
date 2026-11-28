@@ -226,7 +226,10 @@ extension on _BarReader {
         measure: rest.getAttribute('measure') == 'yes',
         rest: Source(rest),
         durationSource: at,
-      )..fermata = marks.any((mark) => mark.name.local == 'fermata');
+      )..fermatas.addAll([
+        for (final mark in marks)
+          if (mark.name.local == 'fermata') fermataOf(mark.getAttribute('type')),
+      ]);
       for (final emit in _lineMarks(marks, index)) {
         emit(event);
       }
@@ -575,7 +578,7 @@ extension on _BarReader {
     for (final mark in marks) {
       switch (mark.name.local) {
         case 'fermata':
-          chord.articulations.add(Articulation.fermata);
+          chord.articulations.add(fermataOf(mark.getAttribute('type')));
         case 'articulations':
           chord.articulations.addAll(
             mark.childElements

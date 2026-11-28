@@ -8,6 +8,8 @@ import 'package:khuur_score_layout/src/sheet_layout.dart';
 import 'package:khuur_score_layout/src/style.dart';
 import 'package:khuur_score_model/khuur_score_model.dart';
 
+import '../../../khuur_score_model/test/editor/editor.dart';
+
 import '../../../khuur_score_model/test/random_edits.dart';
 import '../../../khuur_score_model/test/support.dart';
 import 'fake_measurer.dart';

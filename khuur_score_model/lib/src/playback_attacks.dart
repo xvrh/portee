@@ -13,7 +13,7 @@ _Fragment _compileBar(MeasureColumn column) {
       )) {
         events.add(timed);
         final TimedEvent(:event, :onset, :duration) = timed;
-        if (event.articulations.contains(Articulation.fermata)) {
+        if (holdsPause(event.articulations)) {
           holds.add((onset, onset + duration));
         }
         if (event is ChordEvent) {

@@ -1,6 +1,7 @@
 import 'package:khuur_score_model/khuur_score_model.dart';
 import 'package:test/test.dart';
 
+import 'editor/editor.dart';
 import 'support.dart';
 
 String endOf(Score score, {bool last = true}) {

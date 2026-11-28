@@ -1,6 +1,7 @@
 import 'package:khuur_score_model/khuur_score_model.dart';
 import 'package:test/test.dart';
 
+import '../../khuur_score_model/test/editor/editor.dart';
 import 'support/fixtures.dart';
 
 List<MeasureView> viewsOf(Score score) => [

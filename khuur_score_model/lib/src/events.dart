@@ -534,13 +534,20 @@ enum Articulation {
   /// A line. The note sounds for its full time.
   tenuto,
 
-  /// A pause. Time under it passes at half speed in every part. The only
-  /// mark a rest may carry.
+  /// A pause. Time under it passes at half speed in every part. A rest
+  /// carries no other mark but [invertedFermata].
   fermata,
+
+  /// A pause like [fermata], written upside down below the staff.
+  invertedFermata,
 
   /// A small circle above the chord, for a string harmonic. Playback
   /// ignores it.
   harmonic,
+
+  /// A comma above the staff after the chord, where a wind player or a
+  /// singer breathes. Playback ignores it.
+  breathMark,
 }
 
 /// An ornament sign on one chord. Playback plays its figure from scale

@@ -15,6 +15,7 @@ import 'package:khuur_score_layout/src/text.dart';
 import 'package:khuur_score_model/khuur_score_model.dart';
 import 'package:test/test.dart';
 
+import '../../khuur_score_model/test/editor/editor.dart';
 import '../../khuur_score_model/test/random_edits.dart';
 import '../../khuur_score_model/test/support.dart' as model;
 import 'support/bars.dart';
@@ -618,6 +619,126 @@ void main() {
 
       expect(words.left, greaterThan(fermata.right));
       expectAbove(words, fermata, 'above the fermata');
+    });
+  });
+
+  group('inverted fermatas', () {
+    test('an inverted fermata stands below the staff, centred on its note, '
+        'whatever the voice, clear of the voice under it', () {
+      final alone = place(
+        barWith([
+          marked(1, 'C5', articulations: {Articulation.invertedFermata}),
+        ]),
+      );
+      final upper = place(
+        barWith(
+          [
+            marked(1, 'C5', articulations: {Articulation.invertedFermata}),
+          ],
+          two: [chordOf(2, 'E4')],
+        ),
+      );
+
+      for (final (placed, under, reason) in [
+        (alone, stemOf(alone, 1), 'alone'),
+        (upper, stemOf(upper, 2), 'voice one'),
+      ]) {
+        final fermata = glyphOf(placed, Glyph.fermataBelow);
+
+        expect(fermata.owner, eventOwner(1), reason: reason);
+        expect(
+          centreOf(fermata.bounds),
+          closeTo(centreOf(headOf(placed, 1)), hair),
+          reason: reason,
+        );
+        expectBelow(fermata.bounds, under, reason);
+      }
+      expect(
+        glyphsOf(alone).where((draw) => draw.glyph == Glyph.fermataAbove),
+        isEmpty,
+      );
+    });
+
+    test('a note with both fermatas has one above and one below, and a rest '
+        'holds an inverted one under it', () {
+      final placed = place(
+        barWith([
+          marked(
+            1,
+            'A4',
+            articulations: {
+              Articulation.fermata,
+              Articulation.invertedFermata,
+            },
+          ),
+          const RestEvent(
+            id: EventId(2),
+            value: NoteValue.quarter,
+            articulations: {Articulation.invertedFermata},
+          ),
+        ]),
+      );
+      final head = headOf(placed, 1);
+      final rest = glyphOf(placed, Glyph.restQuarter).bounds;
+      final below = glyphsOf(
+        placed,
+      ).where((draw) => draw.glyph == Glyph.fermataBelow).toList();
+
+      expectAbove(
+        glyphOf(placed, Glyph.fermataAbove).bounds,
+        stemOf(placed, 1),
+        'over the stem',
+      );
+      expect(
+        [for (final draw in below) draw.owner],
+        [
+          eventOwner(1),
+          eventOwner(2),
+        ],
+      );
+      expectBelow(below.first.bounds, head, 'under the head');
+      expect(centreOf(below.last.bounds), closeTo(centreOf(rest), hair));
+      expectBelow(below.last.bounds, rest, 'under the rest');
+    });
+  });
+
+  group('breath marks', () {
+    test('a breath mark stands above the staff after its note, before the '
+        'next one', () {
+      final placed = place(
+        barWith([
+          marked(1, 'B4', articulations: {Articulation.breathMark}),
+          chordOf(2, 'D5'),
+        ]),
+      );
+      final comma = glyphOf(placed, Glyph.breathMarkComma);
+
+      expect(comma.owner, eventOwner(1));
+      expect(
+        comma.bounds.left - headOf(placed, 1).right,
+        inInclusiveRange(clear, near),
+      );
+      expect(comma.bounds.right, lessThan(headOf(placed, 2).left));
+      expectAbove(comma.bounds, headOf(placed, 1), 'over the top line');
+    });
+
+    test('a breath mark clears the flag of its note, and widens the bar '
+        'for itself', () {
+      List<VoiceItem> notes(Set<Articulation> marks) => [
+        marked(1, 'A4', value: eighth, articulations: marks),
+        chordOf(2, 'C5'),
+      ];
+      final placed = place(barWith(notes({Articulation.breathMark})));
+      final comma = glyphOf(placed, Glyph.breathMarkComma).bounds;
+      final flag = glyphOf(placed, Glyph.flag8thUp).bounds;
+
+      expect(comma.left, greaterThan(flag.right));
+      expect(comma.right, lessThan(headOf(placed, 2).left));
+      expectAbove(comma, headOf(placed, 1), 'over the top line');
+      expect(
+        placed.frame.xs[1],
+        greaterThan(place(barWith(notes(const {}))).frame.xs[1]),
+      );
     });
   });
 
