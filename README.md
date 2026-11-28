@@ -35,7 +35,10 @@ tool/check/setup.sh                       # once: Python and Node for the check
 tool/check/run.sh                         # about 30 s; out/check/summary.md, index.html
 ```
 
-The check needs `python3.14`, `node` and Google Chrome.
+The check needs `python3.14`, `node` and Google Chrome. A full run ends with
+the gate (`tool/check/py/gate.py`): it fails when any number of
+`tool/check/baseline.json` got worse. CI (`.github/workflows/ci.yaml`) runs the
+analyzer and the tests on Linux, and the check with its gate on macOS.
 
 ## Licence
 

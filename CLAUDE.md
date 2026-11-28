@@ -36,10 +36,13 @@ model or layout follows it:
 1. `tool/check/run.sh` before, keep `out/check/summary.md`.
 2. Make the change with a test in the package's own style (behavioural
    names, numeric tolerances).
-3. `tool/check/run.sh` after. On the sets `ours`, `beginner` and `omr`,
-   import failures, written and played mismatches stay at zero; nowhere do
-   they go up. Dropped markings and collision spots don't go up without a
-   reason written in the commit message.
+3. `tool/check/run.sh` after. Its gate fails when any number of
+   `tool/check/baseline.json` went up (import failures, written and played
+   mismatches, dropped and extra markings, collision spots, per corpus set);
+   on `ours`, `beginner` and `omr` the first four stay at zero. A number that
+   must go up for a good reason is raised in `baseline.json` in the same
+   commit, the reason in its message; one that went down is locked in with
+   `tool/check/.venv/bin/python tool/check/py/gate.py out/check --update`.
 4. Look at the pieces that moved in `out/check/index.html`, next to Verovio.
    The check catches wrong and colliding; only eyes catch ugly.
 

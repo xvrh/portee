@@ -1,0 +1,27 @@
+name: Setup Dart
+description: >-
+  The SDK that .fvmrc pins (from the beta channel for a prerelease), and the
+  pub workspace resolved. .fvmrc is the one place the version is written.
+
+runs:
+  using: composite
+  steps:
+    - name: Read .fvmrc
+      id: pin
+      shell: bash
+      run: |
+        version="$(jq -r '.flutter // empty' .fvmrc)"
+        if [ -z "$version" ]; then echo "::error file=.fvmrc::.fvmrc names no Flutter version"; exit 1; fi
+        case "$version" in *-*) channel=beta ;; *) channel=stable ;; esac
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        echo "channel=$channel" >> "$GITHUB_OUTPUT"
+
+    - uses: subosito/flutter-action@v2
+      with:
+        flutter-version: ${{ steps.pin.outputs.version }}
+        channel: ${{ steps.pin.outputs.channel }}
+        cache: true
+
+    - name: Resolve workspace
+      shell: bash
+      run: dart pub get

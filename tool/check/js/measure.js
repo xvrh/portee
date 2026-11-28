@@ -8,7 +8,8 @@ const fs = require('fs');
 const path = require('path');
 const puppeteer = require(path.resolve(__dirname, '../node_modules/puppeteer-core'));
 
-const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const chrome = process.env.CHROME || (process.platform === 'darwin'
+  ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : '/usr/bin/google-chrome');
 const data = path.resolve(process.argv[2]);
 const only = (process.argv.find((a) => a.startsWith('--only=')) || '').slice(7);
 const leipzig = fs.readFileSync(

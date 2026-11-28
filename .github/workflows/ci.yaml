@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Analyze and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-dart
+      - run: dart analyze --fatal-infos
+      - name: Model tests
+        working-directory: khuur_score_model
+        run: dart test
+      - name: Layout tests
+        working-directory: khuur_score_layout
+        run: dart test
+
+  # The check against Verovio, ending with the gate: it fails when any number
+  # of tool/check/baseline.json got worse. On macOS because text is measured
+  # with the system's fonts and the baselines were taken there.
+  check:
+    name: Check against Verovio
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-dart
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Setup
+        run: PYTHON=python tool/check/setup.sh
+      - name: Check
+        run: tool/check/run.sh
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: cat out/check/summary.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: check
+          path: |
+            out/check/summary.md
+            out/check/results.json
+            out/check/index.html
+            out/check/png/
+          retention-days: 14

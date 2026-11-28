@@ -1,0 +1,52 @@
+{
+  "beginner": {
+    "barsWrong": 0,
+    "collisions": 0,
+    "dropped": 0,
+    "extra": 0,
+    "failures": 0,
+    "played": 0,
+    "timing": 0,
+    "written": 0
+  },
+  "lieder": {
+    "barsWrong": 0,
+    "collisions": 42,
+    "dropped": 21,
+    "extra": 7,
+    "failures": 0,
+    "played": 5,
+    "timing": 5,
+    "written": 5
+  },
+  "omr": {
+    "barsWrong": 0,
+    "collisions": 0,
+    "dropped": 8,
+    "extra": 4,
+    "failures": 0,
+    "played": 0,
+    "timing": 0,
+    "written": 0
+  },
+  "ours": {
+    "barsWrong": 0,
+    "collisions": 0,
+    "dropped": 0,
+    "extra": 0,
+    "failures": 0,
+    "played": 0,
+    "timing": 0,
+    "written": 0
+  },
+  "suite": {
+    "barsWrong": 0,
+    "collisions": 3,
+    "dropped": 37,
+    "extra": 20,
+    "failures": 0,
+    "played": 54,
+    "timing": 55,
+    "written": 5
+  }
+}
