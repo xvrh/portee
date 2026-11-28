@@ -32,6 +32,7 @@ fvm dart pub get                          # the workspace
 (cd khuur_score_model && fvm dart test)   # about 6 s
 (cd khuur_score_layout && fvm dart test)  # about 1 min (random walks)
 fvm dart analyze
+fvm dart format .                         # CI refuses unformatted code
 tool/check/setup.sh                       # once: Python and Node for the check
 tool/check/run.sh                         # about 30 s; out/check/summary.md, index.html
 ```
@@ -39,7 +40,8 @@ tool/check/run.sh                         # about 30 s; out/check/summary.md, in
 The check needs `python3.14`, `node` and Google Chrome. A full run ends with
 the gate (`tool/check/py/gate.py`): it fails when any number of
 `tool/check/baseline.json` got worse. CI (`.github/workflows/ci.yaml`) runs the
-analyzer and the tests on Linux, and the check with its gate on macOS.
+formatter, the analyzer and the tests on Linux, and the check with its gate on
+macOS.
 
 ## Licence
 

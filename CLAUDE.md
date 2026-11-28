@@ -14,8 +14,10 @@ Real sheets from a user are not public domain: they never enter the corpus.
 - **Always `fvm`:** `fvm dart`, `fvm flutter`. The pin is `.fvmrc`.
 - **Comments: none by default.** Only a non-obvious *why*. No narration, no
   history ("used to", "now"), no references to sessions or experiments.
-- The vendored code is not reformatted in passing: a formatter reflow goes in a
-  commit of its own, once the formatter is pinned (see the plan).
+- The formatter is pinned (the SDK's, with the settings of
+  `analysis_options.yaml`): run `fvm dart format .` before committing; CI
+  refuses a file it would change. A reflow from a new SDK goes in a commit of
+  its own.
 
 ## What the engine promises
 
