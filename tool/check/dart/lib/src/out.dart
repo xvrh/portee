@@ -47,15 +47,18 @@ int _gcd(int a, int b) => b == 0 ? (a == 0 ? 1 : a) : _gcd(b, a % b);
 /// repeat, tuplet, tupletBracket, navigation, brace, other). [owner] groups
 /// the parts of one note or chord; [mark] groups the parts of one marking.
 class Ink {
-  Ink(this.kind, this.box,
-      {this.glyph,
-      this.owner,
-      this.staff,
-      this.mark,
-      this.points,
-      this.width,
-      this.text,
-      this.grace = false});
+  Ink(
+    this.kind,
+    this.box, {
+    this.glyph,
+    this.owner,
+    this.staff,
+    this.mark,
+    this.points,
+    this.width,
+    this.text,
+    this.grace = false,
+  });
 
   final String kind;
   final List<double> box;
@@ -72,30 +75,30 @@ class Ink {
   final bool grace;
 
   Map<String, Object?> toJson() => {
-        'k': kind,
-        'b': [for (final v in box) _r(v)],
-        if (glyph != null) 'g': glyph,
-        if (owner != null) 'o': owner,
-        if (staff != null) 's': staff,
-        if (mark != null) 'm': mark,
-        if (points != null)
-          'p': [
-            for (final p in points!) [_r(p[0]), _r(p[1])]
-          ],
-        if (width != null) 'w': _r(width!),
-        if (text != null) 't': text,
-        if (grace) 'grace': true,
-      };
+    'k': kind,
+    'b': [for (final v in box) _r(v)],
+    if (glyph != null) 'g': glyph,
+    if (owner != null) 'o': owner,
+    if (staff != null) 's': staff,
+    if (mark != null) 'm': mark,
+    if (points != null)
+      'p': [
+        for (final p in points!) [_r(p[0]), _r(p[1])],
+      ],
+    if (width != null) 'w': _r(width!),
+    if (text != null) 't': text,
+    if (grace) 'grace': true,
+  };
 }
 
 double _r(double v) => (v * 1000).roundToDouble() / 1000;
 
 List<double> lineBox(double x1, double y1, double x2, double y2, double t) => [
-      math.min(x1, x2) - t / 2,
-      math.min(y1, y2) - t / 2,
-      math.max(x1, x2) + t / 2,
-      math.max(y1, y2) + t / 2,
-    ];
+  math.min(x1, x2) - t / 2,
+  math.min(y1, y2) - t / 2,
+  math.max(x1, x2) + t / 2,
+  math.max(y1, y2) + t / 2,
+];
 
 List<double> polyBox(List<List<double>> pts, [double pad = 0]) {
   var l = double.infinity, t = double.infinity;
@@ -109,15 +112,25 @@ List<double> polyBox(List<List<double>> pts, [double pad = 0]) {
   return [l - pad, t - pad, r + pad, b + pad];
 }
 
-List<List<double>> cubic(List<double> p0, List<double> p1, List<double> p2,
-    List<double> p3,
-    {int segments = 16}) {
+List<List<double>> cubic(
+  List<double> p0,
+  List<double> p1,
+  List<double> p2,
+  List<double> p3, {
+  int segments = 16,
+}) {
   final out = <List<double>>[];
   for (var i = 0; i <= segments; i++) {
     final t = i / segments, u = 1 - t;
     out.add([
-      u * u * u * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t * t * t * p3[0],
-      u * u * u * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t * t * t * p3[1],
+      u * u * u * p0[0] +
+          3 * u * u * t * p1[0] +
+          3 * u * t * t * p2[0] +
+          t * t * t * p3[0],
+      u * u * u * p0[1] +
+          3 * u * u * t * p1[1] +
+          3 * u * t * t * p2[1] +
+          t * t * t * p3[1],
     ]);
   }
   return out;
@@ -151,28 +164,55 @@ class SvgOut {
       .replaceAll('<', '&lt;')
       .replaceAll('>', '&gt;');
 
-  void glyph(int codepoint, double x, double y, double scale, String cls,
-          {double stretch = 1}) =>
-      add(stretch == 1
-          ? '<text class="m $cls" x="${n(x)}" y="${n(y)}" font-size="${n(4 * scale)}">&#x${codepoint.toRadixString(16)};</text>'
-          : '<text class="m $cls" font-size="${n(4 * scale)}" transform="translate(${n(x)} ${n(y)}) scale(1 ${n(stretch)})">&#x${codepoint.toRadixString(16)};</text>');
+  void glyph(
+    int codepoint,
+    double x,
+    double y,
+    double scale,
+    String cls, {
+    double stretch = 1,
+  }) => add(
+    stretch == 1
+        ? '<text class="m $cls" x="${n(x)}" y="${n(y)}" font-size="${n(4 * scale)}">&#x${codepoint.toRadixString(16)};</text>'
+        : '<text class="m $cls" font-size="${n(4 * scale)}" transform="translate(${n(x)} ${n(y)}) scale(1 ${n(stretch)})">&#x${codepoint.toRadixString(16)};</text>',
+  );
 
-  void line(double x1, double y1, double x2, double y2, double t, String cls,
-          {String? dash, bool round = false}) =>
-      add('<line class="$cls" x1="${n(x1)}" y1="${n(y1)}" x2="${n(x2)}" y2="${n(y2)}" stroke-width="${n(t)}"'
-          '${dash == null ? '' : ' stroke-dasharray="$dash"'}${round ? ' stroke-linecap="round"' : ''}/>');
+  void line(
+    double x1,
+    double y1,
+    double x2,
+    double y2,
+    double t,
+    String cls, {
+    String? dash,
+    bool round = false,
+  }) => add(
+    '<line class="$cls" x1="${n(x1)}" y1="${n(y1)}" x2="${n(x2)}" y2="${n(y2)}" stroke-width="${n(t)}"'
+    '${dash == null ? '' : ' stroke-dasharray="$dash"'}${round ? ' stroke-linecap="round"' : ''}/>',
+  );
 
   void polygon(List<List<double>> pts, String cls) => add(
-      '<polygon class="$cls" points="${pts.map((p) => '${n(p[0])},${n(p[1])}').join(' ')}"/>');
+    '<polygon class="$cls" points="${pts.map((p) => '${n(p[0])},${n(p[1])}').join(' ')}"/>',
+  );
 
   void path(String d, String cls, {double? stroke}) => add(
-      '<path class="$cls" d="$d"${stroke == null ? '' : ' stroke="#000" stroke-width="${n(stroke)}"'}/>');
+    '<path class="$cls" d="$d"${stroke == null ? '' : ' stroke="#000" stroke-width="${n(stroke)}"'}/>',
+  );
 
-  void text(String s, double x, double y, double size, String cls,
-          {bool bold = false, bool italic = false, String anchor = 'start'}) =>
-      add('<text class="t $cls" x="${n(x)}" y="${n(y)}" font-size="${n(size)}"'
-          '${anchor == 'start' ? '' : ' text-anchor="$anchor"'}'
-          '${bold ? ' font-weight="bold"' : ''}${italic ? ' font-style="italic"' : ''}>${esc(s)}</text>');
+  void text(
+    String s,
+    double x,
+    double y,
+    double size,
+    String cls, {
+    bool bold = false,
+    bool italic = false,
+    String anchor = 'start',
+  }) => add(
+    '<text class="t $cls" x="${n(x)}" y="${n(y)}" font-size="${n(size)}"'
+    '${anchor == 'start' ? '' : ' text-anchor="$anchor"'}'
+    '${bold ? ' font-weight="bold"' : ''}${italic ? ' font-style="italic"' : ''}>${esc(s)}</text>',
+  );
 
   /// The finished SVG with a one-space margin, and its viewBox origin and
   /// size in staff spaces.
@@ -185,7 +225,8 @@ class SvgOut {
     }
     final x0 = _l - 1, y0 = _t - 1;
     final w = _r - _l + 2, h = _b - _t + 2;
-    final svg = '''
+    final svg =
+        '''
 <svg xmlns="http://www.w3.org/2000/svg" width="${(w * pxPerSp).ceil()}" height="${(h * pxPerSp).ceil()}" viewBox="${n(x0)} ${n(y0)} ${n(w)} ${n(h)}">
 <style>@font-face{font-family:GoldenBravura;src:url("$bravuraUrl")} .m{font-family:GoldenBravura} .t{font-family:"Times New Roman",Times,serif} line,path{stroke:#000;fill:none} polygon{fill:#000} path.fill{fill:#000;stroke:none}</style>
 <rect x="${n(x0)}" y="${n(y0)}" width="${n(w)}" height="${n(h)}" fill="#fff"/>
@@ -213,18 +254,18 @@ class EngineResult {
   List<double>? origin, size;
 
   Map<String, Object?> toJson() => {
-        'engine': engine,
-        'version': version,
-        'import': import,
-        'layout': layout,
-        'staves': staves,
-        'notes': notes,
-        'played': played,
-        'warnings': warnings,
-        'origin': origin,
-        'size': size,
-        'ink': [for (final i in ink) i.toJson()],
-      };
+    'engine': engine,
+    'version': version,
+    'import': import,
+    'layout': layout,
+    'staves': staves,
+    'notes': notes,
+    'played': played,
+    'warnings': warnings,
+    'origin': origin,
+    'size': size,
+    'ink': [for (final i in ink) i.toJson()],
+  };
 
   String encode() => jsonEncode(toJson());
 }

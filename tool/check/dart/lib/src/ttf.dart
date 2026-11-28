@@ -4,8 +4,13 @@ import 'dart:typed_data';
 /// Advance widths and vertical metrics of a TrueType font, enough to measure
 /// a line of text without a text engine.
 class TtfMetrics {
-  TtfMetrics._(this._advance, this._unitsPerEm, this.ascent, this.descent,
-      this._fallback);
+  TtfMetrics._(
+    this._advance,
+    this._unitsPerEm,
+    this.ascent,
+    this.descent,
+    this._fallback,
+  );
 
   factory TtfMetrics.load(String path) {
     final data = ByteData.sublistView(File(path).readAsBytesSync());
@@ -13,8 +18,9 @@ class TtfMetrics {
     final numTables = data.getUint16(4);
     for (var i = 0; i < numTables; i++) {
       final rec = 12 + 16 * i;
-      final tag = String.fromCharCodes(
-          [for (var k = 0; k < 4; k++) data.getUint8(rec + k)]);
+      final tag = String.fromCharCodes([
+        for (var k = 0; k < 4; k++) data.getUint8(rec + k),
+      ]);
       tables[tag] = data.getUint32(rec + 8);
     }
     final head = tables['head']!;
@@ -81,8 +87,13 @@ class TtfMetrics {
     final advance = <int, int>{
       for (final e in glyphOf.entries) e.key: advanceOf(e.value),
     };
-    return TtfMetrics._(advance, unitsPerEm, ascender / unitsPerEm,
-        -descender / unitsPerEm, advanceOf(0));
+    return TtfMetrics._(
+      advance,
+      unitsPerEm,
+      ascender / unitsPerEm,
+      -descender / unitsPerEm,
+      advanceOf(0),
+    );
   }
 
   final Map<int, int> _advance;
@@ -107,10 +118,10 @@ class TtfMetrics {
 /// measured and drawn with.
 class TextFaces {
   TextFaces(String dir)
-      : regular = TtfMetrics.load('$dir/Times New Roman.ttf'),
-        bold = TtfMetrics.load('$dir/Times New Roman Bold.ttf'),
-        italic = TtfMetrics.load('$dir/Times New Roman Italic.ttf'),
-        boldItalic = TtfMetrics.load('$dir/Times New Roman Bold Italic.ttf');
+    : regular = TtfMetrics.load('$dir/Times New Roman.ttf'),
+      bold = TtfMetrics.load('$dir/Times New Roman Bold.ttf'),
+      italic = TtfMetrics.load('$dir/Times New Roman Italic.ttf'),
+      boldItalic = TtfMetrics.load('$dir/Times New Roman Bold Italic.ttf');
 
   final TtfMetrics regular, bold, italic, boldItalic;
 
