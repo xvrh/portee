@@ -63,6 +63,7 @@ repeats and long slurs), say so in the commit and keep ours right.
 
 ## spike/
 
-Gitignored: the evaluation workspace (the benchmark, a Flutter painter of the
-display list, the other engine compared, the briefs and reports). Read it, port
-from it; never import from it.
+Gitignored, and only on the machine that ran the evaluation: its workspace
+(the first benchmark, a Flutter painter of the display list, the other engine
+compared, the briefs and reports). Nothing here depends on it; what the work
+needs from it is in `docs/evaluation.md` and `tool/bench/README.md`.

@@ -20,9 +20,10 @@ what was measured, is `docs/evaluation.md`.
 | `khuur_score_layout/` | The layout: systems, glyphs, spacing, collisions, hit tests (to be renamed) |
 | `harness/` | An SVG writer over the layout's drawables, and probes |
 | `tool/check/` | The check against Verovio: 95 pieces, notes, timing, markings, collisions |
+| `tool/bench/` | The benchmark's pieces, method and reference numbers (its code: milestone 1) |
 | `specs/` | Plans for unfinished work |
 | `docs/` | The evaluation behind the choice of engine |
-| `spike/` | Gitignored: the evaluation workspace, kept for reference and porting |
+| `spike/` | Gitignored: the evaluation workspace, on the machine that ran it only |
 
 ## Commands
 
