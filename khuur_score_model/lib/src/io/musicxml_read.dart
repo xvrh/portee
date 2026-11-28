@@ -799,14 +799,7 @@ final class _BarReader {
   /// of them claim one voice slot.
   List<LaneRecord> _finishedLanes() {
     final kept = <LaneRecord>[];
-    // The notes a voice left on another staff come last, so the voices of
-    // that staff keep their slots.
-    for (final lane in [
-      for (final MapEntry(:key, :value) in lanes.entries)
-        if (key > 0) value,
-      for (final MapEntry(:key, :value) in lanes.entries)
-        if (key < 0) value,
-    ]) {
+    for (final lane in lanes.values) {
       while (lane.frames.isNotEmpty) {
         final frame = lane.frames.last;
         if (!frame.implicit) {

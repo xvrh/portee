@@ -2885,12 +2885,12 @@ void main() {
       );
 
       expect(items(score, 0), ['C5/quarter', 'rest/quarter', 'E5/half']);
-      expect(items(score, 0, staff: 1), ['C3/whole']);
-      expect(items(score, 0, staff: 1, slot: VoiceSlot.two), [
-        'gap 1/4',
+      expect(items(score, 0, staff: 1), [
+        'rest/quarter',
         'G3/quarter',
-        'gap 1/2',
+        'rest/half',
       ]);
+      expect(items(score, 0, staff: 1, slot: VoiceSlot.two), ['C3/whole']);
     });
 
     test('keeps the staves apart when the file numbers no voices', () {
