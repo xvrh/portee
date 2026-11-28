@@ -612,9 +612,9 @@ final class _BarReader {
   String? endingStop;
   LayoutBreak? breakBefore;
 
-  /// The staff each voice of the bar is drawn on: the one most of its notes
-  /// name, since a voice keeps one staff and the model has no cross-staff
-  /// notes.
+  /// The staff each voice of the bar is drawn on: the one most of its
+  /// notes name, rests aside, since a voice keeps one staff and the model
+  /// has no cross-staff notes.
   final homes = <int, int>{};
 
   /// The voices that cross staves outside tuplets. Their notes on another
@@ -756,13 +756,11 @@ final class _BarReader {
     final counts = <int, Map<int, int>>{};
     final inTuplets = <int>{};
     for (final note in measure.findElements('note')) {
-      if (note.getElement('rest') != null) {
-        continue;
-      }
       final staff = _staff(note);
       final voice = _voice(note, staff);
       final byStaff = counts.putIfAbsent(voice, () => {});
-      byStaff[staff] = (byStaff[staff] ?? 0) + 1;
+      final heads = note.getElement('rest') == null ? 1 : 0;
+      byStaff[staff] = (byStaff[staff] ?? 0) + heads;
       if (note.getElement('time-modification') != null) {
         inTuplets.add(voice);
       }
