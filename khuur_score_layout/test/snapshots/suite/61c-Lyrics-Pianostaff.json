@@ -1,0 +1,83 @@
+{
+"warnings": [],
+"size": [
+1,
+1000000,
+22.089
+],
+"staves": [
+[2,2.892,5],
+[3,15.089,5]
+],
+"bars": [
+[4,17.6,45.512,"1",[["0",27.012],["1/4",32.612],["1/2",37.612],["3/4",42.012],["1",45.512]]]
+],
+"signatures": [
+["clef",2,"m4@0",[18.35,1.5,21.034,8.524]],
+["clef",3,"m4@0",[18.35,15.041,21.106,18.629]],
+["meter",2,"m4@0",[21.876,3.888,23.552,5.888]],
+["meter",3,"m4@0",[21.876,16.085,23.552,18.085]]
+],
+"items": [
+["partName",null,"text","MusicXML Part",[0,11.591],2,false,false,null,false,[0,9.991,15.6,11.991]],
+["brace",null,"glyph","brace",[16.575,19.089],3.125,1.3],
+["barline",null,"line",[17.68,2.892],[17.68,19.089],0.16,"solid"],
+["staffLine",null,"line",[17.6,6.892],[46.572,6.892],0.13,"solid"],
+["staffLine",null,"line",[17.6,5.892],[46.572,5.892],0.13,"solid"],
+["staffLine",null,"line",[17.6,4.892],[46.572,4.892],0.13,"solid"],
+["staffLine",null,"line",[17.6,3.892],[46.572,3.892],0.13,"solid"],
+["staffLine",null,"line",[17.6,2.892],[46.572,2.892],0.13,"solid"],
+["staffLine",null,"line",[17.6,19.089],[46.572,19.089],0.13,"solid"],
+["staffLine",null,"line",[17.6,18.089],[46.572,18.089],0.13,"solid"],
+["staffLine",null,"line",[17.6,17.089],[46.572,17.089],0.13,"solid"],
+["staffLine",null,"line",[17.6,16.089],[46.572,16.089],0.13,"solid"],
+["staffLine",null,"line",[17.6,15.089],[46.572,15.089],0.13,"solid"],
+["clef",null,"glyph","gClef",[18.35,5.892],1,1],
+["clef",null,"glyph","fClef",[18.37,16.089],1,1],
+["timeSignature",null,"glyph","timeSigCommon",[21.856,4.892],1,1],
+["timeSignature",null,"glyph","timeSigCommon",[21.856,17.089],1,1],
+["notehead","note 4.2.5.6","glyph","noteheadBlack",[27.012,5.392],1,1],
+["stem","event 4.2.5","line",[28.132,5.224],[28.132,1.892],0.12,"solid"],
+["notehead","note 4.2.7.8","glyph","noteheadBlack",[32.612,5.392],1,1],
+["stem","event 4.2.7","line",[33.732,5.224],[33.732,1.892],0.12,"solid"],
+["notehead","note 4.2.9.10","glyph","noteheadBlack",[37.612,5.392],1,1],
+["stem","event 4.2.9","line",[38.732,5.224],[38.732,1.892],0.12,"solid"],
+["notehead","note 4.2.11.12","glyph","noteheadBlack",[42.012,5.392],1,1],
+["stem","event 4.2.11","line",[43.132,5.224],[43.132,1.892],0.12,"solid"],
+["notehead","note 4.3.13.14","glyph","noteheadBlack",[27.012,16.089],1,1],
+["stem","event 4.3.13","line",[27.072,16.257],[27.072,19.589],0.12,"solid"],
+["notehead","note 4.3.15.16","glyph","noteheadBlack",[32.612,16.089],1,1],
+["stem","event 4.3.15","line",[32.672,16.257],[32.672,19.589],0.12,"solid"],
+["notehead","note 4.3.17.18","glyph","noteheadBlack",[37.612,16.089],1,1],
+["stem","event 4.3.17","line",[37.672,16.257],[37.672,19.589],0.12,"solid"],
+["notehead","note 4.3.19.20","glyph","noteheadBlack",[42.012,16.089],1,1],
+["stem","event 4.3.19","line",[42.072,16.257],[42.072,19.589],0.12,"solid"],
+["barline",null,"line",[45.592,2.892],[45.592,19.089],0.16,"solid"],
+["barline",null,"line",[46.322,2.892],[46.322,19.089],0.5,"solid"],
+["lyric","event 4.2.5","text","tra",[25.802,10.624],2,false,false,null,false,[25.802,9.024,29.402,11.024]],
+["lyric","event 4.2.7","text","la",[32.002,10.624],2,false,false,null,false,[32.002,9.024,34.402,11.024]],
+["lyric",null,"text","-",[30.102,10.624],2,false,false,null,false,[30.102,9.024,31.302,11.024]],
+["lyric","event 4.2.9","text","li",[37.002,10.624],2,false,false,null,false,[37.002,9.024,39.402,11.024]],
+["lyric",null,"text","-",[35.102,10.624],2,false,false,null,false,[35.102,9.024,36.302,11.024]],
+["lyric","event 4.2.11","text","ja!",[40.802,10.624],2,false,false,null,false,[40.802,9.024,44.402,11.024]],
+["lyric","event 4.3.13","text","TRA",[25.802,21.689],2,false,false,null,false,[25.802,20.089,29.402,22.089]],
+["lyric","event 4.3.15","text","LA",[32.002,21.689],2,false,false,null,false,[32.002,20.089,34.402,22.089]],
+["lyric",null,"text","-",[30.102,21.689],2,false,false,null,false,[30.102,20.089,31.302,22.089]],
+["lyric","event 4.3.17","text","LI",[37.002,21.689],2,false,false,null,false,[37.002,20.089,39.402,22.089]],
+["lyric",null,"text","-",[35.102,21.689],2,false,false,null,false,[35.102,20.089,36.302,22.089]],
+["lyric","event 4.3.19","text","JA!",[40.802,21.689],2,false,false,null,false,[40.802,20.089,44.402,22.089]]
+],
+"playedBars": [
+[4,1,0,2.4]
+],
+"attacks": [
+[0,69,0,2,5],
+[0,53,0,3,13],
+[0.6,69,0,2,7],
+[0.6,53,0,3,15],
+[1.2,69,0,2,9],
+[1.2,53,0,3,17],
+[1.8,69,0,2,11],
+[1.8,53,0,3,19]
+]
+}

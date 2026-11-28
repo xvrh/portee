@@ -1,0 +1,92 @@
+{
+"warnings": [],
+"size": [
+1,
+1000000,
+16.024
+],
+"staves": [
+[2,2.892,5]
+],
+"bars": [
+[3,16.6,47.83,"1",[["0",27.14],["1/4",33.94],["1/2",39.54],["3/4",43.33],["1",47.83]]],
+[12,47.99,65.96,"1",[["0",48.99],["1/4",52.49],["1/2",56.98],["3/4",61.47],["1",65.96]]]
+],
+"signatures": [
+["clef",2,"m3@0",[17.35,1.5,20.034,8.524]],
+["meter",2,"m3@0",[20.804,3.888,22.48,5.888]]
+],
+"items": [
+["partName",null,"text","MusicXML Part",[0,5.492],2,false,false,null,false,[0,3.892,15.6,5.892]],
+["staffLine",null,"line",[16.6,6.892],[67.02,6.892],0.13,"solid"],
+["staffLine",null,"line",[16.6,5.892],[67.02,5.892],0.13,"solid"],
+["staffLine",null,"line",[16.6,4.892],[67.02,4.892],0.13,"solid"],
+["staffLine",null,"line",[16.6,3.892],[67.02,3.892],0.13,"solid"],
+["staffLine",null,"line",[16.6,2.892],[67.02,2.892],0.13,"solid"],
+["clef",null,"glyph","gClef",[17.35,5.892],1,1],
+["timeSignature",null,"glyph","timeSigCommon",[20.784,4.892],1,1],
+["notehead","note 3.2.4.5","glyph","noteheadBlack",[27.14,5.892],1,1],
+["stem","event 3.2.4","line",[28.26,5.724],[28.26,2.392],0.12,"solid"],
+["notehead","note 3.2.6.7","glyph","noteheadBlack",[33.94,5.892],1,1],
+["stem","event 3.2.6","line",[35.06,5.724],[35.06,2.392],0.12,"solid"],
+["notehead","note 3.2.8.9","glyph","noteheadBlack",[39.54,5.892],1,1],
+["stem","event 3.2.8","line",[40.66,5.724],[40.66,2.392],0.12,"solid"],
+["notehead","note 3.2.10.11","glyph","noteheadBlack",[43.33,5.892],1,1],
+["stem","event 3.2.10","line",[44.45,5.724],[44.45,2.392],0.12,"solid"],
+["notehead","note 12.2.13.14","glyph","noteheadBlack",[48.99,5.892],1,1],
+["stem","event 12.2.13","line",[50.11,5.724],[50.11,2.392],0.12,"solid"],
+["notehead","note 12.2.15.16","glyph","noteheadBlack",[52.49,5.892],1,1],
+["stem","event 12.2.15","line",[53.61,5.724],[53.61,2.392],0.12,"solid"],
+["notehead","note 12.2.17.18","glyph","noteheadBlack",[56.98,5.892],1,1],
+["stem","event 12.2.17","line",[58.1,5.724],[58.1,2.392],0.12,"solid"],
+["notehead","note 12.2.19.20","glyph","noteheadBlack",[61.47,5.892],1,1],
+["stem","event 12.2.19","line",[62.59,5.724],[62.59,2.392],0.12,"solid"],
+["barline",null,"line",[47.91,2.892],[47.91,6.892],0.16,"solid"],
+["barline",null,"line",[66.04,2.892],[66.04,6.892],0.16,"solid"],
+["barline",null,"line",[66.77,2.892],[66.77,6.892],0.5,"solid"],
+["lyric","event 3.2.4","text","1.Tra",[24.73,10.624],2,false,false,null,false,[24.73,9.024,30.73,11.024]],
+["lyric","event 3.2.6","text","la",[33.33,10.624],2,false,false,null,false,[33.33,9.024,35.73,11.024]],
+["lyric",null,"text","-",[31.43,10.624],2,false,false,null,false,[31.43,9.024,32.63,11.024]],
+["lyric","event 3.2.8","text","la,",[38.33,10.624],2,false,false,null,false,[38.33,9.024,41.93,11.024]],
+["lyric",null,"text","-",[36.43,10.624],2,false,false,null,false,[36.43,9.024,37.63,11.024]],
+["lyric","event 3.2.10","text","ja!",[43.33,10.624],2,false,false,null,false,[43.33,9.024,46.93,11.024]],
+["lyric","event 3.2.10","line",[46.93,10.624],[50.17,10.624],0.16,"solid"],
+["lyric","event 12.2.15","text","Tra",[51.28,10.624],2,false,false,null,false,[51.28,9.024,54.88,11.024]],
+["lyric","event 12.2.19","text","ra...",[59.06,10.624],2,false,false,null,false,[59.06,9.024,65.06,11.024]],
+["lyric",null,"text","-",[56.37,10.624],2,false,false,null,false,[56.37,9.024,57.57,11.024]],
+["lyric","event 3.2.4","text","2.tra",[24.73,13.124],2,false,false,null,false,[24.73,11.524,30.73,13.524]],
+["lyric","event 3.2.6","text","la",[33.33,13.124],2,false,false,null,false,[33.33,11.524,35.73,13.524]],
+["lyric",null,"text","-",[31.43,13.124],2,false,false,null,false,[31.43,11.524,32.63,13.524]],
+["lyric","event 3.2.8","text","la,",[38.33,13.124],2,false,false,null,false,[38.33,11.524,41.93,13.524]],
+["lyric",null,"text","-",[36.43,13.124],2,false,false,null,false,[36.43,11.524,37.63,13.524]],
+["lyric","event 3.2.10","text","ja!",[43.33,13.124],2,false,false,null,false,[43.33,11.524,46.93,13.524]],
+["lyric","event 3.2.10","line",[46.93,13.124],[50.17,13.124],0.16,"solid"],
+["lyric","event 12.2.15","text","Tra",[51.28,13.124],2,false,false,null,false,[51.28,11.524,54.88,13.524]],
+["lyric","event 12.2.19","text","ra.",[60.26,13.124],2,false,false,null,false,[60.26,11.524,63.86,13.524]],
+["lyric",null,"text","-",[56.97,13.124],2,false,false,null,false,[56.97,11.524,58.17,13.524]],
+["lyric","event 3.2.4","text","3.TRA",[24.73,15.624],2,false,false,null,false,[24.73,14.024,30.73,16.024]],
+["lyric","event 3.2.6","text","LA",[33.33,15.624],2,false,false,null,false,[33.33,14.024,35.73,16.024]],
+["lyric",null,"text","-",[31.43,15.624],2,false,false,null,false,[31.43,14.024,32.63,16.024]],
+["lyric","event 3.2.8","text","LA,",[38.33,15.624],2,false,false,null,false,[38.33,14.024,41.93,16.024]],
+["lyric",null,"text","-",[36.43,15.624],2,false,false,null,false,[36.43,14.024,37.63,16.024]],
+["lyric","event 3.2.10","text","JA!",[43.33,15.624],2,false,false,null,false,[43.33,14.024,46.93,16.024]],
+["lyric","event 3.2.10","line",[46.93,15.624],[50.17,15.624],0.16,"solid"],
+["lyric","event 12.2.15","text","TRA",[51.28,15.624],2,false,false,null,false,[51.28,14.024,54.88,16.024]],
+["lyric","event 12.2.19","text","RA...",[59.06,15.624],2,false,false,null,false,[59.06,14.024,65.06,16.024]],
+["lyric",null,"text","-",[56.37,15.624],2,false,false,null,false,[56.37,14.024,57.57,16.024]]
+],
+"playedBars": [
+[3,1,0,2.4],
+[12,1,2.4,4.8]
+],
+"attacks": [
+[0,67,0,2,4],
+[0.6,67,0,2,6],
+[1.2,67,0,2,8],
+[1.8,67,0,2,10],
+[2.4,67,0,2,13],
+[3,67,0,2,15],
+[3.6,67,0,2,17],
+[4.2,67,0,2,19]
+]
+}
