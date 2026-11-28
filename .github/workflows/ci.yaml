@@ -17,6 +17,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-dart
+      - name: Format
+        run: dart format --output=none --set-exit-if-changed .
       - run: dart analyze --fatal-infos
       - name: Model tests
         working-directory: khuur_score_model
