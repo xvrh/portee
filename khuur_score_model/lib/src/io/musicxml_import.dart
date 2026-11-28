@@ -9,7 +9,18 @@ import 'musicxml_assemble.dart';
 import 'musicxml_overrides.dart';
 import 'musicxml_read.dart';
 
+/// A score read from MusicXML, and what reading it approximated.
+typedef MusicXmlImport = ({Score score, List<ImportWarning> warnings});
+
+/// Reads a `score-partwise` MusicXML document into a [Score]. It is
+/// [importMusicXml] without the warnings.
+Score scoreFromMusicXml(String xml) => importMusicXml(xml).score;
+
 /// Reads a `score-partwise` MusicXML document into a [Score].
+///
+/// Music the model has no exact place for is approximated where it stands
+/// (a fourth dot dropped, a voice moved to a free slot) and named in the
+/// warnings, so one odd element does not refuse the piece.
 ///
 /// It reads what `scoreToMusicXml` writes, so exporting the result gives
 /// the same document, and the common notation of files from other
@@ -18,7 +29,7 @@ import 'musicxml_read.dart';
 /// Throws [ScoreFormatException] when [xml] is not well-formed, is not a
 /// `score-partwise` document, or holds music the model cannot represent.
 /// Its `path` names the element, as `/score-partwise/part/measure[2]/note`.
-Score scoreFromMusicXml(String xml) {
+MusicXmlImport importMusicXml(String xml) {
   final XmlDocument document;
   try {
     document = XmlDocument.parse(
@@ -50,5 +61,5 @@ Score scoreFromMusicXml(String xml) {
       'import built an invalid score: ${e.path}: ${e.message}',
     );
   }
-  return score;
+  return (score: score, warnings: read.warnings);
 }

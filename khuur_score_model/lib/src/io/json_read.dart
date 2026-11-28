@@ -437,6 +437,7 @@ final class _Decoder {
           kind: grace['kind'].name(GraceKind.values),
           value: grace['value'].noteValue,
           notes: _heads(grace['notes'], instrument),
+          slurred: grace.maybe('slurred')?.flag ?? false,
         ),
     ]),
     stem: json.maybe('stem')?.name(StemDirection.values) ?? StemDirection.auto,

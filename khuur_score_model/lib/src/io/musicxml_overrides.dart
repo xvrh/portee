@@ -68,6 +68,7 @@ Score withOverrides(Score score, DocumentRecord document) {
             kind: grace.kind,
             value: grace.value,
             notes: notes(grace.notes),
+            slurred: grace.slurred,
           ),
       ]),
     ),

@@ -550,6 +550,26 @@ CurveDraw graceTie(
   );
 }
 
+/// The slur from a grace head [from] to its principal's head [to], below
+/// both, since grace stems are up, at the style's grace scale.
+CurveDraw graceSlur(
+  Box from,
+  Box to, {
+  required Owner owner,
+  required EngravingStyle style,
+}) {
+  final scale = style.graceScale;
+  return _tie(
+    SpPoint((from.left + from.right) / 2, from.bottom + _tieGap * scale),
+    SpPoint(to.left + to.width / 3, to.bottom + _tieGap),
+    side: Side.below,
+    owner: owner,
+    style: style,
+    scale: scale,
+    ink: InkRole.slur,
+  );
+}
+
 double _middle(Box box) => (box.top + box.bottom) / 2;
 
 /// A tie from [from] to [to], outside its own anchors by at most [tieRise]
@@ -561,6 +581,7 @@ CurveDraw _tie(
   required Owner owner,
   required EngravingStyle style,
   double scale = 1,
+  InkRole ink = InkRole.tie,
 }) {
   final defaults = style.font.defaults;
   final rise = tieRise * scale;
@@ -577,7 +598,7 @@ CurveDraw _tie(
     limit: side == Side.above ? clear - rise : clear + rise,
     endThickness: defaults.tieEndpointThickness * scale,
     midThickness: defaults.tieMidpointThickness * scale,
-    ink: InkRole.tie,
+    ink: ink,
     owner: owner,
   );
 }

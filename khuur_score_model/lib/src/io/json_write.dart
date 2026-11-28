@@ -188,6 +188,7 @@ Map<String, Object?> _chord(ChordEvent chord) => {
           'kind': grace.kind.name,
           'value': _value(grace.value),
           'notes': [for (final note in grace.notes) _note(note)],
+          if (grace.slurred) 'slurred': true,
         },
     ],
   if (chord.stem != StemDirection.auto) 'stem': chord.stem.name,

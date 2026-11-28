@@ -413,6 +413,7 @@ final class GraceChord {
     required this.kind,
     required this.value,
     required this.notes,
+    this.slurred = false,
   }) : assert(notes.isNotEmpty, 'a grace chord has at least one note');
 
   /// Identity of this grace chord, drawn from the same ids as events.
@@ -428,6 +429,10 @@ final class GraceChord {
 
   /// Heads, all pitched or all drums like the principal chord's.
   final Seq<Note> notes;
+
+  /// A slur runs from this grace to the principal. A spanner cannot hold
+  /// it, since its ends are times and a grace has its principal's.
+  final bool slurred;
 }
 
 /// How a grace chord is drawn and how much time it takes from its

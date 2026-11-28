@@ -84,6 +84,8 @@ String unpitched(String step, int octave, num duration, String type) =>
     '<display-octave>$octave</display-octave></unpitched>'
     '<duration>$duration</duration><type>$type</type></note>';
 
+String _pitchOf(String pitch) => _pitch(Pitch.parse(pitch));
+
 String _pitch(Pitch pitch) {
   final quarterTones = pitch.alter.quarterTones;
   final alter = quarterTones.isEven
@@ -369,11 +371,6 @@ final List<Refusal> refusals = [
     at: '$bar0/note[1]/rest',
   ),
   refuses(
-    'voices 1 and 5 share a slot on staff 1',
-    [(e5, '$e5${backup(48)}${note('rest', 48, 'whole', '<voice>5</voice>')}')],
-    at: '$bar0/note[4]/voice',
-  ),
-  refuses(
     'ending numbers are integers from 1',
     [
       (
@@ -426,11 +423,6 @@ final List<Refusal> refusals = [
     ],
     at: '/score-partwise/part-list/score-part/midi-instrument/midi-bank',
     message: equals('outside 1..128'),
-  ),
-  refuses(
-    'no drum instrument for this part',
-    [(c5, unpitched('C', 5, 12, 'quarter'))],
-    at: '$bar0/note[1]/unpitched',
   ),
   refuses(
     'the note names no drum of the kit',
@@ -2917,6 +2909,152 @@ void main() {
       );
     });
 
+    group('approximates what the model cannot hold', () {
+      List<String> warned(String xml) => [
+        for (final warning in importMusicXml(xml).warnings) warning.message,
+      ];
+
+      test('a voice that shares a slot takes a free one', () {
+        final xml = edited(base, [
+          (
+            e5,
+            '$e5${backup(48)}${note('E4', 48, 'whole', '<voice>5</voice>')}',
+          ),
+        ]);
+        final score = imported(xml);
+
+        expect(items(score, 0, slot: VoiceSlot.two), ['E4/whole']);
+        expect(warned(xml), [
+          'voice 5 shares its slot on staff 1; drawn as voice 2 there',
+        ]);
+      });
+
+      test('a voice that crosses staves is drawn on the staff of most of '
+          'its notes', () {
+        final xml = keyboard([
+          [
+            grand,
+            note('C4', 4, 'quarter', '<voice>1</voice><staff>2</staff>'),
+            note('E5', 4, 'quarter', '<voice>1</voice><staff>1</staff>'),
+            note('F5', 4, 'quarter', '<voice>1</voice><staff>1</staff>'),
+            note('G5', 4, 'quarter', '<voice>1</voice><staff>1</staff>'),
+          ],
+        ]);
+        final score = imported(xml);
+
+        expect(items(score, 0), [
+          'C4/quarter',
+          'E5/quarter',
+          'F5/quarter',
+          'G5/quarter',
+        ]);
+        expect(warned(xml), ['voice 1 crosses staves; drawn on staff 1']);
+      });
+
+      test('a value with more dots than three, keeping the times', () {
+        final xml = flute([
+          [
+            opening(divisions: 8, beats: 4),
+            note('C5', 15, 'half', '<dot/><dot/><dot/><dot/>'),
+            note('D5', 17, 'half'),
+          ],
+        ]);
+        final score = imported(xml);
+
+        expect(items(score, 0).first, 'C5/half...');
+        expect(items(score, 0).last, 'D5/half');
+        expect(warned(xml), ['drawn with 3 dots instead of 4']);
+      });
+
+      test('several meters at once, as one over their shortest unit', () {
+        final xml = flute([
+          [
+            opening(
+              more: '',
+            ).replaceFirst(
+              '<time><beats>4</beats><beat-type>4</beat-type></time>',
+              '<time><beats>3</beats><beat-type>8</beat-type>'
+                  '<beats>2</beats><beat-type>4</beat-type></time>',
+            ),
+            note('C5', 14, 'whole', '<dot/><dot/>'),
+          ],
+        ]);
+        final meter = imported(xml).measures.first.meter;
+
+        expect(meter.groups, [3, 4]);
+        expect(meter.unit, 8);
+        expect(warned(xml), ['several meters at once; written as one over 8']);
+      });
+
+      test('a tuplet with no ratio, as plain notes', () {
+        final xml = edited(base, [
+          (
+            c5,
+            note(
+              'C5',
+              12,
+              'quarter',
+              '<notations><tuplet type="start"/></notations>',
+            ),
+          ),
+          (
+            d5,
+            note(
+              'D5',
+              12,
+              'quarter',
+              '<notations><tuplet type="stop"/></notations>',
+            ),
+          ),
+        ]);
+
+        expect(items(imported(xml), 0), [
+          'C5/quarter',
+          'D5/quarter',
+          'E5/half',
+        ]);
+        expect(warned(xml), [
+          'a tuplet with no ratio; its notes are read as plain notes',
+        ]);
+      });
+
+      test('unpitched notes with no drum: a wood block, or in a pitched part '
+          'the pitch they are drawn at', () {
+        final drums = flute([
+          [opening(), unpitched('B', 4, 16, 'whole')],
+        ]);
+        final kit = imported(drums).parts.single.instrument.drums.single;
+        expect((kit.position, kit.midiKey), (const Pitch(Step.b, 4), 76));
+
+        final stray = edited(base, [(c5, unpitched('C', 5, 12, 'quarter'))]);
+        expect(items(imported(stray), 0).first, 'C5/quarter');
+        expect(warned(stray), [
+          'an unpitched note in a pitched part; read as its position',
+        ]);
+      });
+
+      test('a slur from a grace to its principal, on the grace', () {
+        final xml = edited(base, [
+          (
+            d5,
+            '<note><grace/>${_pitchOf('E5')}<type>eighth</type>'
+                '<notations><slur type="start"/></notations></note>'
+                '${note('D5', 12, 'quarter', '<notations><slur type="stop"/></notations>')}',
+          ),
+        ]);
+        final score = imported(xml);
+        final chord =
+            score.measures.first.staves.single
+                    .voice(VoiceSlot.one)!
+                    .items
+                    .elementAt(1)
+                as ChordEvent;
+
+        expect(chord.graces.single.slurred, isTrue);
+        expect(score.spanners, isEmpty);
+      });
+    });
+
     test('hides a part only by its first bar, and never every part', () {
       const hide = '<staff-details print-object="no"/>';
       final whole = note('C5', 16, 'whole');
@@ -2945,6 +3083,13 @@ void main() {
         false,
         false,
       ]);
+      final shownLater = document(hideFirst: false, hideSecond: true)
+          .replaceFirst(
+            '<measure number="2"><note>',
+            '<measure number="2"><attributes>'
+                '<staff-details print-object="yes"/></attributes><note>',
+          );
+      expect(hidden(shownLater), [false, false]);
     });
 
     test('accepts tuplet durations rounded to whole divisions', () {

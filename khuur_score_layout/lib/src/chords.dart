@@ -320,6 +320,7 @@ List<BarItem> placeChord(
 /// grace chord, or in the principal when it is the last grace. With no
 /// such head the tie is a short let-ring tie. The curve lies inside the
 /// principal's slice, so it is a bar item and never crosses a barline.
+/// A slurred grace joins the principal below their lowest heads.
 ///
 /// A grace chord has no reference of its own, so every grace drawable,
 /// heads included, is owned by the principal's `EventRef`.
@@ -354,6 +355,23 @@ List<BarItem> graceItems(
         BarItem(slice, staff, graceTie(from, to, owner: owner, style: style)),
       );
     }
+  }
+  final slurred = plan.graces.where((grace) => grace.source.slurred);
+  if (slurred.firstOrNull case final grace?) {
+    Box lowest(Iterable<Box> boxes) =>
+        boxes.reduce((a, b) => a.bottom >= b.bottom ? a : b);
+    items.add(
+      BarItem(
+        slice,
+        staff,
+        graceSlur(
+          lowest(grace.headBoxes.values).shift(grace.x, 0),
+          lowest(plan.headBoxes.values),
+          owner: owner,
+          style: style,
+        ),
+      ),
+    );
   }
   return items;
 }

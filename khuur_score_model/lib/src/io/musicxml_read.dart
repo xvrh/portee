@@ -13,6 +13,7 @@ import '../rules.dart';
 import '../score.dart';
 import '../stable_sort.dart';
 import '../time.dart';
+import 'json.dart';
 import 'musicxml_names.dart';
 import 'musicxml_records.dart';
 import 'musicxml_spanners.dart';
@@ -25,6 +26,7 @@ part 'musicxml_read_notes.dart';
 /// model keeps.
 DocumentRecord readDocument(XmlElement root) {
   final ids = Ids();
+  final warnings = <ImportWarning>[];
   final identification = root.getElement('identification');
   bool supports(String element) =>
       identification
@@ -81,6 +83,7 @@ DocumentRecord readDocument(XmlElement root) {
         printed: printed,
         joins: joins,
         writtenHere: writtenHere,
+        warnings: warnings,
       ),
     );
   }
@@ -125,6 +128,7 @@ DocumentRecord readDocument(XmlElement root) {
     writtenBeforeLetRing: writtenHere && !declaresLetRing,
     joins: joins,
     ids: ids,
+    warnings: warnings,
   );
 }
 
@@ -202,9 +206,11 @@ final class _PartReader {
     required this.lines,
     required this.hidden,
     required this.kit,
+    required this.warnings,
   });
 
   final Ids ids;
+  final List<ImportWarning> warnings;
   final Map<NoteId, bool> printed;
   final Map<EventId, bool>? joins;
   final bool writtenHere;
@@ -278,6 +284,7 @@ _PartReader _header(
   required Map<NoteId, bool> printed,
   required Map<EventId, bool>? joins,
   required bool writtenHere,
+  required List<ImportWarning> warnings,
 }) {
   final name =
       scorePart.getElement('part-name') ??
@@ -317,6 +324,23 @@ _PartReader _header(
     );
     if (problem != null) {
       Source(drumName ?? instrument).refuse(problem);
+    }
+  }
+  if (kit.isEmpty) {
+    final notes = measures.expand((measure) => measure.findElements('note'));
+    final unpitched = notes
+        .expand((note) => note.findElements('unpitched'))
+        .firstOrNull;
+    if (unpitched != null &&
+        !notes.any((note) => note.getElement('pitch') != null)) {
+      kit.add(
+        _KitDrum(id: null, name: name.innerText, midiKey: _woodBlock),
+      );
+      warnings.add(
+        Source(scorePart).warning(
+          'unpitched notes and no drum instrument; they play a wood block',
+        ),
+      );
     }
   }
 
@@ -362,12 +386,20 @@ _PartReader _header(
     }
   }
 
+  // The model hides whole parts, so a staff that is hidden in the first bar
+  // but shown later, as optical recognition writes a part that has no
+  // notes in the first system, is shown throughout.
+  final shown = {
+    for (final details in attributes('staff-details'))
+      if (details.getAttribute('print-object') == 'yes')
+        _staffNumber(details.getAttributeNode('number'), staves),
+  };
   final unprinted = {
     for (final attributes in measures.first.findElements('attributes'))
       for (final details in attributes.findElements('staff-details'))
         if (details.getAttribute('print-object') == 'no')
           _staffNumber(details.getAttributeNode('number'), staves),
-  };
+  }.difference(shown);
 
   Interval? transposition;
   for (final child in measures.first.childElements) {
@@ -399,8 +431,13 @@ _PartReader _header(
     lines: lines,
     hidden: unprinted.length == staves,
     kit: kit,
+    warnings: warnings,
   );
 }
+
+/// General MIDI's high wood block: a part's unpitched notes play it when
+/// the file names no drum for them, as a rhythm exercise does.
+const _woodBlock = 76;
 
 /// A MIDI number written from 1, as the model's number from 0.
 int _midiNumber(XmlElement element, {int? most}) {
@@ -533,6 +570,10 @@ final class _Lane {
 
   /// Graces waiting for the voice's next chord.
   final graces = <_PendingGrace>[];
+
+  /// The numbers of tuplet starts read as plain notes, whose stops are
+  /// passed over.
+  final ignoredTuplets = <String>{};
 }
 
 final class _BarReader {
@@ -571,7 +612,13 @@ final class _BarReader {
   String? endingStop;
   LayoutBreak? breakBefore;
 
+  /// The staff each voice of the bar is drawn on: the one most of its notes
+  /// name, since a voice keeps one staff and the model has no cross-staff
+  /// notes.
+  final homes = <int, int>{};
+
   BarRecord read(XmlElement measure) {
+    _findHomes(measure);
     for (final child in measure.childElements) {
       switch (child.name.local) {
         case 'note':
@@ -688,8 +735,44 @@ final class _BarReader {
 
   _Lane _lane(int voice, int staff, Source source) => lanes.putIfAbsent(
     voice,
-    () => _Lane(LaneRecord(voice: voice, staff: staff, voiceSource: source)),
+    () => _Lane(
+      LaneRecord(
+        voice: voice,
+        staff: homes[voice] ?? staff,
+        voiceSource: source,
+      ),
+    ),
   );
+
+  void _findHomes(XmlElement measure) {
+    final counts = <int, Map<int, int>>{};
+    for (final note in measure.findElements('note')) {
+      if (note.getElement('rest') != null) {
+        continue;
+      }
+      final staff = _staff(note);
+      final voice = _voice(note, staff);
+      final byStaff = counts.putIfAbsent(voice, () => {});
+      byStaff[staff] = (byStaff[staff] ?? 0) + 1;
+    }
+    for (final MapEntry(key: voice, value: byStaff) in counts.entries) {
+      var home = byStaff.keys.first;
+      for (final MapEntry(key: staff, value: count) in byStaff.entries) {
+        if (count > byStaff[home]!) {
+          home = staff;
+        }
+      }
+      homes[voice] = home;
+      if (byStaff.length < 2) {
+        continue;
+      }
+      part.warnings.add(
+        Source(measure).warning(
+          'voice $voice crosses staves; drawn on staff ${home + 1}',
+        ),
+      );
+    }
+  }
 
   /// The lanes that hold events, once their tuplets are closed and no two
   /// of them claim one voice slot.
@@ -715,17 +798,43 @@ final class _BarReader {
       if (events.isEmpty) {
         continue;
       }
-      for (final other in kept) {
-        if (other.staff == record.staff && other.slot == record.slot) {
-          record.voiceSource.refuse(
-            'voices ${other.voice} and ${record.voice} share a slot on '
-            'staff ${record.staff + 1}',
-          );
-        }
+      if (kept.any(
+        (other) => other.staff == record.staff && other.slot == record.slot,
+      )) {
+        _moveToFreeSlot(record, kept);
       }
       kept.add(record);
     }
     return kept;
+  }
+
+  /// Gives [record] a slot no lane of its staff in [kept] holds, preferring
+  /// one no other voice of the bar would take, since the model keeps one
+  /// voice per slot. A staff holds four.
+  void _moveToFreeSlot(LaneRecord record, List<LaneRecord> kept) {
+    final held = {
+      for (final other in kept)
+        if (other.staff == record.staff) other.slot,
+    };
+    final wanted = {
+      for (final lane in lanes.values)
+        if (lane.record.staff == record.staff) lane.record.slot,
+    };
+    final slot =
+        VoiceSlot.values
+            .where((slot) => !held.contains(slot) && !wanted.contains(slot))
+            .firstOrNull ??
+        VoiceSlot.values.where((slot) => !held.contains(slot)).firstOrNull ??
+        record.voiceSource.refuse(
+          'more than four voices on staff ${record.staff + 1}',
+        );
+    part.warnings.add(
+      record.voiceSource.warning(
+        'voice ${record.voice} shares its slot on staff ${record.staff + 1}; '
+        'drawn as voice ${slot.index + 1} there',
+      ),
+    );
+    record.slot = slot;
   }
 
   void _attributes(XmlElement attributes) {
@@ -795,17 +904,33 @@ final class _BarReader {
     }
     final beats = time.findElements('beats').toList();
     final beatTypes = time.findElements('beat-type').toList();
-    if (beats.length > 1 || beatTypes.length > 1) {
-      Source(time).refuse('several meters at once are not supported');
+    if (beats.isEmpty) {
+      Source(time).missing('beats');
     }
-    final groups = beats.firstOrNull ?? Source(time).missing('beats');
-    final beatType = beatTypes.firstOrNull ?? Source(time).missing('beat-type');
-    final unit = integerOf(beatType.innerText);
-    if (unit == null || unitProblem(unit) != null) {
-      Source(beatType).refuse('not a power of two up to 128');
+    if (beatTypes.length != beats.length) {
+      Source(time).missing('beat-type');
+    }
+    final units = [
+      for (final beatType in beatTypes)
+        switch (integerOf(beatType.innerText)) {
+          final unit? when unitProblem(unit) == null => unit,
+          _ => Source(beatType).refuse('not a power of two up to 128'),
+        },
+    ];
+    final unit = units.reduce((a, b) => a > b ? a : b);
+    if (units.length > 1) {
+      part.warnings.add(
+        Source(time).warning(
+          'several meters at once; written as one over $unit',
+        ),
+      );
     }
     final meter = Meter(
-      [for (final group in groups.innerText.split('+')) integerOf(group) ?? 0],
+      [
+        for (final (i, groups) in beats.indexed)
+          for (final group in groups.innerText.split('+'))
+            (integerOf(group) ?? 0) * (unit ~/ units[i]),
+      ],
       unit,
       symbol: switch (time.getAttribute('symbol')) {
         'common' => MeterSymbol.common,

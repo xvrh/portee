@@ -503,6 +503,7 @@ final class _Voices {
           kind: grace.kind,
           value: grace.value,
           notes: Seq(_notes(grace.notes, lands: (_) => false)),
+          slurred: grace.slurred,
         ),
     ]),
     stem: chord.stem,

@@ -152,6 +152,7 @@ VoiceItem _copied(
             kind: grace.kind,
             value: grace.value,
             notes: heads(grace.notes),
+            slurred: grace.slurred,
           ),
       ]),
       lyrics: const Seq.empty(),

@@ -103,6 +103,22 @@ final class ScoreFormatException implements Exception {
   String toString() => 'ScoreFormatException at $path: $message';
 }
 
+/// What MusicXML import approximated or left out so that the rest of the
+/// file could be read: an element the model has no exact place for.
+final class ImportWarning {
+  /// A warning at [path] that [message] explains.
+  const ImportWarning(this.path, this.message);
+
+  /// The MusicXML element path, as in [ScoreFormatException.path].
+  final String path;
+
+  /// What was done instead, such as `drawn with 3 dots`.
+  final String message;
+
+  @override
+  String toString() => '$path: $message';
+}
+
 String _fraction(Fraction fraction) => '$fraction';
 
 String _value(NoteValue value) => '${value.base.name}${'.' * value.dots}';

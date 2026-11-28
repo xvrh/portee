@@ -25,6 +25,9 @@ extension type const Source(XmlNode node) {
   /// A refusal of this element for lacking its child [name].
   Never missing(String name) =>
       throw ScoreFormatException('${_path(node)}/$name', 'missing');
+
+  /// A warning at this element's path, for [message].
+  ImportWarning warning(String message) => ImportWarning(_path(node), message);
 }
 
 String _path(XmlNode node) => switch (node) {
@@ -66,6 +69,7 @@ final class DocumentRecord {
     required this.writtenBeforeLetRing,
     required this.joins,
     required this.ids,
+    required this.warnings,
   });
 
   /// The title, subtitle, composer, lyricist and copyright, from `<work>`,
@@ -95,6 +99,9 @@ final class DocumentRecord {
 
   /// The counter the reader used, which assembly continues.
   final Ids ids;
+
+  /// What reading approximated, in document order.
+  final List<ImportWarning> warnings;
 }
 
 /// One `<part>`, with what its `<score-part>` declares.
@@ -267,8 +274,9 @@ final class LaneRecord {
   /// The staff, from 0, of the voice's first note or forward.
   final int staff;
 
-  /// The slot [voice] maps to on its staff, by [slotOfVoice].
-  final VoiceSlot slot;
+  /// The slot [voice] maps to on its staff, by [slotOfVoice], unless another
+  /// voice of the bar took it first.
+  VoiceSlot slot;
 
   /// The `<voice>` that first named this voice, or its note.
   final Source voiceSource;
@@ -478,6 +486,9 @@ final class GraceRecord {
 
   /// The notes, in document order.
   final List<NoteRecord> notes = [];
+
+  /// A slur starts on it and stops on its principal.
+  bool slurred = false;
 }
 
 /// One note of a chord, a pitch or a drum, with its ties.

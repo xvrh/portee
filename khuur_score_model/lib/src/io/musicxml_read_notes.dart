@@ -27,6 +27,10 @@ final class _PendingGrace {
 
   final GraceRecord record;
   final marks = <void Function(EventRecord)>[];
+
+  /// The slurs that start on it, by number, each with its line start in
+  /// case its stop is not on the principal.
+  final slurs = <String, void Function(EventRecord)>{};
 }
 
 /// A tuplet whose members are still being read.
@@ -170,6 +174,7 @@ extension on _BarReader {
         ? _valueOf(Length(duration.length.wholeNotes / scale))
         : _value(type, note.findElements('dot').length);
     var end = cursor + duration.length;
+    Moment? next;
     if (type != null && value != null) {
       final exact = value.length.wholeNotes * scale;
       if (!storable(exact)) {
@@ -179,7 +184,17 @@ extension on _BarReader {
           ? _near(duration.raw, exact)
           : exact == duration.length.wholeNotes;
       final keepsWritten = agrees || (rest == null && !inTuplet);
-      if (keepsWritten) {
+      final shortened = value.dots < note.findElements('dot').length;
+      if (shortened &&
+          !agrees &&
+          !inTuplet &&
+          startProblem(end) == null &&
+          exact < duration.length.wholeNotes) {
+        // The dots the model could not hold leave a gap, so the notes after
+        // it keep the file's times.
+        next = end;
+        end = cursor + Length(exact);
+      } else if (keepsWritten) {
         end = cursor + Length(exact);
         if (!agrees) {
           ahead += exact - duration.length.wholeNotes;
@@ -214,22 +229,25 @@ extension on _BarReader {
     final EventRecord event;
     if (rest != null) {
       lane.graces.clear();
-      event = RestRecord(
-        onset: onset,
-        end: end,
-        id: id,
-        note: Source(note),
-        lane: record,
-        value: value,
-        typed: type != null,
-        hidden: note.getAttribute('print-object') == 'no',
-        measure: rest.getAttribute('measure') == 'yes',
-        rest: Source(rest),
-        durationSource: at,
-      )..fermatas.addAll([
-        for (final mark in marks)
-          if (mark.name.local == 'fermata') fermataOf(mark.getAttribute('type')),
-      ]);
+      event =
+          RestRecord(
+              onset: onset,
+              end: end,
+              id: id,
+              note: Source(note),
+              lane: record,
+              value: value,
+              typed: type != null,
+              hidden: note.getAttribute('print-object') == 'no',
+              measure: rest.getAttribute('measure') == 'yes',
+              rest: Source(rest),
+              durationSource: at,
+            )
+            ..fermatas.addAll([
+              for (final mark in marks)
+                if (mark.name.local == 'fermata')
+                  fermataOf(mark.getAttribute('type')),
+            ]);
       for (final emit in _lineMarks(marks, index)) {
         emit(event);
       }
@@ -244,9 +262,22 @@ extension on _BarReader {
         value: value!,
         graces: [for (final grace in lane.graces) grace.record],
       );
+      final stops = {
+        for (final mark in _notations(note))
+          if (mark.name.local == 'slur' && mark.getAttribute('type') == 'stop')
+            mark.getAttribute('number') ?? '1',
+      };
+      final ending = <String>{};
       for (final grace in lane.graces) {
         for (final emit in grace.marks) {
           emit(chord);
+        }
+        for (final MapEntry(key: number, value: start) in grace.slurs.entries) {
+          if (stops.contains(number) && ending.add(number)) {
+            grace.record.slurred = true;
+          } else {
+            start(chord);
+          }
         }
       }
       lane.graces.clear();
@@ -259,7 +290,7 @@ extension on _BarReader {
             .trim();
         joins[id] = beam == 'continue' || beam == 'end';
       }
-      _addNote(chord, note, index);
+      _addNote(chord, note, index, ending);
       last = _LastChord(chord);
       event = chord;
     }
@@ -272,7 +303,7 @@ extension on _BarReader {
         ..members.add(event)
         ..written += value!.length;
     }
-    cursor = end;
+    cursor = next ?? end;
     if (cursor > furthest) {
       furthest = cursor;
     }
@@ -291,8 +322,17 @@ extension on _BarReader {
             (frame) => frame.number == (mark.getAttribute('number') ?? '1'),
           ),
     };
-    final stops = depths.keys.toList()
-      ..sort((a, b) => depths[b]!.compareTo(depths[a]!));
+    final stops =
+        depths.keys
+            .where(
+              (stop) =>
+                  depths[stop]! >= 0 ||
+                  !lane.ignoredTuplets.remove(
+                    stop.getAttribute('number') ?? '1',
+                  ),
+            )
+            .toList()
+          ..sort((a, b) => depths[b]!.compareTo(depths[a]!));
     for (final stop in stops) {
       _stop(lane, stop);
     }
@@ -310,16 +350,24 @@ extension on _BarReader {
     return (off.isNegative ? -off : off) < Fraction.one;
   }
 
+  /// The value [type] and [dots] write, or the one with the most dots the
+  /// model holds: at most three, and a whole number of 128th notes.
   NoteValue _value(XmlElement type, int dots) {
     final base =
         baseByTypeName[type.innerText.trim()] ??
         Source(type).refuse('no such note type');
-    if (dots > 3) {
-      Source(type).refuse('a value has at most 3 dots');
+    var kept = dots > 3 ? 3 : dots;
+    while (kept > 0 && valueProblem(NoteValue(base, dots: kept)) != null) {
+      kept--;
     }
-    final value = NoteValue(base, dots: dots);
+    final value = NoteValue(base, dots: kept);
     if (valueProblem(value) case final problem?) {
       Source(type).refuse(problem);
+    }
+    if (kept != dots) {
+      part.warnings.add(
+        Source(type).warning('drawn with $kept dots instead of $dots'),
+      );
     }
     return value;
   }
@@ -379,7 +427,11 @@ extension on _BarReader {
         _term(normalNumber, normal!, 'tuplet-number'),
       );
     } else if (modification == null) {
-      at.missing('tuplet-actual');
+      part.warnings.add(
+        at.warning('a tuplet with no ratio; its notes are read as plain notes'),
+      );
+      lane.ignoredTuplets.add(tuplet.getAttribute('number') ?? '1');
+      return;
     } else {
       ratio = _within(modification.ratio, lane.frames, at);
     }
@@ -515,7 +567,20 @@ extension on _BarReader {
       lastGrace = pending;
     }
     pending.record.notes.add(_tone(note, marks));
-    pending.marks.addAll(_lineMarks(marks, index));
+    for (final mark in marks) {
+      if (mark.name.local == 'slur' && mark.getAttribute('type') == 'start') {
+        if (_lineMark(mark, index, null) case final start?) {
+          pending.slurs[mark.getAttribute('number') ?? '1'] = start;
+        }
+      }
+    }
+    pending.marks.addAll(
+      _lineMarks([
+        for (final mark in marks)
+          if (mark.name.local != 'slur' || mark.getAttribute('type') != 'start')
+            mark,
+      ], index),
+    );
   }
 
   List<XmlElement> _notations(XmlElement note) => [
@@ -525,7 +590,12 @@ extension on _BarReader {
 
   /// Reads [note] into [chord]: its tone, and the marks the chord holds
   /// once, where the first note to state one decides.
-  void _addNote(ChordRecord chord, XmlElement note, int index) {
+  void _addNote(
+    ChordRecord chord,
+    XmlElement note,
+    int index, [
+    Set<String> graceSlurs = const {},
+  ]) {
     final marks = _notations(note);
     final head = _tone(note, marks);
     chord.notes.add(head);
@@ -627,7 +697,14 @@ extension on _BarReader {
         ),
       );
     }
-    for (final emit in _lineMarks(marks, index, head)) {
+    final lines = [
+      for (final mark in marks)
+        if (mark.name.local != 'slur' ||
+            mark.getAttribute('type') != 'stop' ||
+            !graceSlurs.contains(mark.getAttribute('number') ?? '1'))
+          mark,
+    ];
+    for (final emit in _lineMarks(lines, index, head)) {
       emit(chord);
     }
   }
@@ -645,7 +722,9 @@ extension on _BarReader {
     } else {
       final unpitched =
           note.getElement('unpitched') ?? Source(note).missing('pitch');
-      record = DrumRecord(id: id, drum: _drum(note, unpitched));
+      record = part.kit.isEmpty
+          ? _unpitchedAsPitched(id, note, unpitched)
+          : DrumRecord(id: id, drum: _drum(note, unpitched));
     }
     for (final tie in [
       ...note.findElements('tie'),
@@ -702,11 +781,41 @@ extension on _BarReader {
     return record;
   }
 
+  /// A stray unpitched note in a pitched part, as the pitch it is drawn at.
+  PitchedRecord _unpitchedAsPitched(
+    NoteId id,
+    XmlElement note,
+    XmlElement unpitched,
+  ) {
+    final at = Source(unpitched);
+    part.warnings.add(
+      at.warning('an unpitched note in a pitched part; read as its position'),
+    );
+    return PitchedRecord(
+      id: id,
+      written: _displayed(unpitched, at),
+      source: at,
+      head:
+          headByName[note.getElement('notehead')?.innerText.trim()] ??
+          NoteHead.normal,
+    );
+  }
+
+  Pitch _displayed(XmlElement unpitched, Source at) {
+    final step = unpitched.getElement('display-step');
+    final octave = unpitched.getElement('display-octave');
+    final position = Pitch(
+      step == null ? Step.b : _step(step),
+      octave == null ? 4 : _octave(octave),
+    );
+    if (pitchProblem(position) case final problem?) {
+      at.refuse(problem);
+    }
+    return position;
+  }
+
   Drum _drum(XmlElement note, XmlElement unpitched) {
     final at = Source(unpitched);
-    if (part.kit.isEmpty) {
-      at.refuse('no drum instrument for this part');
-    }
     final instrument = note.getElement('instrument');
     final drum =
         (instrument == null
@@ -716,17 +825,8 @@ extension on _BarReader {
                   .firstOrNull) ??
         at.refuse('the note names no drum of the kit');
     if (drum.position == null) {
-      final step = unpitched.getElement('display-step');
-      final octave = unpitched.getElement('display-octave');
-      final position = Pitch(
-        step == null ? Step.b : _step(step),
-        octave == null ? 4 : _octave(octave),
-      );
-      if (pitchProblem(position) case final problem?) {
-        at.refuse(problem);
-      }
       drum
-        ..position = position
+        ..position = _displayed(unpitched, at)
         ..head =
             headByName[note.getElement('notehead')?.innerText.trim()] ??
             NoteHead.normal;
