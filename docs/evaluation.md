@@ -3,7 +3,9 @@
 The question: what should engrave music for a reader that shows a piece as one
 long line scrolling under a fixed marker, drawn by its own painter with heavy
 lines and large notes, offline on a tablet, the same on a server and the web.
-Four rounds, all measured; the workspace is in `spike/` (gitignored).
+Four rounds, all measured; the workspace stayed on the machine that ran it
+(`spike/`, gitignored), and what the work needs from it is here and in
+`tool/bench/README.md`.
 
 ## What the reader needs
 
@@ -77,7 +79,7 @@ chords (most of its 91 collision spots on the songs).
 
 ## Drawing it
 
-A 475-line Flutter painter (`spike/painter/`) drew the check's display list of
+A 475-line Flutter painter drew the check's display list of
 either engine within 0.06 staff space of the engine's own SVG, with the marker,
 a lit note and syllable, a fading past, pinned clef and key and a bar-number
 lane. Scrolling at 120 Hz on the Mac stays near 2 ms a frame only when the
