@@ -1,0 +1,8 @@
+{
+  "name": "portee-check",
+  "private": true,
+  "description": "Headless Chrome for the check against Verovio",
+  "dependencies": {
+    "puppeteer-core": "25.19.0"
+  }
+}

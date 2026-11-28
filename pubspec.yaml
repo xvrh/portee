@@ -1,4 +1,4 @@
-name: khuur_vendor
+name: portee_workspace
 publish_to: none
 environment:
   sdk: ^3.13.0
@@ -6,3 +6,4 @@ workspace:
   - khuur_score_model
   - khuur_score_layout
   - harness
+  - tool/check/dart
