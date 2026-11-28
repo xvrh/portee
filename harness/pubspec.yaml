@@ -1,8 +1,7 @@
-name: khuur_harness
+name: harness
 publish_to: none
 environment:
   sdk: ^3.13.0
 resolution: workspace
 dependencies:
-  khuur_score_layout: any
-  khuur_score_model: any
+  portee: any

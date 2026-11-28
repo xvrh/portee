@@ -14,25 +14,34 @@ what was measured, is `docs/evaluation.md`.
 
 ## Layout
 
+One package, `portee`, imported as `package:portee/portee.dart`.
+
 | Path | What |
 |---|---|
-| `khuur_score_model/` | The score model and the MusicXML import (to be renamed) |
-| `khuur_score_layout/` | The layout: systems, glyphs, spacing, collisions, hit tests (to be renamed) |
+| `lib/src/model/` | The score model, the MusicXML import and playback |
+| `lib/src/layout/` | The layout: systems, glyphs, spacing, collisions, hit tests |
+| `test/` | The tests, and the snapshots of every corpus piece |
 | `harness/` | An SVG writer over the layout's drawables, and probes |
 | `tool/check/` | The check against Verovio: 95 pieces, notes, timing, markings, collisions |
 | `tool/bench/` | The benchmark's pieces, method and reference numbers (its code: milestone 1) |
+| `tool/bravura/` | The generator of the glyph table from Bravura's metadata |
 | `specs/` | Plans for unfinished work |
 | `docs/` | The evaluation behind the choice of engine |
 | `spike/` | Gitignored: the evaluation workspace, on the machine that ran it only |
+
+It is one package rather than a model and a layout package because the layout
+adds no dependency to the model (a server that only reads timelines pays
+nothing: unused code is not compiled in), and what an app consumes spans both:
+the display list carries the model's note ids. The model still never imports
+the layout (`test/layering_test.dart`).
 
 ## Commands
 
 ```sh
 fvm dart pub get                          # the workspace
-(cd khuur_score_model && fvm dart test)   # about 6 s
-(cd khuur_score_layout && fvm dart test)  # about 1 min (random walks)
+fvm dart test                             # about 1 min (random walks)
 # after a change that moves the snapshots, then read the diff:
-(cd khuur_score_layout && UPDATE_SNAPSHOTS=1 fvm dart test test/snapshot_test.dart)
+UPDATE_SNAPSHOTS=1 fvm dart test test/snapshot_test.dart
 fvm dart analyze
 fvm dart format .                         # CI refuses unformatted code
 tool/check/setup.sh                       # once: Python and Node for the check
@@ -50,4 +59,4 @@ macOS.
 MIT (`LICENSE`). The engine started as khuur 0.7.0 by Tseku210, MIT; the first
 commit is that release unchanged, so `git diff` from it shows everything changed
 since. The Bravura font and its metadata (Steinberg) are under the SIL Open
-Font License 1.1 (`khuur_score_layout/OFL.txt`, `tool/check/assets/OFL.txt`).
+Font License 1.1 (`OFL.txt`, `tool/check/assets/OFL.txt`).

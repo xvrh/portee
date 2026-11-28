@@ -38,7 +38,7 @@ model or layout follows it:
 1. `tool/check/run.sh` before, keep `out/check/summary.md`.
 2. Make the change with a test in the package's own style (behavioural
    names, numeric tolerances). The snapshots
-   (`khuur_score_layout/test/snapshots/`) hold what every corpus piece
+   (`test/snapshots/`) hold what every corpus piece
    engraves to and plays: when the change moves one, update them
    (`UPDATE_SNAPSHOTS=1 fvm dart test test/snapshot_test.dart`), read the
    diff, and commit it with the change. A refactor moves none.
@@ -57,6 +57,7 @@ repeats and long slurs), say so in the commit and keep ours right.
 
 ## Keeping the code ownable
 
+- One package. `lib/src/model/` never imports `lib/src/layout/`.
 - One place per rule. Before adding a constant or a formula, find the one that
   exists (spacing, stem direction, staff geometry).
 - Functions stay short; a new one over about 60 lines is split. The few long

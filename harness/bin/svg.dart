@@ -1,4 +1,4 @@
-// Round 2's pure-Dart SVG writer (dart/khuur/pure/bin/svg.dart), pointed at
+// An SVG writer pointed at
 // the vendored packages. Breaks are cleared on the columns directly, since
 // the edit layer is gone. Also writes each bar's x range in px, for crops.
 //
@@ -6,8 +6,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:khuur_score_layout/khuur_score_layout.dart';
-import 'package:khuur_score_model/khuur_score_model.dart';
+import 'package:portee/portee.dart';
 
 final class Approx implements TextMeasurer {
   const Approx();

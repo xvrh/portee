@@ -1,7 +1,6 @@
 import 'dart:io';
 
-import 'package:khuur_score_layout/khuur_score_layout.dart';
-import 'package:khuur_score_model/khuur_score_model.dart';
+import 'package:portee/portee.dart';
 
 import '../bin/svg.dart' show Approx, withoutBreaks;
 

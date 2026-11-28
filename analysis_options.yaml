@@ -1,11 +1,20 @@
-# The formatter is pinned: its version is the SDK's (.fvmrc), its settings are
-# these, and CI refuses a file it would change.
-formatter:
-  page_width: 80
-  trailing_commas: preserve
+include:
+  - package:pedantic_mono/analysis_options.yaml
+  - formatting.yaml
 
 analyzer:
   exclude:
     - spike/**
     - out/**
     - tool/check/node_modules/**
+
+linter:
+  rules:
+    lines_longer_than_80_chars: false
+    flutter_style_todos: false
+    # Classic constructors keep each field's doc comment on the field.
+    use_primary_constructors: false
+    use_declaring_parameters: false
+    unnecessary_type_name_in_constructor: false
+    # Every public member carries a doc comment for the API reference.
+    public_member_api_docs: true

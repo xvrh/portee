@@ -1,13 +1,13 @@
 // Runs every engine on every corpus piece, each piece in its own isolate
 // with a timeout, and writes out/check/data/<set>/<piece>/<engine>.{json,svg}.
 //
-//   fvm dart run bin/run.dart [--engines=khuur] [--only=substring] [--jobs=4]
+//   fvm dart run bin/run.dart [--engines=portee] [--only=substring] [--jobs=4]
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
-import 'package:check/engines/khuur.dart';
+import 'package:check/engines/portee.dart';
 import 'package:check/src/engine.dart';
 import 'package:check/src/ttf.dart';
 
@@ -18,7 +18,7 @@ const timeout = Duration(seconds: 90);
 Engine engineNamed(String name, String assets) {
   final faces = TextFaces(fonts);
   return switch (name) {
-    'khuur' => KhuurEngine(assets, faces),
+    'portee' => PorteeEngine(assets, faces),
     _ => throw ArgumentError('unknown engine $name'),
   };
 }
@@ -73,7 +73,7 @@ Future<void> main(List<String> args) async {
     return null;
   }
 
-  final engines = (opt('engines') ?? 'khuur').split(',');
+  final engines = (opt('engines') ?? 'portee').split(',');
   final only = opt('only');
   final jobs = int.parse(opt('jobs') ?? '4');
   final assets = '$golden/assets';

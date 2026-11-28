@@ -3,7 +3,7 @@
 // zoomed crops for a list of hits when given --crops=FILE (JSON list of
 // {set, piece, engine, box:[l,t,r,b] in staff spaces, out}).
 //
-//   node shoot.js DATA_DIR OUT_DIR [--only=substr] [--engines=khuur,verovio] [--px=12]
+//   node shoot.js DATA_DIR OUT_DIR [--only=substr] [--engines=portee,verovio] [--px=12]
 const fs = require('fs');
 const path = require('path');
 const puppeteer = require(path.resolve(__dirname, '../node_modules/puppeteer-core'));
@@ -17,7 +17,7 @@ const opt = (name, def) => {
   return a ? a.slice(name.length + 3) : def;
 };
 const only = opt('only', '');
-const engines = opt('engines', 'khuur,verovio').split(',');
+const engines = opt('engines', 'portee,verovio').split(',');
 const PX = parseFloat(opt('px', '12'));
 const TILE = 6000;
 const cropsFile = opt('crops', '');

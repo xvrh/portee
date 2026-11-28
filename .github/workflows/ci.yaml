@@ -20,11 +20,7 @@ jobs:
       - name: Format
         run: dart format --output=none --set-exit-if-changed .
       - run: dart analyze --fatal-infos
-      - name: Model tests
-        working-directory: khuur_score_model
-        run: dart test
-      - name: Layout tests
-        working-directory: khuur_score_layout
+      - name: Tests
         run: dart test
 
   # The check against Verovio, ending with the gate: it fails when any number
