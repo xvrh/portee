@@ -1,0 +1,5 @@
+analyzer:
+  exclude:
+    - spike/**
+    - out/**
+    - tool/check/node_modules/**

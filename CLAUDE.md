@@ -1,0 +1,65 @@
+# CLAUDE.md
+
+## Who uses it stays out of it
+
+This engine is generic. Nothing that identifies an app built on it, or the
+people who use one, ever lands in this repo: not a name, a person, a school, a
+path, a screenshot, sample data or a sheet of theirs. That covers code,
+comments, tests, the corpus, commit messages and issues. Restate a need in
+musical terms ("a one-line rhythm staff for rhythm reading", not who asked).
+Real sheets from a user are not public domain: they never enter the corpus.
+
+## Tooling
+
+- **Always `fvm`:** `fvm dart`, `fvm flutter`. The pin is `.fvmrc`.
+- **Comments: none by default.** Only a non-obvious *why*. No narration, no
+  history ("used to", "now"), no references to sessions or experiments.
+- The vendored code is not reformatted in passing: a formatter reflow goes in a
+  commit of its own, once the formatter is pinned (see the plan).
+
+## What the engine promises
+
+- **Import never refuses a piece.** What the model cannot hold is approximated
+  where it occurs and reported as an `ImportWarning`; a whole piece is never
+  lost for one element.
+- **The timeline is exact:** every attack of every note, its onset, its bar
+  and pass, repeats unrolled, linked to the note's id.
+- **A reader, not an editor:** no editing, no incremental re-layout, no sound
+  synthesis. Layout is fast enough to redo whole: a setting change re-lays a
+  long piece out inside one 120 Hz frame (8 ms) on a tablet.
+
+## Changing the engine
+
+The check against Verovio is the contract; every change that touches import,
+model or layout follows it:
+
+1. `tool/check/run.sh` before, keep `out/check/summary.md`.
+2. Make the change with a test in the package's own style (behavioural
+   names, numeric tolerances).
+3. `tool/check/run.sh` after. On the sets `ours`, `beginner` and `omr`,
+   import failures, written and played mismatches stay at zero; nowhere do
+   they go up. Dropped markings and collision spots don't go up without a
+   reason written in the commit message.
+4. Look at the pieces that moved in `out/check/index.html`, next to Verovio.
+   The check catches wrong and colliding; only eyes catch ugly.
+
+Verovio is the reference, not the truth: where it is wrong (it is, on some
+repeats and long slurs), say so in the commit and keep ours right.
+
+## Keeping the code ownable
+
+- One place per rule. Before adding a constant or a formula, find the one that
+  exists (spacing, stem direction, staff geometry).
+- Functions stay short; a new one over about 60 lines is split. The few long
+  ones inherited (`layoutBar`, `_placeRun`, `assembleSystem`) shrink when
+  touched, never grow.
+- Exhaustive switches over the model's enums are how a new element finds every
+  place it must be handled: keep them exhaustive, no `default` that hides one.
+- A new field on a model value is copied at every place that rebuilds it; grep
+  the constructor before declaring it done.
+
+## spike/
+
+Gitignored: the evaluation workspace (the benchmark, a Flutter painter of the
+display list, the other engine compared, the briefs and reports). Read it, port
+from it; never import from it.
