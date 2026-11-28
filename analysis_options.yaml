@@ -1,3 +1,9 @@
+# The formatter is pinned: its version is the SDK's (.fvmrc), its settings are
+# these, and CI refuses a file it would change.
+formatter:
+  page_width: 80
+  trailing_commas: preserve
+
 analyzer:
   exclude:
     - spike/**
