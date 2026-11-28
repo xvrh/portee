@@ -1,0 +1,55 @@
+{
+"warnings": [],
+"size": [
+1,
+1000000,
+10.505
+],
+"staves": [
+[2,4.873,5]
+],
+"bars": [
+[3,16.6,37.18,"1",[["0",24.414],["1/2",31.93],["1",37.18]]]
+],
+"signatures": [
+["clef",2,"m3@0",[17.35,3.481,20.034,10.505]],
+["meter",2,"m3@0",[20.864,4.869,22.584,8.873]]
+],
+"items": [
+["partName",null,"text","MusicXML Part",[0,7.473],2,false,false,null,false,[0,5.873,15.6,7.873]],
+["staffLine",null,"line",[16.6,8.873],[37.34,8.873],0.13,"solid"],
+["staffLine",null,"line",[16.6,7.873],[37.34,7.873],0.13,"solid"],
+["staffLine",null,"line",[16.6,6.873],[37.34,6.873],0.13,"solid"],
+["staffLine",null,"line",[16.6,5.873],[37.34,5.873],0.13,"solid"],
+["staffLine",null,"line",[16.6,4.873],[37.34,4.873],0.13,"solid"],
+["clef",null,"glyph","gClef",[17.35,7.873],1,1],
+["timeSignature",null,"glyph","timeSig4",[20.784,5.873],1,1],
+["timeSignature",null,"glyph","timeSig4",[20.784,7.873],1,1],
+["notehead","note 3.2.4.5","glyph","noteheadHalf",[24.414,5.373],1,1],
+["stem","event 3.2.4","line",[24.474,5.541],[24.474,8.873],0.12,"solid"],
+["notehead","note 3.2.12.13","glyph","noteheadHalf",[31.93,5.373],1,1],
+["stem","event 3.2.12","line",[31.99,5.541],[31.99,8.873],0.12,"solid"],
+["notehead","event 3.2.12","glyph","noteheadBlack",[25.994,4.373],0.66,1],
+["stem","event 3.2.12","line",[26.733,4.262],[26.733,2.063],0.079,"solid"],
+["flag","event 3.2.12","glyph","flag16thUp",[26.694,2.005],0.66,1],
+["notehead","event 3.2.12","glyph","noteheadBlack",[27.994,3.873],0.66,1],
+["ledgerLine","event 3.2.12","line",[27.73,3.873],[29.037,3.873],0.106,"solid"],
+["stem","event 3.2.12","line",[28.733,3.762],[28.733,1.563],0.079,"solid"],
+["flag","event 3.2.12","glyph","flag16thUp",[28.694,1.505],0.66,1],
+["notehead","event 3.2.12","glyph","noteheadBlack",[29.994,3.873],0.66,1],
+["ledgerLine","event 3.2.12","line",[29.73,3.873],[31.037,3.873],0.106,"solid"],
+["stem","event 3.2.12","line",[30.734,3.762],[30.734,1.563],0.079,"solid"],
+["flag","event 3.2.12","glyph","flag16thUp",[30.694,1.505],0.66,1],
+["barline",null,"line",[37.26,4.873],[37.26,8.873],0.16,"solid"]
+],
+"playedBars": [
+[3,1,0,2.4]
+],
+"attacks": [
+[0,76,0,2,4],
+[1.2,79,0,2,6],
+[1.2375,81,0,2,8],
+[1.275,81,0,2,10],
+[1.3125,76,0,2,12]
+]
+}

@@ -31,6 +31,8 @@ what was measured, is `docs/evaluation.md`.
 fvm dart pub get                          # the workspace
 (cd khuur_score_model && fvm dart test)   # about 6 s
 (cd khuur_score_layout && fvm dart test)  # about 1 min (random walks)
+# after a change that moves the snapshots, then read the diff:
+(cd khuur_score_layout && UPDATE_SNAPSHOTS=1 fvm dart test test/snapshot_test.dart)
 fvm dart analyze
 fvm dart format .                         # CI refuses unformatted code
 tool/check/setup.sh                       # once: Python and Node for the check

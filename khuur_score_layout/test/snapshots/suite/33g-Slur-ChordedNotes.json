@@ -1,0 +1,57 @@
+{
+"warnings": [],
+"size": [
+1,
+1000000,
+13
+],
+"staves": [
+[2,6.5,5]
+],
+"bars": [
+[3,16.6,38.23,"1",[["0",24.23],["1/4",27.73],["1/2",31.23],["3/4",34.73],["1",38.23]]]
+],
+"signatures": [
+["clef",2,"m3@0",[17.35,5.108,20.034,12.132]],
+["meter",2,"m3@0",[20.804,7.496,22.48,9.496]]
+],
+"items": [
+["partName",null,"text","MusicXML Part",[0,9.1],2,false,false,null,false,[0,7.5,15.6,9.5]],
+["staffLine",null,"line",[16.6,10.5],[39.29,10.5],0.13,"solid"],
+["staffLine",null,"line",[16.6,9.5],[39.29,9.5],0.13,"solid"],
+["staffLine",null,"line",[16.6,8.5],[39.29,8.5],0.13,"solid"],
+["staffLine",null,"line",[16.6,7.5],[39.29,7.5],0.13,"solid"],
+["staffLine",null,"line",[16.6,6.5],[39.29,6.5],0.13,"solid"],
+["clef",null,"glyph","gClef",[17.35,9.5],1,1],
+["timeSignature",null,"glyph","timeSigCommon",[20.784,8.5],1,1],
+["notehead","note 3.2.4.5","glyph","noteheadBlack",[24.23,9.5],1,1],
+["notehead","note 3.2.4.6","glyph","noteheadBlack",[24.23,8],1,1],
+["notehead","note 3.2.4.7","glyph","noteheadBlack",[24.23,6],1,1],
+["stem","event 3.2.4","line",[24.29,6.168],[24.29,13],0.12,"solid"],
+["notehead","note 3.2.8.9","glyph","noteheadBlack",[27.73,9],1,1],
+["notehead","note 3.2.8.10","glyph","noteheadBlack",[27.73,7.5],1,1],
+["stem","event 3.2.8","line",[27.79,7.668],[27.79,12.5],0.12,"solid"],
+["notehead","note 3.2.11.12","glyph","noteheadBlack",[31.23,9.5],1,1],
+["notehead","note 3.2.11.13","glyph","noteheadBlack",[31.23,7.5],1,1],
+["stem","event 3.2.11","line",[31.29,7.668],[31.29,13],0.12,"solid"],
+["notehead","note 3.2.14.15","glyph","noteheadBlack",[34.73,8],1,1],
+["stem","event 3.2.14","line",[34.79,8.168],[34.79,11.5],0.12,"solid"],
+["barline",null,"line",[38.31,6.5],[38.31,10.5],0.16,"solid"],
+["barline",null,"line",[39.04,6.5],[39.04,10.5],0.5,"solid"],
+["slur","spanner 16","curve",[[24.82,5],[26.57,3.213],[30.07,4.213],[31.82,6]],0.1,0.22,false],
+["slur","spanner 17","curve",[[31.82,3],[32.695,1.833],[34.445,4.833],[35.32,6]],0.1,0.22,false]
+],
+"playedBars": [
+[3,1,0,2.4]
+],
+"attacks": [
+[0,67,0,2,4],
+[0,72,0,2,4],
+[0,79,0,2,4],
+[0.6,69,0,2,8],
+[0.6,74,0,2,8],
+[1.2,67,0,2,11],
+[1.2,74,0,2,11],
+[1.8,72,0,2,14]
+]
+}

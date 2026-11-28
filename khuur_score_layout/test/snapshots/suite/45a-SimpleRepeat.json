@@ -1,0 +1,46 @@
+{
+"warnings": [],
+"size": [
+1,
+1000000,
+9.632
+],
+"staves": [
+[2,4,5]
+],
+"bars": [
+[3,16.6,38.23,"1",[["0",24.23],["1",38.23]]],
+[5,39.85,54.85,"1",[["0",40.85],["1",54.85]]]
+],
+"signatures": [
+["clef",2,"m3@0",[17.35,2.608,20.034,9.632]],
+["meter",2,"m3@0",[20.804,4.996,22.48,6.996]]
+],
+"items": [
+["partName",null,"text","MusicXML Part",[0,6.6],2,false,false,null,false,[0,5,15.6,7]],
+["staffLine",null,"line",[16.6,8],[55.91,8],0.13,"solid"],
+["staffLine",null,"line",[16.6,7],[55.91,7],0.13,"solid"],
+["staffLine",null,"line",[16.6,6],[55.91,6],0.13,"solid"],
+["staffLine",null,"line",[16.6,5],[55.91,5],0.13,"solid"],
+["staffLine",null,"line",[16.6,4],[55.91,4],0.13,"solid"],
+["clef",null,"glyph","gClef",[17.35,7],1,1],
+["timeSignature",null,"glyph","timeSigCommon",[20.784,6],1,1],
+["rest","event 3.2.4","glyph","restWhole",[30.666,5],1,1],
+["navigation",null,"text","×5",[35.33,3.1],2,false,true,null,false,[35.33,1.5,37.73,3.5]],
+["rest","event 5.2.6","glyph","restWhole",[47.286,5],1,1],
+["barline",null,"glyph","repeatDots",[38.23,8],1,1],
+["barline",null,"line",[38.87,4],[38.87,8],0.16,"solid"],
+["barline",null,"line",[39.6,4],[39.6,8],0.5,"solid"],
+["barline",null,"line",[54.93,4],[54.93,8],0.16,"solid"],
+["barline",null,"line",[55.66,4],[55.66,8],0.5,"solid"]
+],
+"playedBars": [
+[3,1,0,2.4],
+[3,2,2.4,4.8],
+[3,3,4.8,7.2],
+[3,4,7.2,9.6],
+[3,5,9.6,12],
+[5,1,12,14.4]
+],
+"attacks": []
+}

@@ -1,0 +1,68 @@
+{
+"warnings": [
+"/score-partwise/part/measure/attributes/time: several meters at once; written as one over 8"
+],
+"size": [
+1,
+1000000,
+8.524
+],
+"staves": [
+[2,2.892,5]
+],
+"bars": [
+[3,16.6,53.905,"11/8",[["0",31.738],["1/8",34.071],["1/4",36.405],["3/8",38.738],["1/2",41.071],["5/8",43.405],["7/8",46.905],["9/8",50.405],["11/8",53.905]]]
+],
+"signatures": [
+["clef",2,"m3@0",[17.35,1.5,20.034,8.524]],
+["meter",2,"m3@0",[20.864,2.876,29.908,6.928]]
+],
+"items": [
+["partName",null,"text","MusicXML Part",[0,5.492],2,false,false,null,false,[0,3.892,15.6,5.892]],
+["staffLine",null,"line",[16.6,6.892],[54.965,6.892],0.13,"solid"],
+["staffLine",null,"line",[16.6,5.892],[54.965,5.892],0.13,"solid"],
+["staffLine",null,"line",[16.6,4.892],[54.965,4.892],0.13,"solid"],
+["staffLine",null,"line",[16.6,3.892],[54.965,3.892],0.13,"solid"],
+["staffLine",null,"line",[16.6,2.892],[54.965,2.892],0.13,"solid"],
+["clef",null,"glyph","gClef",[17.35,5.892],1,1],
+["timeSignature",null,"glyph","timeSig3",[20.784,3.892],1,1],
+["timeSignature",null,"glyph","timeSigPlus",[22.468,3.892],1,1],
+["timeSignature",null,"glyph","timeSig2",[24.468,3.892],1,1],
+["timeSignature",null,"glyph","timeSigPlus",[26.252,3.892],1,1],
+["timeSignature",null,"glyph","timeSig6",[28.252,3.892],1,1],
+["timeSignature",null,"glyph","timeSig8",[24.514,5.892],1,1],
+["notehead","note 3.2.4.5","glyph","noteheadBlack",[31.738,4.892],1,1],
+["notehead","note 3.2.6.7","glyph","noteheadBlack",[34.071,4.892],1,1],
+["notehead","note 3.2.8.9","glyph","noteheadBlack",[36.405,4.892],1,1],
+["notehead","note 3.2.10.11","glyph","noteheadBlack",[38.738,4.892],1,1],
+["notehead","note 3.2.12.13","glyph","noteheadBlack",[41.071,4.892],1,1],
+["notehead","note 3.2.14.15","glyph","noteheadBlack",[43.405,4.892],1,1],
+["stem","event 3.2.14","line",[43.465,5.06],[43.465,8.392],0.12,"solid"],
+["notehead","note 3.2.16.17","glyph","noteheadBlack",[46.905,4.892],1,1],
+["stem","event 3.2.16","line",[46.965,5.06],[46.965,8.392],0.12,"solid"],
+["notehead","note 3.2.18.19","glyph","noteheadBlack",[50.405,4.892],1,1],
+["stem","event 3.2.18","line",[50.465,5.06],[50.465,8.392],0.12,"solid"],
+["stem","event 3.2.4","line",[31.798,5.06],[31.798,8.392],0.12,"solid"],
+["stem","event 3.2.6","line",[34.131,5.06],[34.131,8.392],0.12,"solid"],
+["stem","event 3.2.8","line",[36.465,5.06],[36.465,8.392],0.12,"solid"],
+["beam",null,"polygon",[[31.738,8.392],[36.525,8.392],[36.525,7.892],[31.738,7.892]]],
+["stem","event 3.2.10","line",[38.798,5.06],[38.798,8.392],0.12,"solid"],
+["stem","event 3.2.12","line",[41.131,5.06],[41.131,8.392],0.12,"solid"],
+["beam",null,"polygon",[[38.738,8.392],[41.191,8.392],[41.191,7.892],[38.738,7.892]]],
+["barline",null,"line",[53.985,2.892],[53.985,6.892],0.16,"solid"],
+["barline",null,"line",[54.715,2.892],[54.715,6.892],0.5,"solid"]
+],
+"playedBars": [
+[3,1,0,3.3]
+],
+"attacks": [
+[0,71,0,2,4],
+[0.3,71,0,2,6],
+[0.6,71,0,2,8],
+[0.9,71,0,2,10],
+[1.2,71,0,2,12],
+[1.5,71,0,2,14],
+[2.1,71,0,2,16],
+[2.7,71,0,2,18]
+]
+}

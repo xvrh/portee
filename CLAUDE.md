@@ -37,7 +37,11 @@ model or layout follows it:
 
 1. `tool/check/run.sh` before, keep `out/check/summary.md`.
 2. Make the change with a test in the package's own style (behavioural
-   names, numeric tolerances).
+   names, numeric tolerances). The snapshots
+   (`khuur_score_layout/test/snapshots/`) hold what every corpus piece
+   engraves to and plays: when the change moves one, update them
+   (`UPDATE_SNAPSHOTS=1 fvm dart test test/snapshot_test.dart`), read the
+   diff, and commit it with the change. A refactor moves none.
 3. `tool/check/run.sh` after. Its gate fails when any number of
    `tool/check/baseline.json` went up (import failures, written and played
    mismatches, dropped and extra markings, collision spots, per corpus set);
