@@ -65,8 +65,12 @@ class KhuurEngine implements Engine {
               column.copyWith(breakBefore: () => null),
           ]),
         );
-        layout = SheetLayout(ribbon,
-            width: 1e6, text: text, style: const EngravingStyle(justify: false));
+        layout = SheetLayout(
+          ribbon,
+          width: 1e6,
+          text: text,
+          style: const EngravingStyle(justify: false),
+        );
         system = layout.systemAt(0);
       });
       out.layout = {
@@ -76,7 +80,9 @@ class KhuurEngine implements Engine {
         'systems': layout.systemCount,
       };
       if (layout.systemCount > 1) {
-        out.warnings.add('${layout.systemCount} systems, only the first is checked');
+        out.warnings.add(
+          '${layout.systemCount} systems, only the first is checked',
+        );
       }
     } catch (e, st) {
       out.layout = {'ok': false, 'error': '$e', 'stack': _top(st)};
@@ -99,21 +105,28 @@ class KhuurEngine implements Engine {
       ..svg = f.svg
       ..origin = f.origin
       ..size = f.size;
-    _notes(out, ribbon, heads, graceHeads, system: system, staffIndex: staffIndex);
+    _notes(
+      out,
+      ribbon,
+      heads,
+      graceHeads,
+      system: system,
+      staffIndex: staffIndex,
+    );
     return out;
   }
 
   static String? _owner(Owner? o) => switch (o) {
-        ElementOwner(:final ref) =>
-          'e${ref.event.measure.value}.${ref.event.staff.value}.${ref.event.id.value}',
-        SpannerOwner(:final id) => 'sp${id.value}',
-        null => null,
-      };
+    ElementOwner(:final ref) =>
+      'e${ref.event.measure.value}.${ref.event.staff.value}.${ref.event.id.value}',
+    SpannerOwner(:final id) => 'sp${id.value}',
+    null => null,
+  };
 
   static StaffId? _staffOf(Owner? o) => switch (o) {
-        ElementOwner(:final ref) => ref.event.staff,
-        _ => null,
-      };
+    ElementOwner(:final ref) => ref.event.staff,
+    _ => null,
+  };
 
   String _kind(Drawable d) {
     final glyph = switch (d) {
@@ -125,7 +138,9 @@ class KhuurEngine implements Engine {
       case InkRole.staffLine:
         return 'staffLine';
       case InkRole.barline:
-        return glyph != null && glyph.startsWith('repeatDot') ? 'repeat' : 'barline';
+        return glyph != null && glyph.startsWith('repeatDot')
+            ? 'repeat'
+            : 'barline';
       case InkRole.brace:
         return 'brace';
       case InkRole.clef:
@@ -153,9 +168,11 @@ class KhuurEngine implements Engine {
       case InkRole.tuplet:
         return d is GlyphDraw || d is TextDraw ? 'tuplet' : 'tupletBracket';
       case InkRole.articulation || InkRole.ornament || InkRole.bowing:
-        if (glyph == null) return d.ink == InkRole.ornament ? 'ornamentLine' : 'articulation';
+        if (glyph == null)
+          return d.ink == InkRole.ornament ? 'ornamentLine' : 'articulation';
         if (glyph.startsWith('fermata')) return 'fermata';
-        if (glyph.startsWith('breathMark') || glyph.startsWith('caesura')) return 'breath';
+        if (glyph.startsWith('breathMark') || glyph.startsWith('caesura'))
+          return 'breath';
         if (glyph.startsWith('ornament')) return 'ornament';
         if (glyph.startsWith('wiggle')) return 'ornamentLine';
         if (glyph.startsWith('artic')) return 'articulation';
@@ -191,23 +208,24 @@ class KhuurEngine implements Engine {
         }
         return 'lyricLine';
       case InkRole.barNumber ||
-            InkRole.partName ||
-            InkRole.title ||
-            InkRole.subtitle ||
-            InkRole.credit:
+          InkRole.partName ||
+          InkRole.title ||
+          InkRole.subtitle ||
+          InkRole.credit:
         return 'label';
     }
   }
 
   void _draw(
-      EngineResult out,
-      SvgOut svg,
-      Drawable d,
-      double top0,
-      Map<StaffId, int> staffIndex,
-      Map<NoteId, (double, double)> heads,
-      Map<EventId, int> graceHeads,
-      SystemLayout system) {
+    EngineResult out,
+    SvgOut svg,
+    Drawable d,
+    double top0,
+    Map<StaffId, int> staffIndex,
+    Map<NoteId, (double, double)> heads,
+    Map<EventId, int> graceHeads,
+    SystemLayout system,
+  ) {
     final kind = _kind(d);
     final owner = _owner(d.owner);
     final staffId = _staffOf(d.owner);
@@ -220,78 +238,157 @@ class KhuurEngine implements Engine {
         final grace = kind == 'notehead' && scale < 1;
         if (kind == 'notehead') {
           if (d.owner case ElementOwner(:final NoteRef ref) when !grace) {
-            heads[ref.note] = (origin.x, origin.y - _staffTop(system, ref.event.staff));
+            heads[ref.note] = (
+              origin.x,
+              origin.y - _staffTop(system, ref.event.staff),
+            );
           } else if (d.owner case ElementOwner(:final ref) when grace) {
             graceHeads[ref.event.id] = (graceHeads[ref.event.id] ?? 0) + 1;
           }
         }
-        out.ink.add(Ink(kind, box,
-            glyph: glyph.name, owner: owner, staff: staff, mark: mark, grace: grace));
-        svg.glyph(glyph.codepoint, origin.x, origin.y - top0, scale, kind,
-            stretch: stretch);
+        out.ink.add(
+          Ink(
+            kind,
+            box,
+            glyph: glyph.name,
+            owner: owner,
+            staff: staff,
+            mark: mark,
+            grace: grace,
+          ),
+        );
+        svg.glyph(
+          glyph.codepoint,
+          origin.x,
+          origin.y - top0,
+          scale,
+          kind,
+          stretch: stretch,
+        );
       case LineDraw(:final from, :final to, :final thickness, :final dash):
         if (thickness <= 0) return;
-        out.ink.add(Ink(kind, box,
+        out.ink.add(
+          Ink(
+            kind,
+            box,
             owner: owner,
             staff: staff,
             mark: mark,
             points: [
               [from.x, from.y - top0],
-              [to.x, to.y - top0]
+              [to.x, to.y - top0],
             ],
-            width: thickness));
-        svg.line(from.x, from.y - top0, to.x, to.y - top0, thickness, kind,
-            dash: switch (dash) {
-              LineDash.solid => null,
-              LineDash.dashed => '0.5 0.25',
-              LineDash.dotted => '0.1 0.25',
-            });
+            width: thickness,
+          ),
+        );
+        svg.line(
+          from.x,
+          from.y - top0,
+          to.x,
+          to.y - top0,
+          thickness,
+          kind,
+          dash: switch (dash) {
+            LineDash.solid => null,
+            LineDash.dashed => '0.5 0.25',
+            LineDash.dotted => '0.1 0.25',
+          },
+        );
       case PolygonDraw(:final points):
         final pts = [
-          for (final p in points) [p.x, p.y - top0]
+          for (final p in points) [p.x, p.y - top0],
         ];
-        out.ink.add(Ink(kind, box, owner: owner, staff: staff, mark: mark, points: pts));
+        out.ink.add(
+          Ink(kind, box, owner: owner, staff: staff, mark: mark, points: pts),
+        );
         svg.polygon(pts, kind);
       case TextDraw(:final text, :final origin, :final spec, :final enclosed):
         final y = origin.y - top0;
-        final w = faces.of(bold: spec.bold, italic: spec.italic).width(text, spec.size);
-        final tbox = [origin.x, y - capHeight * spec.size, origin.x + w, y + shortDescender * spec.size];
-        out.ink.add(Ink(kind, tbox, owner: owner, staff: staff, mark: mark, text: text));
-        svg.text(text, origin.x, y, spec.size, kind, bold: spec.bold, italic: spec.italic);
+        final w = faces
+            .of(bold: spec.bold, italic: spec.italic)
+            .width(text, spec.size);
+        final tbox = [
+          origin.x,
+          y - capHeight * spec.size,
+          origin.x + w,
+          y + shortDescender * spec.size,
+        ];
+        out.ink.add(
+          Ink(kind, tbox, owner: owner, staff: staff, mark: mark, text: text),
+        );
+        svg.text(
+          text,
+          origin.x,
+          y,
+          spec.size,
+          kind,
+          bold: spec.bold,
+          italic: spec.italic,
+        );
         if (enclosed) {
-          svg.add('<rect x="${SvgOut.n(b.left)}" y="${SvgOut.n(b.top - top0)}" width="${SvgOut.n(b.right - b.left)}" height="${SvgOut.n(b.bottom - b.top)}" fill="none" stroke="#000" stroke-width="0.12"/>');
+          svg.add(
+            '<rect x="${SvgOut.n(b.left)}" y="${SvgOut.n(b.top - top0)}" width="${SvgOut.n(b.right - b.left)}" height="${SvgOut.n(b.bottom - b.top)}" fill="none" stroke="#000" stroke-width="0.12"/>',
+          );
         }
       case CurveDraw(
-          :final start,
-          :final control1,
-          :final control2,
-          :final end,
-          :final midThickness,
-          :final endThickness,
-          :final dashed
-        ):
-        final pts = cubic([start.x, start.y - top0], [control1.x, control1.y - top0],
-            [control2.x, control2.y - top0], [end.x, end.y - top0]);
-        out.ink.add(Ink(kind, box,
+        :final start,
+        :final control1,
+        :final control2,
+        :final end,
+        :final midThickness,
+        :final endThickness,
+        :final dashed,
+      ):
+        final pts = cubic(
+          [start.x, start.y - top0],
+          [control1.x, control1.y - top0],
+          [control2.x, control2.y - top0],
+          [end.x, end.y - top0],
+        );
+        out.ink.add(
+          Ink(
+            kind,
+            box,
             owner: owner,
             staff: staff,
             mark: mark ?? 'c${out.ink.length}',
             points: pts,
-            width: endThickness + midThickness * 0.75));
+            width: endThickness + midThickness * 0.75,
+          ),
+        );
         String p(SpPoint a, double off) =>
             '${SvgOut.n(a.x)} ${SvgOut.n(a.y - top0 + off)}';
         if (dashed) {
-          svg.add('<path class="$kind" d="M${p(start, 0)} C${p(control1, 0)} ${p(control2, 0)} ${p(end, 0)}" stroke-width="${SvgOut.n(midThickness)}" stroke-dasharray="0.3 0.2"/>');
+          svg.add(
+            '<path class="$kind" d="M${p(start, 0)} C${p(control1, 0)} ${p(control2, 0)} ${p(end, 0)}" stroke-width="${SvgOut.n(midThickness)}" stroke-dasharray="0.3 0.2"/>',
+          );
         } else {
           final up = (control1.y + control2.y) / 2 < (start.y + end.y) / 2;
           final s = midThickness * (up ? 1 : -1) * 1.33;
-          svg.add('<path class="fill $kind" d="M${p(start, 0)} C${p(control1, 0)} ${p(control2, 0)} ${p(end, 0)} '
-              'C${p(control2, s)} ${p(control1, s)} ${p(start, 0)}Z" stroke="#000" stroke-width="${SvgOut.n(endThickness)}"/>');
+          svg.add(
+            '<path class="fill $kind" d="M${p(start, 0)} C${p(control1, 0)} ${p(control2, 0)} ${p(end, 0)} '
+            'C${p(control2, s)} ${p(control1, s)} ${p(start, 0)}Z" stroke="#000" stroke-width="${SvgOut.n(endThickness)}"/>',
+          );
         }
       case GlyphRunDraw(:final glyph, :final from, :final to, :final count):
-        out.ink.add(Ink(kind, box, glyph: glyph.name, owner: owner, staff: staff, mark: mark));
+        out.ink.add(
+          Ink(
+            kind,
+            box,
+            glyph: glyph.name,
+            owner: owner,
+            staff: staff,
+            mark: mark,
+          ),
+        );
         for (var i = 0; i < count; i++) {
-          svg.glyph(glyph.codepoint, from.x + i * (to.x - from.x) / count, from.y - top0, 1, kind);
+          svg.glyph(
+            glyph.codepoint,
+            from.x + i * (to.x - from.x) / count,
+            from.y - top0,
+            1,
+            kind,
+          );
         }
     }
     svg.extend(box);
@@ -300,15 +397,21 @@ class KhuurEngine implements Engine {
   static double _staffTop(SystemLayout system, StaffId staff) =>
       system.staffOf(staff)?.top ?? system.staves.first.top;
 
-  void _notes(EngineResult out, Score score, Map<NoteId, (double, double)>? heads,
-      Map<EventId, int>? graceHeads,
-      {SystemLayout? system, Map<StaffId, int>? staffIndex}) {
+  void _notes(
+    EngineResult out,
+    Score score,
+    Map<NoteId, (double, double)>? heads,
+    Map<EventId, int>? graceHeads, {
+    SystemLayout? system,
+    Map<StaffId, int>? staffIndex,
+  }) {
     final graceIds = <EventId>{};
     final indexOf = <MeasureId, int>{};
     final lengthOf = <MeasureId, Fraction>{};
     for (final (i, column) in score.measures.indexed) {
       indexOf[column.id] = i;
-      lengthOf[column.id] = (column.irregularLength ?? column.meter.length).wholeNotes;
+      lengthOf[column.id] =
+          (column.irregularLength ?? column.meter.length).wholeNotes;
       final MeasureView view;
       try {
         view = score.measureView(column.id);

@@ -229,22 +229,25 @@ extension on _BarReader {
     final EventRecord event;
     if (rest != null) {
       lane.graces.clear();
-      event = RestRecord(
-        onset: onset,
-        end: end,
-        id: id,
-        note: Source(note),
-        lane: record,
-        value: value,
-        typed: type != null,
-        hidden: note.getAttribute('print-object') == 'no',
-        measure: rest.getAttribute('measure') == 'yes',
-        rest: Source(rest),
-        durationSource: at,
-      )..fermatas.addAll([
-        for (final mark in marks)
-          if (mark.name.local == 'fermata') fermataOf(mark.getAttribute('type')),
-      ]);
+      event =
+          RestRecord(
+              onset: onset,
+              end: end,
+              id: id,
+              note: Source(note),
+              lane: record,
+              value: value,
+              typed: type != null,
+              hidden: note.getAttribute('print-object') == 'no',
+              measure: rest.getAttribute('measure') == 'yes',
+              rest: Source(rest),
+              durationSource: at,
+            )
+            ..fermatas.addAll([
+              for (final mark in marks)
+                if (mark.name.local == 'fermata')
+                  fermataOf(mark.getAttribute('type')),
+            ]);
       for (final emit in _lineMarks(marks, index)) {
         emit(event);
       }

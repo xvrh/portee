@@ -81,8 +81,7 @@ final class PlaybackCompiler {
     final chords = <_Chord>[];
     List<(Moment, Moment)> held(_Fragment of, bool Function(StaffId) on) => [
       for (final timed in of.events)
-        if (on(timed.ref.staff) &&
-            holdsPause(timed.event.articulations))
+        if (on(timed.ref.staff) && holdsPause(timed.event.articulations))
           (timed.onset, timed.onset + timed.duration),
     ];
     final holds = held(own, (staff) => !from.containsKey(staff));
