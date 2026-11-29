@@ -136,7 +136,7 @@ final class SheetLayout {
   /// The bar number printed at the start of system [index], in system
   /// space, or null when `style.barNumbers` is off.
   ///
-  /// The number is `Score.barNumberOf`, which gives a pickup bar 0. Its room
+  /// The number is `Score.barNumberOf`. Its room
   /// above the top staff is part of the system's plan.
   TextDraw? labelOf(int index) {
     if (!style.barNumbers) {
@@ -144,7 +144,7 @@ final class SheetLayout {
     }
     return _labels.putIfAbsent(index, () {
       final plan = _breaks.plans[index];
-      final number = '${score.barNumberOf(plan.bars.first)}';
+      final number = score.barNumberOf(plan.bars.first);
       final spec = style.specOf(TextRole.barNumber);
       final extent = _text.measure(number, spec);
       final at = plan.labelAt;

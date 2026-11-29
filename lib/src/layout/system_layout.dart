@@ -164,10 +164,14 @@ final class PlacedBar {
   /// Makes a placed bar.
   const PlacedBar({
     required this.measure,
+    required this.number,
     required this.left,
     required this.right,
     required this.time,
     required this.length,
+    this.barline = Barline.regular,
+    this.repeatStart = false,
+    this.repeatEnd,
   });
 
   /// Which bar of the score this is.
@@ -187,6 +191,18 @@ final class PlacedBar {
 
   /// The bar's length, the end of [time].
   final Length length;
+
+  /// The bar's printed number, `Score.barNumberOf`.
+  final String number;
+
+  /// The barline at the bar's end. An end repeat draws its own in its place.
+  final Barline barline;
+
+  /// Whether a start repeat opens the bar.
+  final bool repeatStart;
+
+  /// The end repeat that closes the bar, or null.
+  final RepeatEnd? repeatEnd;
 }
 
 /// Maps time in a bar to x in system space, and back.

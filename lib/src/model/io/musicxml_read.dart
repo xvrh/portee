@@ -71,10 +71,12 @@ DocumentRecord readDocument(XmlElement root) {
     );
   }
   final measures = <MeasureId>[];
+  final numbers = <String?>[];
   for (final (p, reader) in readers.indexed) {
     for (final (bar, measure) in reader.measures.indexed) {
       if (p == 0) {
         measures.add(MeasureId(ids.take()));
+        numbers.add(_printedNumber(measure, numbers.lastOrNull));
       }
       reader.bars.add(_BarReader(reader, bar).read(measure));
     }
@@ -85,6 +87,7 @@ DocumentRecord readDocument(XmlElement root) {
     meta: _meta(root),
     parts: parts,
     measures: measures,
+    numbers: numbers,
     printed: printed,
     supportsAccidentals: supports('accidental'),
     joins: joins,
@@ -138,6 +141,13 @@ List<_PartReader> _headers(
   }
   return readers;
 }
+
+/// What the file prints for [measure]. An implicit bar has no number of its
+/// own, only an internal one such as `X1`, so it keeps [before].
+String? _printedNumber(XmlElement measure, String? before) =>
+    measure.getAttribute('text') ??
+    (measure.getAttribute('implicit') == 'yes' ? before : null) ??
+    measure.getAttribute('number');
 
 /// The `<part>`s with measures, with them.
 List<({XmlElement element, List<XmlElement> measures})> _partsWithMusic(

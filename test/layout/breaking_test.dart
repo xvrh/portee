@@ -663,6 +663,7 @@ void main() {
       final clefless = [
         BarLayout(
           measure: bars[0].measure,
+          number: bars[0].number,
           length: bars[0].length,
           breakBefore: null,
           restOnly: false,

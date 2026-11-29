@@ -45,6 +45,7 @@ final class MeasureColumn {
     this.breakBefore,
     this.keyDisplay = SignatureDisplay.auto,
     this.meterDisplay = SignatureDisplay.auto,
+    this.number,
   }) {
     final capacity = length;
     final end = Moment.zero + capacity;
@@ -71,6 +72,10 @@ final class MeasureColumn {
 
   /// Stable identity of this bar. See [MeasureId].
   final MeasureId id;
+
+  /// The number the file prints for the bar, null when it gives none. See
+  /// `Score.barNumberOf`.
+  final String? number;
 
   /// Meter in effect for this bar. Printed where it differs from the
   /// previous column's.
@@ -176,6 +181,7 @@ final class MeasureColumn {
     breakBefore: breakBefore == null ? this.breakBefore : breakBefore(),
     keyDisplay: keyDisplay ?? this.keyDisplay,
     meterDisplay: meterDisplay ?? this.meterDisplay,
+    number: number,
   );
 
   /// A copy with [staff] in place of the slice of the same staff. Throws

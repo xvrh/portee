@@ -311,15 +311,14 @@ List<PlacedBar> _placedBars(BreakUnit unit, BarFrame frame) {
   switch (unit) {
     case SingleBar(:final bar):
       return [
-        PlacedBar(
-          measure: bar.measure,
+        _placedBar(
+          bar,
           left: frame.left,
           right: frame.right,
           time: TimeAxis([
             for (final (index, slice) in bar.slices.indexed)
               (slice.at, frame.xs[index]),
           ]),
-          length: bar.length,
         ),
       ];
     case RestRun(:final bars):
@@ -329,19 +328,35 @@ List<PlacedBar> _placedBars(BreakUnit unit, BarFrame frame) {
           share == bars.length ? frame.right : from + each * share;
       return [
         for (final (index, bar) in bars.indexed)
-          PlacedBar(
-            measure: bar.measure,
+          _placedBar(
+            bar,
             left: index == 0 ? frame.left : at(index),
             right: at(index + 1),
             time: TimeAxis([
               (bar.slices.first.at, at(index)),
               (bar.slices.last.at, at(index + 1)),
             ]),
-            length: bar.length,
           ),
       ];
   }
 }
+
+PlacedBar _placedBar(
+  BarLayout bar, {
+  required double left,
+  required double right,
+  required TimeAxis time,
+}) => PlacedBar(
+  measure: bar.measure,
+  number: bar.number,
+  left: left,
+  right: right,
+  time: time,
+  length: bar.length,
+  barline: bar.edges.end,
+  repeatStart: bar.edges.repeatStart,
+  repeatEnd: bar.edges.repeatEnd,
+);
 
 /// How far a drawable may pass its band and still count as inside, in
 /// staff spaces. A slice's x is a sum of stretched springs, so the last

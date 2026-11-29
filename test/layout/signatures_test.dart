@@ -957,6 +957,7 @@ void main() {
       final heads = bar.heads;
       BarLayout withCourtesy(SplitHead courtesy) => BarLayout(
         measure: bar.measure,
+        number: bar.number,
         length: bar.length,
         breakBefore: bar.breakBefore,
         restOnly: bar.restOnly,

@@ -21,6 +21,7 @@ final class MeasureView {
   const MeasureView({
     required this.column,
     required this.index,
+    required this.number,
     required this.meterChanged,
     required this.keyChanged,
     required this.previousKey,
@@ -36,6 +37,9 @@ final class MeasureView {
 
   /// Zero-based position in the score.
   final int index;
+
+  /// `Score.barNumberOf` of the bar.
+  final String number;
 
   /// The meter differs from the previous bar's, or this is the first bar.
   final bool meterChanged;

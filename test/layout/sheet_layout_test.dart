@@ -369,7 +369,7 @@ void main() {
       expect(layout.labelOf(0)!.text, '0');
       expect(
         layout.labelOf(1)!.text,
-        '${pickup.barNumberOf(layout.firstBarOf(1))}',
+        pickup.barNumberOf(layout.firstBarOf(1)),
       );
       expect(sheetOf(score).labelOf(0)!.text, '1');
     });

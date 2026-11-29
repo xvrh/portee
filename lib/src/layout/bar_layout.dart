@@ -31,6 +31,7 @@ final class BarLayout {
   /// Holds a bar laid out by [layoutBar].
   const BarLayout({
     required this.measure,
+    required this.number,
     required this.length,
     required this.breakBefore,
     required this.restOnly,
@@ -53,6 +54,9 @@ final class BarLayout {
 
   /// The bar this lays out.
   final MeasureId measure;
+
+  /// The bar's printed number.
+  final String number;
 
   /// The bar's length, `MeasureColumn.length`.
   final Length length;
@@ -127,6 +131,7 @@ final class BarLayout {
   bool operator ==(Object other) =>
       other is BarLayout &&
       other.measure == measure &&
+      other.number == number &&
       other.length == length &&
       other.breakBefore == breakBefore &&
       other.restOnly == restOnly &&
@@ -490,6 +495,7 @@ BarLayout layoutBar(
         );
   return BarLayout(
     measure: column.id,
+    number: view.number,
     length: column.length,
     breakBefore: column.breakBefore,
     restOnly: view.isRestOnly,

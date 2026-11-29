@@ -35,6 +35,7 @@ MeasureView buildMeasureView(Score score, int index) {
   return MeasureView(
     column: column,
     index: index,
+    number: score.barNumberOf(column.id),
     meterChanged: previous == null || previous.meter != column.meter,
     keyChanged: previous == null || previous.key.fifths != column.key.fifths,
     previousKey: previous?.key,

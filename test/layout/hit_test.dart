@@ -1053,6 +1053,7 @@ void main() {
 
   group('entry points and snapping', () {
     final bar = PlacedBar(
+      number: '1',
       measure: barId(0),
       left: 0,
       right: 32,

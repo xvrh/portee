@@ -80,8 +80,12 @@ List<num> _box(Box box) => [
   _n(box.bottom),
 ];
 
-List<Object> _bar(PlacedBar bar) => [
+List<Object?> _bar(PlacedBar bar) => [
   bar.measure.value,
+  bar.number,
+  bar.barline.name,
+  bar.repeatStart,
+  bar.repeatEnd?.times,
   _n(bar.left),
   _n(bar.right),
   '${bar.length}',

@@ -148,12 +148,14 @@ final class Score {
   /// Whether bar [id] is in this score.
   bool contains(MeasureId id) => _indexById.containsKey(id);
 
-  /// The printed number of bar [id]. Bars count from 1. A first bar shorter
-  /// than its meter is a pickup and is numbered 0, so the bar after it is 1.
-  /// Throws if [id] is not in this score.
-  int barNumberOf(MeasureId id) {
+  /// The printed number of bar [id]: the file's, else counted from 1, a
+  /// first bar shorter than its meter being a pickup numbered 0. Throws if
+  /// [id] is not in this score.
+  String barNumberOf(MeasureId id) {
+    final index = indexOf(id);
     final first = measures[0];
-    return indexOf(id) + (first.length < first.meter.length ? 0 : 1);
+    final from = first.length < first.meter.length ? 0 : 1;
+    return measures[index].number ?? '${index + from}';
   }
 
   /// Bar [id]. Throws if [id] is not in this score.

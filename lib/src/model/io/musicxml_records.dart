@@ -64,6 +64,7 @@ final class DocumentRecord {
     required this.meta,
     required this.parts,
     required this.measures,
+    required this.numbers,
     required this.printed,
     required this.supportsAccidentals,
     required this.joins,
@@ -80,6 +81,9 @@ final class DocumentRecord {
 
   /// One id per bar, minted while the first part was read.
   final List<MeasureId> measures;
+
+  /// The number the first part prints for each bar.
+  final List<String?> numbers;
 
   /// The pitched notes that print an accidental in the file, and whether
   /// it is cautionary.

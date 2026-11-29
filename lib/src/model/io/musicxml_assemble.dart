@@ -189,6 +189,7 @@ final class _Assembly {
     final first = parts.first.bars[bar];
     return MeasureColumn(
       id: document.measures[bar],
+      number: document.numbers[bar],
       meter: meter,
       key: key,
       staves: Seq(staves),
