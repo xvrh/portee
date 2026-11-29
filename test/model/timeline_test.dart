@@ -42,6 +42,15 @@ MeasureColumn Function(MeasureColumn) navigation(
 MeasureColumn Function(MeasureColumn) tempos(List<TempoMark> marks) =>
     (c) => c.copyWith(tempos: Seq(marks));
 
+/// A return at the start of the bar: "a tempo", or "Tempo I" when [target]
+/// is the first.
+MeasureColumn Function(MeasureColumn) returning([
+  TempoReturnTarget target = TempoReturnTarget.lastMarked,
+]) =>
+    (c) => c.copyWith(
+      tempoReturns: Seq([TempoReturn(offset: Moment.zero, target: target)]),
+    );
+
 Timeline compiled(Score score) => Timeline(score);
 
 /// The play order as 1-based bar numbers, with `#pass` from the second
@@ -433,6 +442,106 @@ void main() {
           }),
         ),
         ['1', '2', '3', '1#2', '2#2', '1#3', '2#3', '3#2'],
+      );
+    });
+
+    test('a first ending reaches to the end repeat it stops short of', () {
+      expect(
+        played(
+          marked(5, {
+            1: repeatStart(),
+            2: ending([1]),
+            3: repeatEnd(),
+            4: ending([2]),
+          }),
+        ),
+        ['1', '2', '3', '1#2', '4', '5'],
+      );
+    });
+
+    test('an ending after a repeat played three times plays the third', () {
+      expect(
+        played(
+          marked(3, {
+            1: repeatEnd(3),
+            2: ending([3]),
+          }),
+        ),
+        ['1', '1#2', '1#3', '2', '3'],
+      );
+    });
+
+    test('takes a repeat for every pass its ending lists', () {
+      expect(
+        played(
+          marked(4, {
+            1: repeatStart(),
+            2: ending([1, 2, 3], repeat: true),
+            3: ending([4]),
+          }),
+        ),
+        ['1', '2', '1#2', '2#2', '1#3', '2#3', '1#4', '3', '4'],
+      );
+    });
+
+    test('plays three endings that close with a repeat each', () {
+      expect(
+        played(
+          marked(5, {
+            2: ending([1], repeat: true),
+            3: ending([2], repeat: true),
+            4: ending([3]),
+          }),
+        ),
+        ['1', '2', '1#2', '3', '1#3', '4', '5'],
+      );
+    });
+
+    test('plays endings with no repeat to go with them as written', () {
+      expect(
+        played(
+          marked(3, {
+            2: ending([1]),
+            3: ending([2]),
+          }),
+        ),
+        ['1', '2', '3'],
+      );
+      expect(
+        played(
+          marked(4, {
+            1: repeatEnd(),
+            3: ending([2]),
+          }),
+        ),
+        ['1', '1#2', '2', '3', '4'],
+      );
+    });
+
+    test('an ending numbered 1 after another opens endings of its own', () {
+      expect(
+        played(
+          marked(6, {
+            2: ending([1], repeat: true),
+            3: ending([2]),
+            4: ending([1], repeat: true),
+            5: ending([2]),
+          }),
+        ),
+        ['1', '2', '1#2', '3', '4', '5', '6'],
+      );
+    });
+
+    test('a jump back over endings with no repeat plays the last', () {
+      expect(
+        played(
+          marked(4, {
+            2: ending([1]),
+            3: ending([2]),
+            4: navigation([const Jump(JumpTarget.start)]),
+          }),
+        ),
+        ['1', '2', '4', '1#2', '3', '4#2'],
       );
     });
 
@@ -1250,6 +1359,64 @@ void main() {
         () => TempoLine(text: 'rit.', factor: 0 * 1.0),
         throwsA(isA<AssertionError>()),
       );
+    });
+  });
+
+  group('tempo returns', () {
+    test('go back to the marked tempo, so that one rit. does not add to '
+        'the next', () {
+      var score = slowing(3);
+      score = changeBar(score, 1, returning());
+      score = withTempoLine(score, 0.5, (1, Moment.zero), (1, at(3, 4)));
+      score = changeBar(score, 2, returning());
+
+      expect(timings(score), [
+        (0.0, 5.545),
+        (5.545, 11.09),
+        (11.09, 15.09),
+      ]);
+    });
+
+    test('go back to the last mark, or to the first for Tempo I', () {
+      final slow = changeBar(
+        at60(3),
+        1,
+        tempos([const TempoMark(offset: Moment.zero, tempo: Tempo(30))]),
+      );
+      final last = changeBar(slow, 2, returning());
+      final first = changeBar(slow, 2, returning(TempoReturnTarget.first));
+
+      expect(timings(last).last, (12.0, 20.0));
+      expect(timings(first).last, (12.0, 16.0));
+      expect(
+        first
+            .contextAt(first.staves.first.id, pointAt(first, 2, Moment.zero))
+            .tempo,
+        const Tempo(60),
+      );
+    });
+
+    test('end a line that runs past them', () {
+      var score = withTempoLine(
+        at60(2),
+        0.5,
+        (0, Moment.zero),
+        (1, at(3, 4)),
+      );
+      score = changeBar(score, 1, returning());
+
+      expect(timings(score), [(0.0, 5.545), (5.545, 9.545)]);
+    });
+
+    test('take the tempo of a mark beside them, which a line before does '
+        'not move toward', () {
+      final score = changeBar(
+        changeBar(slowing(2), 1, returning()),
+        1,
+        tempos([const TempoMark(offset: Moment.zero, tempo: Tempo(120))]),
+      );
+
+      expect(timings(score), [(0.0, 5.545), (5.545, 7.545)]);
     });
   });
 

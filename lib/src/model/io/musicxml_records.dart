@@ -175,6 +175,7 @@ final class BarRecord {
     required this.clefs,
     required this.directions,
     required this.tempos,
+    required this.tempoReturns,
     required this.rehearsals,
     required this.navigation,
     required this.barline,
@@ -207,6 +208,9 @@ final class BarRecord {
   /// The tempo marks a `<metronome>` or a `tempo` attribute of `<sound>`
   /// states.
   final List<TempoMark> tempos;
+
+  /// The returns to a tempo the words of its directions ask for.
+  final List<TempoReturn> tempoReturns;
 
   /// Each `<rehearsal>`, with its text and time.
   final List<({Moment at, String text})> rehearsals;
