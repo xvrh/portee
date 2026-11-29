@@ -65,7 +65,12 @@ SystemLayout assembleSystem(
   final edges = <Framed<PlacedEdges>>[];
   final singles = <({BarLayout bar, BarFrame frame})>[];
   final signatures = <SignatureHit, Box>{};
-  void addSignature(Drawable drawable, int staff, ScorePoint at) {
+  void addSignature(
+    Drawable drawable,
+    int staff,
+    MeasureId measure,
+    Moment offset,
+  ) {
     final kind = switch (drawable.ink) {
       InkRole.clef => SignatureKind.clef,
       InkRole.keySignature => SignatureKind.key,
@@ -79,7 +84,11 @@ SystemLayout assembleSystem(
       return;
     }
     signatures.update(
-      SignatureHit(staff: staffIds[staff], kind: kind, at: at),
+      SignatureHit(
+        staff: staffIds[staff],
+        kind: kind,
+        at: ScorePoint(measure, offset),
+      ),
       (box) => box.union(drawable.bounds),
       ifAbsent: () => drawable.bounds,
     );
@@ -91,7 +100,7 @@ SystemLayout assembleSystem(
           .shift(x, tops[item.staff])
           .onStaff(staffIds[item.staff]);
       drawables.add(drawable);
-      addSignature(drawable, item.staff, ScorePoint(measure, Moment.zero));
+      addSignature(drawable, item.staff, measure, Moment.zero);
     }
   }
 
@@ -124,7 +133,8 @@ SystemLayout assembleSystem(
           addSignature(
             drawable,
             item.staff,
-            ScorePoint(measure, bar.slices[item.slice].at),
+            measure,
+            bar.slices[item.slice].at,
           );
         }
         for (final beam in bar.beams) {
