@@ -108,14 +108,14 @@ extension on _BarReader {
   }) {
     final levels = Dynamic.values.asNameMap();
     final signs = <Dynamic>[];
-    final before = StringBuffer();
-    final after = StringBuffer();
+    final before = <String>[];
+    final after = <String>[];
     for (final child in dynamics.childElements) {
       final written = child.name == 'other-dynamics'
           ? child.innerText
           : child.name;
       if (levels[written.trim()] case final level?) {
-        if (after.toString().trim().isNotEmpty) {
+        if (after.isNotEmpty) {
           _warn(
             Source(child),
             'words between dynamic signs; written after them',
@@ -127,16 +127,18 @@ extension on _BarReader {
       if (_signLetters.hasMatch(written.trim())) {
         _warn(Source(child), 'no such dynamic sign; written as words');
       }
-      (signs.isEmpty ? before : after).write(written);
+      if (written.trim().isNotEmpty) {
+        (signs.isEmpty ? before : after).add(written);
+      }
     }
-    final first = '$before'.trim();
+    final first = _joined(before).trim();
     if (signs.isNotEmpty) {
       return DynamicMark(
         at,
         signs.first,
         more: signs.sublist(1),
         before: _oneSpaced(first),
-        after: _oneSpaced('$after'),
+        after: _oneSpaced(_joined(after)),
       );
     }
     if (first.isNotEmpty) {
@@ -334,6 +336,16 @@ extension on _BarReader {
 
 /// The letters dynamic signs are spelled with.
 final _signLetters = RegExp(r'^[fmnprsz]+$');
+
+/// [pieces] one after another, with a space wherever two would else run
+/// together.
+String _joined(List<String> pieces) => pieces.fold(
+  '',
+  (all, piece) =>
+      all.isEmpty || all.trimRight() != all || piece.trimLeft() != piece
+      ? '$all$piece'
+      : '$all $piece',
+);
 
 /// [words] on one line, with one space between any two of them.
 String _oneSpaced(String words) => words.trim().replaceAll(RegExp(r'\s+'), ' ');

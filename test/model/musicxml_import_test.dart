@@ -2523,6 +2523,95 @@ void main() {
       ]);
     });
 
+    test('pairs two hairpins of one number whose stops are both written '
+        'first, each with the first stop it reaches', () {
+      final stop = direction(['<wedge type="stop"/>']);
+      final score = imported(
+        flute([
+          [
+            opening(),
+            note('C5', 4, 'quarter'),
+            note('D5', 4, 'quarter'),
+            stop,
+            note('E5', 4, 'quarter'),
+            note('F5', 4, 'quarter'),
+            stop,
+            backup(16),
+            direction(['<wedge type="crescendo"/>']),
+            forward(8),
+            direction(['<wedge type="diminuendo"/>']),
+            forward(8),
+          ],
+        ]),
+      );
+
+      expect(spannersOf(score), [
+        'crescendo 0@0-0@1/4',
+        'diminuendo 0@1/2-0@3/4',
+      ]);
+    });
+
+    test('keeps a start with its own stop, after a stray stop that reaches '
+        'past it', () {
+      final quarters = [
+        for (final pitch in ['C5', 'D5', 'E5', 'F5']) note(pitch, 4, 'quarter'),
+      ];
+      List<String> bar(String stray, String start, String stop) => [
+        opening(),
+        ...quarters,
+        stray,
+        backup(16),
+        start,
+        forward(4),
+        stop,
+        forward(12),
+      ];
+      final wedgeStop = direction(['<wedge type="stop"/>']);
+      final dashesStop = direction(['<dashes type="stop"/>']);
+      final hairpin = imported(
+        flute([
+          bar(wedgeStop, direction(['<wedge type="crescendo"/>']), wedgeStop),
+        ]),
+      );
+      final line = imported(
+        flute([
+          bar(
+            dashesStop,
+            direction(['<words>rit.</words>', '<dashes type="start"/>']),
+            dashesStop,
+          ),
+        ]),
+      );
+
+      expect(spannersOf(hairpin), ['crescendo 0@0-0@0']);
+      expect(spannersOf(line), ['rit. 0.75 0@0-0@0']);
+    });
+
+    test('pairs a hairpin of each bar with the stop written first in its own '
+        'bar', () {
+      final bar = [
+        note('C5', 4, 'quarter'),
+        note('D5', 4, 'quarter'),
+        note('E5', 4, 'quarter'),
+        note('F5', 4, 'quarter'),
+        direction(['<wedge type="stop"/>']),
+        backup(8),
+        direction(['<wedge type="crescendo"/>']),
+        forward(8),
+      ];
+      final score = imported(
+        flute([
+          [opening(), ...bar],
+          bar,
+        ]),
+      );
+
+      expect(spannersOf(score), [
+        'crescendo 0@1/2-0@3/4',
+        'crescendo 1@1/2-1@3/4',
+      ]);
+    });
+
     test('leaves out a hairpin it cannot draw, with a warning', () {
       final whole = note('C5', 16, 'whole');
       final open = direction(['<wedge type="crescendo"/>']);
@@ -2652,6 +2741,26 @@ void main() {
           warnings,
           List.filled(3, 'no such dynamic sign; written as words'),
         );
+      });
+
+      test('never runs a sign it writes as words into the words beside '
+          'it', () {
+        final (marks, _) = read([
+          dynamics(
+            '<other-dynamics>sff</other-dynamics>'
+            '<other-dynamics>sempre</other-dynamics>',
+          ),
+          dynamics('<f/><sfpp/><other-dynamics>sempre</other-dynamics>'),
+          dynamics(
+            '<other-dynamics>molto </other-dynamics><sfpp/><f/>',
+          ),
+        ]);
+
+        expect(marks, [
+          '0 sff sempre below',
+          '0 f sfpp sempre',
+          '0 molto sfpp f',
+        ]);
       });
 
       test('warns about words between its signs, and about nothing to '

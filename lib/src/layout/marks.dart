@@ -269,7 +269,7 @@ final class BarDirections {
 }
 
 /// [reach] widened until the bar's rods hold every mark of [view] inside
-/// the bar.
+/// the bar, and each of [spans] between its slices.
 ///
 /// A mark of an event is centred on it, so what passes the event's own
 /// reach on either side widens its slice. A tuplet's number needs the rods
@@ -288,6 +288,7 @@ List<SliceReach> markReach(
   List<SliceReach> reach, {
   required List<Moment> times,
   required EngravingStyle style,
+  List<({int from, int to, double width})> spans = const [],
 }) {
   final wide = [...reach];
   final font = style.font;
@@ -378,6 +379,9 @@ List<SliceReach> markReach(
         gap,
       );
     }
+  }
+  for (final (:from, :to, :width) in spans) {
+    _widen(wide, from, to, width, gap);
   }
   return wide;
 }
@@ -1150,7 +1154,8 @@ List<_Wide> _directions(
 ) {
   final font = style.font;
   final words = style.specOf(TextRole.expression);
-  final row = _Row(font, ink: InkRole.dynamics)..text(mark.before, words, text);
+  final row = _Row(font, ink: InkRole.dynamics)
+    ..lines(mark.before, words, text);
   final glyphs = [for (final sign in mark.signs) dynamicGlyph(sign)];
   row.advancePast(_partGap, font[glyphs.first].box.left);
   final start = row._x;
@@ -1163,7 +1168,7 @@ List<_Wide> _directions(
   if (mark.after.isNotEmpty) {
     row
       ..advancePast(_partGap, 0)
-      ..text(mark.after, words, text);
+      ..lines(mark.after, words, text);
   }
   final head = font[Glyph.noteheadBlack].box;
   final lone = font[glyphs.first].anchors[GlyphAnchor.opticalCenter]?.x;

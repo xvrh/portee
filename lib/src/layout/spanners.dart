@@ -47,6 +47,10 @@ const double _slurGap = 0.5;
 /// Clear space between a line or a volta and what it clears.
 const double _lineGap = 0.5;
 
+/// The least length a hairpin keeps beside a dynamic's words or further
+/// signs.
+const double _shortestHairpin = 3;
+
 /// How far apart a hairpin's lines are at its open end.
 const double _hairpinOpening = 1.2;
 
@@ -305,6 +309,78 @@ List<({int slice, double right})> lineStartReach(
         ))
       ?_startReach(segment, chords, times: times, style: style, text: text),
 ];
+
+/// The room each hairpin of [view] needs between two slices, so that a
+/// dynamic with words or several signs at an end leaves it a length.
+List<({int from, int to, double width})> hairpinRoom(
+  MeasureView view, {
+  required List<Moment> times,
+  required EngravingStyle style,
+  required TextMeasurer text,
+}) => [
+  for (final segment in view.spanners)
+    if (segment.spanner.kind is Hairpin)
+      ?_roomBeside(segment, view, times: times, style: style, text: text),
+];
+
+({int from, int to, double width})? _roomBeside(
+  SpannerSegment segment,
+  MeasureView view, {
+  required List<Moment> times,
+  required EngravingStyle style,
+  required TextMeasurer text,
+}) {
+  final dynamics = [
+    for (final staff in view.staves)
+      if (staff.source.staff == segment.spanner.staff)
+        ...staff.source.directions.whereType<DynamicMark>(),
+  ];
+  final start = pieceStart(segment);
+  final end = pieceEnd(segment, view.column.length);
+  final first = segment.startsHere ? _dynamicAt(dynamics, start.at) : null;
+  final last = segment.endsHere ? _dynamicAt(dynamics, end.at) : null;
+  bool wide(DynamicMark? mark) =>
+      mark != null &&
+      (mark.before.isNotEmpty || mark.after.isNotEmpty || mark.more.isNotEmpty);
+  if (!wide(first) && !wide(last)) {
+    return null;
+  }
+  final left = _startPast(first, 0, style, text);
+  final right = _endBefore(
+    last,
+    segment.endsHere ? -_endPad : 0,
+    style,
+    text,
+  );
+  return (
+    from: segment.startsHere ? times.indexOf(start.at) : 0,
+    to: segment.endsHere ? times.indexOf(end.at) : times.length - 1,
+    width: left - right + _shortestHairpin,
+  );
+}
+
+DynamicMark? _dynamicAt(List<DynamicMark> dynamics, Moment at) =>
+    dynamics.where((mark) => mark.offset == at).firstOrNull;
+
+/// Where a hairpin starts from its slice: [dx], or past [mark] there.
+double _startPast(
+  DynamicMark? mark,
+  double dx,
+  EngravingStyle style,
+  TextMeasurer text,
+) => mark == null
+    ? dx
+    : math.max(dx, dynamicSpan(mark, style, text).right + _lineGap);
+
+/// Where a hairpin ends from its slice: [dx], or before [mark] there.
+double _endBefore(
+  DynamicMark? mark,
+  double dx,
+  EngravingStyle style,
+  TextMeasurer text,
+) => mark == null
+    ? dx
+    : math.min(dx, dynamicSpan(mark, style, text).left - _lineGap);
 
 /// The slice and right reach of what the line of [segment] starts with, or
 /// null for a kind that starts with nothing.
@@ -890,19 +966,15 @@ SpannerPiece _piece(
       final room = _roomOf(kind, style, extent)!;
       // A hairpin starts after a dynamic at its start and stops before one
       // at its end, so it can share the dynamic's line.
-      ({double left, double right})? dynamicAt(Moment at) => kind is Hairpin
-          ? switch (dynamics.where((d) => d.offset == at).firstOrNull) {
-              final dynamic? => dynamicSpan(dynamic, style, text),
-              null => null,
-            }
-          : null;
+      DynamicMark? beside(Moment at) =>
+          kind is Hairpin ? _dynamicAt(dynamics, at) : null;
       var (slice: fromSlice, dx: fromDx) = _lineStart(
         start,
         startChord,
         times,
       );
-      if (dynamicAt(start.at) case final span? when segment.startsHere) {
-        fromDx = math.max(fromDx, span.right + _lineGap);
+      if (segment.startsHere) {
+        fromDx = _startPast(beside(start.at), fromDx, style, text);
       }
       final untilSlice = segment.endsHere
           ? endChord?.slice ?? times.indexOf(end.at)
@@ -912,8 +984,8 @@ SpannerPiece _piece(
           : segment.endsHere
           ? -_endPad
           : 0.0;
-      if (dynamicAt(end.at) case final span? when segment.endsHere) {
-        untilDx = math.min(untilDx, span.left - _lineGap);
+      if (segment.endsHere) {
+        untilDx = _endBefore(beside(end.at), untilDx, style, text);
       }
       final x0 = xs[fromSlice] + fromDx;
       final x1 = xs[untilSlice] + untilDx;
@@ -1177,10 +1249,7 @@ alignDynamics(List<Framed<BarLayout>?> bars, {required EngravingStyle style}) {
       continue;
     }
     for (final item in bar.of.items) {
-      // A dynamic's words move with its signs.
-      if (item.drawable
-          case GlyphDraw(:final origin, ink: InkRole.dynamics) ||
-              TextDraw(:final origin, ink: InkRole.dynamics)) {
+      if (item.drawable case GlyphDraw(:final origin, ink: InkRole.dynamics)) {
         dynamicYs[(index, item)] =
             origin.y + bar.frame.tops[item.staff] + middle;
         join((index, item), (index, item.slice, item.staff));
@@ -1231,14 +1300,19 @@ alignDynamics(List<Framed<BarLayout>?> bars, {required EngravingStyle style}) {
     for (final MapEntry(:key, value: y) in dynamicYs.entries)
       if (held.contains(find(key))) key: lines[find(key)]! - y,
   };
+  // The words of a mark move with its signs, whose line they share.
+  final ofMark = {
+    for (final MapEntry(key: (bar, item), value: shift) in shifts.entries)
+      (bar, item.staff, item.slice, item.mark): shift,
+  };
   return (
     hairpins: {
       for (final owner in centres.keys) owner: lines[find(owner)]!,
     },
-    // Assembly asks for every item, and hashing one hashes its drawable, so
-    // only a dynamic is looked up.
-    dynamicShift: (bar, item) =>
-        item.drawable.ink == InkRole.dynamics ? shifts[(bar, item)] ?? 0 : 0,
+    // Assembly asks for every item, so only a dynamic is looked up.
+    dynamicShift: (bar, item) => item.drawable.ink == InkRole.dynamics
+        ? ofMark[(bar, item.staff, item.slice, item.mark)] ?? 0
+        : 0,
   );
 }
 

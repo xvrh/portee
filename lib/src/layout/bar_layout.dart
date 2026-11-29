@@ -341,6 +341,7 @@ BarLayout layoutBar(
       reach,
       times: times,
       style: style,
+      spans: hairpinRoom(view, times: times, style: style, text: text),
     ),
   );
 
