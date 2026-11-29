@@ -2553,6 +2553,328 @@ void main() {
       expect(items(moved, 0), items(lined(''), 0));
     });
 
+    test('pairs a hairpin with a stop written before its start, as after a '
+        'backup', () {
+      final score = imported(
+        flute([
+          [
+            opening(),
+            for (final pitch in ['G4', 'A4', 'B4', 'C5'])
+              note(pitch, 4, 'quarter'),
+            direction(['<wedge type="stop"/>']),
+            backup(16),
+            note('rest', 8, 'half', '<voice>2</voice>'),
+            direction(['<wedge type="diminuendo"/>']),
+            note('rest', 8, 'half', '<voice>2</voice>'),
+          ],
+        ]),
+      );
+
+      expect(spannersOf(score), ['diminuendo 0@1/2-0@3/4']);
+    });
+
+    test('pairs each of two hairpins of a bar whose stops are both written '
+        'first', () {
+      String wedge(String type, int number) =>
+          direction(['<wedge type="$type" number="$number"/>']);
+      final score = imported(
+        flute([
+          [
+            opening(),
+            note('C5', 4, 'quarter'),
+            note('D5', 4, 'quarter'),
+            wedge('stop', 1),
+            note('E5', 4, 'quarter'),
+            note('F5', 4, 'quarter'),
+            wedge('stop', 2),
+            backup(16),
+            wedge('crescendo', 1),
+            note('rest', 8, 'half', '<voice>2</voice>'),
+            wedge('diminuendo', 2),
+            note('rest', 8, 'half', '<voice>2</voice>'),
+          ],
+        ]),
+      );
+
+      expect(spannersOf(score), [
+        'crescendo 0@0-0@1/4',
+        'diminuendo 0@1/2-0@3/4',
+      ]);
+    });
+
+    test('pairs two hairpins of one number whose stops are both written '
+        'first, each with the first stop it reaches', () {
+      final stop = direction(['<wedge type="stop"/>']);
+      final score = imported(
+        flute([
+          [
+            opening(),
+            note('C5', 4, 'quarter'),
+            note('D5', 4, 'quarter'),
+            stop,
+            note('E5', 4, 'quarter'),
+            note('F5', 4, 'quarter'),
+            stop,
+            backup(16),
+            direction(['<wedge type="crescendo"/>']),
+            forward(8),
+            direction(['<wedge type="diminuendo"/>']),
+            forward(8),
+          ],
+        ]),
+      );
+
+      expect(spannersOf(score), [
+        'crescendo 0@0-0@1/4',
+        'diminuendo 0@1/2-0@3/4',
+      ]);
+    });
+
+    test('keeps a start with its own stop, after a stray stop that reaches '
+        'past it', () {
+      final quarters = [
+        for (final pitch in ['C5', 'D5', 'E5', 'F5']) note(pitch, 4, 'quarter'),
+      ];
+      List<String> bar(String stray, String start, String stop) => [
+        opening(),
+        ...quarters,
+        stray,
+        backup(16),
+        start,
+        forward(4),
+        stop,
+        forward(12),
+      ];
+      final wedgeStop = direction(['<wedge type="stop"/>']);
+      final dashesStop = direction(['<dashes type="stop"/>']);
+      final hairpin = imported(
+        flute([
+          bar(wedgeStop, direction(['<wedge type="crescendo"/>']), wedgeStop),
+        ]),
+      );
+      final line = imported(
+        flute([
+          bar(
+            dashesStop,
+            direction(['<words>rit.</words>', '<dashes type="start"/>']),
+            dashesStop,
+          ),
+        ]),
+      );
+
+      expect(spannersOf(hairpin), ['crescendo 0@0-0@0']);
+      expect(spannersOf(line), ['rit. 0.75 0@0-0@0']);
+    });
+
+    test('pairs a hairpin of each bar with the stop written first in its own '
+        'bar', () {
+      final bar = [
+        note('C5', 4, 'quarter'),
+        note('D5', 4, 'quarter'),
+        note('E5', 4, 'quarter'),
+        note('F5', 4, 'quarter'),
+        direction(['<wedge type="stop"/>']),
+        backup(8),
+        direction(['<wedge type="crescendo"/>']),
+        forward(8),
+      ];
+      final score = imported(
+        flute([
+          [opening(), ...bar],
+          bar,
+        ]),
+      );
+
+      expect(spannersOf(score), [
+        'crescendo 0@1/2-0@3/4',
+        'crescendo 1@1/2-1@3/4',
+      ]);
+    });
+
+    test('leaves out a hairpin it cannot draw, with a warning', () {
+      final whole = note('C5', 16, 'whole');
+      final open = direction(['<wedge type="crescendo"/>']);
+      final unstopped = importMusicXml(
+        flute([
+          [opening(), open, whole],
+        ]),
+      );
+      final atTheEnd = importMusicXml(
+        flute([
+          [
+            opening(),
+            whole,
+            open,
+            direction(['<wedge type="stop"/>']),
+          ],
+        ]),
+      );
+
+      expect(unstopped.score.spanners, isEmpty);
+      expect(atTheEnd.score.spanners, isEmpty);
+      expect(
+        [
+          for (final read in [unstopped, atTheEnd])
+            for (final warning in read.warnings) warning.message,
+        ],
+        [
+          'a hairpin that never stops; left out',
+          'a hairpin with no time to cover; left out',
+        ],
+      );
+    });
+
+    group('a dynamics element', () {
+      String dynamics(String inside, {String placement = '', int? offset}) =>
+          '<direction$placement><direction-type><dynamics>$inside</dynamics>'
+          '</direction-type>'
+          '${offset == null ? '' : '<offset>$offset</offset>'}</direction>';
+
+      /// The directions of a bar of a whole note under each of [elements],
+      /// and the warnings of reading them.
+      (List<String>, List<String>) read(List<String> elements) {
+        final (:score, :warnings) = importMusicXml(
+          flute([
+            [opening(), ...elements, note('C5', 16, 'whole')],
+          ]),
+        );
+        return (
+          marksIn(score, 0),
+          [for (final warning in warnings) warning.message],
+        );
+      }
+
+      test('keeps the words written with its sign', () {
+        final (marks, warnings) = read([
+          dynamics('<other-dynamics>più </other-dynamics><f/>'),
+          dynamics('<p/><other-dynamics> sempre</other-dynamics>'),
+          dynamics('<pp/><other-dynamics>  ad\n libitum\n</other-dynamics>'),
+        ]);
+
+        expect(marks, ['0 più f', '0 p sempre', '0 pp ad libitum']);
+        expect(warnings, isEmpty);
+      });
+
+      test('keeps them when an offset moves it', () {
+        final score = imported(
+          flute([
+            [
+              opening(),
+              dynamics(
+                '<other-dynamics>più</other-dynamics><f/><p/>'
+                '<other-dynamics>sub.</other-dynamics>',
+                offset: 8,
+              ),
+              note('C5', 8, 'half'),
+              note('D5', 8, 'half'),
+            ],
+          ]),
+        );
+
+        expect(marksIn(score, 0), ['1/2 più f+p sub.']);
+      });
+
+      test('with no sign is its words, below the staff unless placed '
+          'above', () {
+        final (marks, warnings) = read([
+          dynamics('<other-dynamics>dolce</other-dynamics>'),
+          dynamics(
+            '<other-dynamics>espr.</other-dynamics>',
+            placement: ' placement="above"',
+          ),
+        ]);
+
+        expect(marks, ['0 dolce below', '0 espr.']);
+        expect(warnings, isEmpty);
+      });
+
+      test('reads every sign, also one spelled in other-dynamics, as one '
+          'marking', () {
+        final (marks, warnings) = read([
+          for (final sign in ['fz', 'rf', 'sfp', 'sffz']) dynamics('<$sign/>'),
+          dynamics('<f/><pp/>'),
+          dynamics('<other-dynamics>sfz</other-dynamics>'),
+        ]);
+
+        expect(marks, [
+          '0 fz',
+          '0 rf',
+          '0 sfp',
+          '0 sffz',
+          '0 f+pp',
+          '0 sfz',
+        ]);
+        expect(warnings, isEmpty);
+      });
+
+      test('writes a sign the model has no value for as words, with a '
+          'warning', () {
+        final (marks, warnings) = read([
+          dynamics('<other-dynamics>sff</other-dynamics>'),
+          dynamics('<sfpp/>'),
+          dynamics('<f/><n/>'),
+        ]);
+
+        expect(marks, ['0 sff below', '0 sfpp below', '0 f n']);
+        expect(
+          warnings,
+          List.filled(3, 'no such dynamic sign; written as words'),
+        );
+      });
+
+      test('never runs a sign it writes as words into the words beside '
+          'it', () {
+        final (marks, _) = read([
+          dynamics(
+            '<other-dynamics>sff</other-dynamics>'
+            '<other-dynamics>sempre</other-dynamics>',
+          ),
+          dynamics('<f/><sfpp/><other-dynamics>sempre</other-dynamics>'),
+          dynamics(
+            '<other-dynamics>molto </other-dynamics><sfpp/><f/>',
+          ),
+        ]);
+
+        expect(marks, [
+          '0 sff sempre below',
+          '0 f sfpp sempre',
+          '0 molto sfpp f',
+        ]);
+      });
+
+      test('warns about words between its signs, and about nothing to '
+          'print', () {
+        final (marks, warnings) = read([
+          dynamics('<f/><other-dynamics>poi</other-dynamics><p/>'),
+          dynamics('<other-dynamics/>'),
+        ]);
+
+        expect(marks, ['0 f+p poi']);
+        expect(warnings, [
+          'words between dynamic signs; written after them',
+          'a dynamics with nothing to print; left out',
+        ]);
+      });
+    });
+
+    test('reads the words of a tempo line as one line', () {
+      final score = imported(
+        flute([
+          [
+            opening(),
+            direction([
+              '<words>poco a\n</words><words>poco rit.\n</words>',
+              '<dashes type="start"/>',
+            ]),
+            note('C5', 16, 'whole'),
+            direction(['<dashes type="stop"/>']),
+          ],
+        ]),
+      );
+
+      expect(spannersOf(score), ['poco a poco rit. 0.75 0@0-0@0']);
+    });
+
     test('draws a note that crosses to the other staff there', () {
       final score = imported(
         keyboard([

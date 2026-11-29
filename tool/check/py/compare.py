@@ -299,7 +299,9 @@ def drawn_marks(ink, staves):
             c[name] = len(clusters(late, gap, False))
     c["tuplet"] = count_by_mark(by["tuplet"], 0.2)
     c["grace"] = len([i for i in by["notehead"] if i.get("grace")])
-    texts = " | ".join(norm_text(i.get("t")) for i in ink if i.get("t"))
+    runs = [norm_text(i.get("t")) for i in ink if i.get("t")]
+    # A text broken or wrapped into lines draws one run a line, in order.
+    texts = " | ".join(runs) + " | " + " ".join(runs)
     return dict(c), texts
 
 

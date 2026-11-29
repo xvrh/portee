@@ -281,7 +281,8 @@ def count_source(path):
                     if d.get("print-object") != "no":
                         c["text"] += 1
                 for el in types:
-                    if el.tag == "dynamics":
+                    # One holding only other-dynamics is words, checked as text.
+                    if el.tag == "dynamics" and any(sign.tag != "other-dynamics" for sign in el):
                         c["dynamics"] += 1
                     elif el.tag == "wedge" and el.get("type") in ("crescendo", "diminuendo"):
                         c["hairpin"] += 1

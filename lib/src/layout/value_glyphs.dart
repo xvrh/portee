@@ -90,7 +90,11 @@ Glyph dynamicGlyph(Dynamic level) => switch (level) {
   Dynamic.ffff => Glyph.dynamicFFFF,
   Dynamic.sf => Glyph.dynamicSforzando1,
   Dynamic.sfz => Glyph.dynamicSforzato,
+  Dynamic.sffz => Glyph.dynamicSforzatoFF,
+  Dynamic.fz => Glyph.dynamicForzando,
   Dynamic.fp => Glyph.dynamicFortePiano,
+  Dynamic.sfp => Glyph.dynamicSforzandoPiano,
+  Dynamic.rf => Glyph.dynamicRinforzando1,
   Dynamic.rfz => Glyph.dynamicRinforzando2,
 };
 

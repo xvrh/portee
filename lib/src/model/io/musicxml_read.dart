@@ -287,10 +287,11 @@ final class _PartReader {
     String element,
     String number,
     SpannerKind? kind,
-    Anchor anchor,
-  ) => marks
+    Anchor anchor, {
+    Source? source,
+  }) => marks
       .putIfAbsent((element, number), () => [])
-      .add(LineMark.start(kind, anchor, _marks++));
+      .add(LineMark.start(kind, anchor, _marks++, source: source));
 
   void stop(String element, String number, Anchor anchor) => marks
       .putIfAbsent((element, number), () => [])
