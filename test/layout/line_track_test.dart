@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:portee/portee.dart';
 import 'package:test/test.dart';
 
@@ -75,6 +77,12 @@ List<int> instants(LineTrack track) => [
 
 double xOf(SheetLayout layout, int bar, Moment offset) =>
     layout.systemAt(0).barOf(barId(bar))!.time.xAt(offset);
+
+/// The double just below a positive [x].
+double below(double x) {
+  final bits = ByteData(8)..setFloat64(0, x);
+  return (bits..setInt64(0, bits.getInt64(0) - 1)).getFloat64(0);
+}
 
 void main() {
   group('the knots', () {
@@ -290,6 +298,50 @@ void main() {
       expect(track.xAt(leaving), closeTo(end, 1e-9));
       expect(track.xAt(8), xOf(layout, 0, Moment.zero));
       expect(track.secondsAt(end, near: 15), 16);
+    });
+
+    test('stays in the bar a repeat leaves at every x just left of its end, '
+        'at a tempo where the time between onsets rounds up', () {
+      final score = after(
+        scoreOf([
+          for (var b = 0; b < 3; b++)
+            [
+              staffOf([
+                for (var k = 0; k < 3; k++) chordOf(10 * b + k + 1, 'B4'),
+                Tuplet(
+                  id: TupletId(100 + b),
+                  ratio: TupletRatio.triplet,
+                  unit: NoteValue.eighth,
+                  members: Seq([
+                    for (var k = 4; k < 7; k++)
+                      chordOf(10 * b + k, 'B4', value: eighth),
+                  ]),
+                ),
+              ]),
+            ],
+        ]),
+        [
+          SetTempoMarks(
+            barId(0),
+            Seq(const [TempoMark(offset: Moment.zero, tempo: Tempo(43.3))]),
+          ),
+          SetRepeatEnd(barId(1), const RepeatEnd()),
+        ],
+      );
+      final layout = lineOf(score);
+      final timeline = Timeline(score);
+      final track = LineTrack(layout, timeline);
+      final right = layout.systemAt(0).barOf(barId(1))!.right;
+      final leaving = timeline.bars[1].end;
+
+      var x = right;
+      for (var ulps = 1; ulps <= 64; ulps++) {
+        x = below(x);
+        final seconds = track.secondsAt(x, near: leaving - 0.1);
+
+        expect(seconds, lessThan(leaving), reason: '$ulps ulps');
+        expect(track.xAt(seconds), closeTo(right, 1e-9), reason: '$ulps ulps');
+      }
     });
   });
 }

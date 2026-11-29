@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import '../model/model.dart';
 
+import 'played_axis.dart';
 import 'sheet_layout.dart';
 import 'system_layout.dart';
 
@@ -104,7 +105,7 @@ final class LineTrack {
           continue;
         }
         final seconds = x0 == x1
-            ? near.clamp(span.seconds[i - 1], span.seconds[i])
+            ? near.clamp(span.seconds[i - 1], span.until(i))
             : span.secondsOn(_timeline, i, (on - x0) / (x1 - x0));
         final off = (seconds - near).abs();
         if (gap < best.gap || off < best.off) {
@@ -144,28 +145,6 @@ final class TrackKnot {
 /// is a double just below a positive `t`.
 const double _doubleEpsilon = 2.220446049250313e-16;
 
-/// Whether the playhead leaving bar [at] of [bars] runs on into the bar
-/// drawn after it, which it does when that bar is [next], the bar that plays
-/// next.
-bool runsOn(List<PlacedBar> bars, int at, MeasureId? next) =>
-    at + 1 < bars.length && bars[at + 1].measure == next;
-
-/// The time axis the playhead follows through bar [at] of [bars] when [next]
-/// plays after it. Where it [runsOn], it runs from the bar's last onset to
-/// the next bar's downbeat instead of to the barline, so it meets each
-/// downbeat as it sounds rather than jumping across the barline.
-TimeAxis playedAxis(List<PlacedBar> bars, int at, MeasureId? next) {
-  final time = bars[at].time;
-  if (!runsOn(bars, at, next)) {
-    return time;
-  }
-  final (end, _) = time.stops.last;
-  return TimeAxis([
-    ...time.stops.take(time.stops.length - 1),
-    (end, bars[at + 1].time.xAtWholeNotes(0)),
-  ]);
-}
-
 /// A played bar with the axis the playhead follows through it, and the
 /// seconds of each of the axis's stops on this pass.
 final class _Span {
@@ -179,19 +158,28 @@ final class _Span {
   /// it never stands at the bar's end.
   final bool leaps;
 
+  /// The last moment the playhead stands between stop `i - 1` and stop [i]:
+  /// stop [i]'s, or the moment just before where the bar ends and [leaps].
+  double until(int i) {
+    final end = seconds[i];
+    return leaps && i == seconds.length - 1 ? end - end * _doubleEpsilon : end;
+  }
+
   /// The seconds at [fraction] of the way from stop `i - 1` to stop [i].
   double secondsOn(Timeline timeline, int i, double fraction) {
+    final (first, last) = (seconds[i - 1], until(i));
     if (fraction <= 0) {
-      return seconds[i - 1];
+      return first;
     }
     if (fraction >= 1) {
-      final end = seconds[i];
-      return leaps && i == seconds.length - 1
-          ? end - end * _doubleEpsilon
-          : end;
+      return last;
     }
     final from = axis.stops[i - 1].$1.wholeNotes.toDouble();
     final to = axis.stops[i].$1.wholeNotes.toDouble();
-    return timeline.secondsInto(bar, from + (to - from) * fraction);
+    // The stops are timed on the exact path, this on the double one, which
+    // can round past them.
+    return timeline
+        .secondsInto(bar, from + (to - from) * fraction)
+        .clamp(first, last);
   }
 }

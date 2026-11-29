@@ -104,10 +104,11 @@ final class Timeline {
         : null;
   }
 
-  /// When playback is [offset] whole notes into [bar], one of [bars], on that
-  /// bar's own pass. It undoes [pointAt]: the offset is a double, so it
-  /// reaches every moment between onsets. [offset] is in
-  /// `[0, length]`, the bar's length in whole notes.
+  /// When playback is [offset] into [bar], one of [bars], on that bar's own
+  /// pass. [offset] is in whole notes from the downbeat, as
+  /// [PlaybackPoint.offset] is, not in quarters as [PlayedBar.length] is: it
+  /// runs from 0 to a quarter of [PlayedBar.length]. It undoes [pointAt]: the
+  /// offset is a double, so it reaches every moment between onsets.
   double secondsInto(PlayedBar bar, double offset) =>
       _played[bar.index].secondsAtWholes(offset);
 

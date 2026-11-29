@@ -10,7 +10,7 @@ import 'drawable.dart';
 import 'geometry.dart';
 import 'hit.dart';
 import 'ink.dart';
-import 'line_track.dart';
+import 'played_axis.dart';
 import 'signatures.dart';
 import 'style.dart';
 import 'system_layout.dart';
@@ -432,7 +432,7 @@ final class SheetLayout {
   /// next on this system, the playhead runs on from the bar's last onset to
   /// that bar's downbeat instead of to the barline, so it meets each
   /// downbeat as it sounds rather than jumping across the barline. On a
-  /// one-line layout, [LineTrack] gives it for every moment and back.
+  /// one-line layout, `LineTrack` gives it for every moment and back.
   double? playheadIn(int index, PlaybackPoint point) {
     if (systemOf(point.bar.measure) != index) {
       return null;
