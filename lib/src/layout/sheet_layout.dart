@@ -5,6 +5,7 @@ import '../model/model.dart';
 import 'assembly.dart';
 import 'bar_layout.dart';
 import 'breaking.dart';
+import 'curve_side.dart';
 import 'drawable.dart';
 import 'geometry.dart';
 import 'hit.dart';
@@ -102,16 +103,30 @@ final class SheetLayout {
     required this._breaks,
   });
 
+  static List<BarLayout> _bars(
+    Score score,
+    EngravingStyle style,
+    TextMeasurer text,
+  ) {
+    final curveSideOf = curveSidesOf(score);
+    return [
+      for (final column in score.measures)
+        layoutBar(
+          score.measureView(column.id),
+          style,
+          text,
+          curveSideOf: curveSideOf,
+        ),
+    ];
+  }
+
   static Breaks _broken(
     Score score,
     double width,
     EngravingStyle style,
     TextMeasurer text,
   ) => breakSystems(
-    bars: [
-      for (final column in score.measures)
-        layoutBar(score.measureView(column.id), style, text),
-    ],
+    bars: _bars(score, style, text),
     width: width,
     lead: systemLead(score, style, text),
     style: style,

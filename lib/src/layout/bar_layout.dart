@@ -8,6 +8,7 @@ import '../model/model.dart';
 import 'bar_space.dart';
 import 'beams.dart';
 import 'chords.dart';
+import 'curve_side.dart';
 import 'lyrics.dart';
 import 'marks.dart';
 import 'signatures.dart';
@@ -232,11 +233,16 @@ final class BarWidths {
 /// directions. Slurs and lines reserve their room after these. The system
 /// marks then stack over the top staff, outside what a slur or a line needs
 /// there, and the volta goes outermost.
+///
+/// [curveSideOf] gives the side of each slur and trill line. Without it the
+/// bar decides from what it sees itself ([curveSide]), which is right for a
+/// spanner that does not leave it.
 BarLayout layoutBar(
   MeasureView view,
   EngravingStyle style,
-  TextMeasurer text,
-) {
+  TextMeasurer text, {
+  Side Function(Spanner)? curveSideOf,
+}) {
   final times = sliceTimes(view);
   final chords = <EventId, PlacedChord>{};
   final reach = List<SliceReach>.filled(times.length, noReach);
@@ -253,9 +259,7 @@ BarLayout layoutBar(
             chord: event,
             staff: staffView,
             lines: lines,
-            stem:
-                sides[event.id] ??
-                stemSideFor(event, staffView, voice.slot, at: timed.onset),
+            stem: drawnStemSide(timed, staffView, sides),
             beamed: sides.containsKey(event.id),
             style: style,
           );
@@ -476,6 +480,7 @@ BarLayout layoutBar(
     reach: reach,
     style: style,
     text: text,
+    curveSideOf: curveSideOf ?? (spanner) => curveSide(spanner, [view]),
   );
   if (skylines.isNotEmpty) {
     items.addAll(

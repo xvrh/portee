@@ -1132,6 +1132,19 @@ extension on _BarReader {
         ?_lineMark(line, index, head),
   ];
 
+  /// The side `<slur>` [slur] states. Its `orientation` says which way the
+  /// curve bulges, and `placement` which side of the notes it stands on.
+  SlurSide _slurSide(XmlElement slur) => switch ((
+    slur.getAttribute('orientation'),
+    slur.getAttribute('placement'),
+  )) {
+    ('over', _) => SlurSide.above,
+    ('under', _) => SlurSide.below,
+    (_, 'above') => SlurSide.above,
+    (_, 'below') => SlurSide.below,
+    _ => SlurSide.auto,
+  };
+
   void Function(EventRecord)? _lineMark(
     XmlElement line,
     int index,
@@ -1140,7 +1153,10 @@ extension on _BarReader {
     final name = line.name;
     final number = line.getAttribute('number') ?? '1';
     final kind = switch (name) {
-      'slur' => Slur(dashed: line.getAttribute('line-type') == 'dashed'),
+      'slur' => Slur(
+        dashed: line.getAttribute('line-type') == 'dashed',
+        side: _slurSide(line),
+      ),
       'glissando' || 'slide' => const Glissando(),
       'wavy-line' => const TrillLine(),
       _ => null,

@@ -401,6 +401,7 @@ final class _Draw {
     final kind = pick<SpannerKind>(const [
       Slur(),
       Slur(dashed: true),
+      Slur(side: SlurSide.below),
       Hairpin(crescendo: true),
       Hairpin(crescendo: false),
       OctaveLine(OctaveShift.up8),

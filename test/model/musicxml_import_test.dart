@@ -1501,6 +1501,39 @@ void main() {
       ]);
     });
 
+    test('reads the side a slur is placed on, its orientation before its '
+        'placement', () {
+      SlurSide sideOf(String attributes) {
+        final score = imported(
+          flute([
+            [
+              opening(),
+              note(
+                'C5',
+                8,
+                'half',
+                '<notations><slur type="start" $attributes/></notations>',
+              ),
+              note(
+                'D5',
+                8,
+                'half',
+                '<notations><slur type="stop"/></notations>',
+              ),
+            ],
+          ]),
+        );
+        return (score.spanners.single.kind as Slur).side;
+      }
+
+      expect(sideOf(''), SlurSide.auto);
+      expect(sideOf('placement="above"'), SlurSide.above);
+      expect(sideOf('placement="below"'), SlurSide.below);
+      expect(sideOf('orientation="over"'), SlurSide.above);
+      expect(sideOf('orientation="under"'), SlurSide.below);
+      expect(sideOf('orientation="under" placement="above"'), SlurSide.below);
+    });
+
     test('pairs a slur stop written before its start', () {
       const start = '<notations><slur type="start"/></notations>';
       const stop = '<notations><slur type="stop"/></notations>';

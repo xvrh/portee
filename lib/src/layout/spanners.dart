@@ -62,23 +62,6 @@ const double _voltaHook = 2;
 /// Clear space between a volta's line and its label.
 const double _voltaPad = 0.3;
 
-/// The side a slur or a trill line is drawn on, in every bar it crosses.
-///
-/// It comes from the spanner alone, never from the stems of one bar. A bar
-/// sees only its own stems, so a slur over a barline between a stems-up
-/// bar and a stems-down bar would be given two sides and would have room on
-/// neither.
-Side curveSide(Spanner spanner) => switch (spanner.kind) {
-  Slur() when !(spanner.voice ?? VoiceSlot.one).stemsUp => Side.below,
-  Slur() ||
-  Hairpin() ||
-  OctaveLine() ||
-  PedalLine() ||
-  TrillLine() ||
-  TempoLine() ||
-  Glissando() => Side.above,
-};
-
 /// One end of a tie, or both, as one bar sees it.
 sealed class TieEnd {
   const TieEnd({required this.owner, required this.side});
@@ -706,7 +689,7 @@ bool _sameGround(List<SlurGround> a, List<SlurGround> b) {
 
 /// The spanner pieces of a bar, one per `SpannerSegment` on a visible
 /// staff, in reservation order. Each reserves its room in the skyline of
-/// its staff.
+/// its staff. [curveSideOf] gives the side of each slur and trill line.
 List<SpannerPiece> spannerPieces(
   MeasureView view,
   List<Skyline> skylines,
@@ -716,6 +699,7 @@ List<SpannerPiece> spannerPieces(
   required List<SliceReach> reach,
   required EngravingStyle style,
   required TextMeasurer text,
+  required Side Function(Spanner) curveSideOf,
 }) {
   final segments = <(SpannerSegment, int)>[];
   for (final segment in view.spanners) {
@@ -736,6 +720,7 @@ List<SpannerPiece> spannerPieces(
         segments[index].$1,
         skylines[segments[index].$2],
         chords,
+        side: _sideOf(segments[index].$1.spanner, curveSideOf),
         dynamics: [
           ...view.staves[segments[index].$2].source.directions
               .whereType<DynamicMark>(),
@@ -766,6 +751,7 @@ SpannerPiece _piece(
   SpannerSegment segment,
   Skyline sky,
   Map<EventId, PlacedChord> chords, {
+  required Side side,
   required List<DynamicMark> dynamics,
   required int staff,
   required Length barLength,
@@ -777,7 +763,6 @@ SpannerPiece _piece(
 }) {
   final spanner = segment.spanner;
   final kind = spanner.kind;
-  final side = _sideOf(spanner);
   final s = side == Side.above ? -1.0 : 1.0;
   final start = pieceStart(segment);
   final end = pieceEnd(segment, barLength);
@@ -830,7 +815,9 @@ SpannerPiece _piece(
         ends.fold(math.min(x0, x1), (x, box) => math.min(x, box.left)),
         ends.fold(math.max(x0, x1), (x, box) => math.max(x, box.right)),
       );
-      final limit = clear + s * slurRise;
+      // Thick ink at an end can need more room than the arc does.
+      final ink = _inset(kind, style.font.defaults);
+      final limit = clear + s * math.max(slurRise, _slurGap + ink);
       double dy(PlacedChord? chord) {
         final heads = headsOf(chord);
         return heads == null
@@ -999,12 +986,13 @@ List<SlurGround> _groundOf(
 );
 
 /// The side every piece of [spanner] reserves on and is drawn on.
-Side _sideOf(Spanner spanner) => switch (spanner.kind) {
-  Slur() || TrillLine() => curveSide(spanner),
-  OctaveLine(:final shift) => shift.octaves > 0 ? Side.above : Side.below,
-  Hairpin() || PedalLine() => Side.below,
-  TempoLine() || Glissando() => Side.above,
-};
+Side _sideOf(Spanner spanner, Side Function(Spanner) curveSideOf) =>
+    switch (spanner.kind) {
+      Slur() || TrillLine() => curveSideOf(spanner),
+      OctaveLine(:final shift) => shift.octaves > 0 ? Side.above : Side.below,
+      Hairpin() || PedalLine() => Side.below,
+      TempoLine() || Glissando() => Side.above,
+    };
 
 /// The x of the middle of a chord's heads against its slice line.
 double _centre(ChordPlan plan) =>

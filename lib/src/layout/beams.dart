@@ -22,8 +22,25 @@ import 'style.dart';
 /// What each beam level past the first adds to an end stem.
 const double _levelRise = 0.5;
 
-/// The most a beam rises or falls from its first stem to its last.
-const double _maxSlope = 0.5;
+/// A beam shorter than this from its first stem to its last tilts
+/// [_shortRise] at most.
+const double _shortRun = 3.5;
+
+/// The most a short beam rises or falls from its first stem to its last.
+const double _shortRise = 0.25;
+
+/// The most any other beam does, unless it is long and its interval wide.
+const double _rise = 1;
+
+/// A beam at least this long whose end notes are [_wideInterval] or more
+/// apart rises up to [_wideRise].
+const double _longRun = 9;
+
+/// A sixth, in staff spaces from one head to the other. See [_longRun].
+const double _wideInterval = 2.5;
+
+/// The most a long beam over a wide interval rises or falls.
+const double _wideRise = 2;
 
 /// A beam decided in bar space.
 final class BeamPlan {
@@ -134,6 +151,21 @@ Map<EventId, StemSide> beamStemSides(VoiceView voice, StaffView staff) {
   return sides;
 }
 
+/// The side the stem of the chord [timed] is drawn on: its beam group's
+/// where [beamed] holds it, and [stemSideFor] otherwise.
+StemSide drawnStemSide(
+  TimedEvent timed,
+  StaffView staff,
+  Map<EventId, StemSide> beamed,
+) =>
+    beamed[timed.event.id] ??
+    stemSideFor(
+      timed.event as ChordEvent,
+      staff,
+      timed.voice,
+      at: timed.onset,
+    );
+
 double _distanceFromMiddle(ChordEvent chord, StaffView staff, Moment at) {
   final clef = staff.source.clefAt(at);
   var steps = 0;
@@ -145,17 +177,15 @@ double _distanceFromMiddle(ChordEvent chord, StaffView staff, Moment at) {
 
 /// Plans the beam of [group] over [chords], its chords in time order.
 ///
-/// The slope follows the first and last far heads, capped at half a space
-/// in all, and is flat when an inner head goes beyond both ends on the
-/// beam's side. Each end stem is at least [stemLength] plus half a space
-/// per extra level, the beam's inner edge stays clear of any chord's
-/// tremolo strokes, and each end is moved outward until it sits on, hangs
-/// from or straddles a staff line, so a beam never floats inside a staff
-/// space. [xs] holds the slices' x at stretch 1, where the slope is
-/// decided. The ends are stored as offsets from their slices, so a
-/// stretched system flattens the beam and keeps its end heights. [rods]
-/// holds the slices' x with the bar pressed to its rods, where the beam is
-/// steepest and its boxes are sized.
+/// The beam rises as [_riseBetween] says. Each end stem is at least
+/// [stemLength] plus half a space per extra level, the beam's inner edge
+/// stays clear of any chord's tremolo strokes, and the ends are moved
+/// outward until each sits on, hangs from or straddles a staff line, so a
+/// beam never floats inside a staff space. [xs] holds the slices' x at
+/// stretch 1, where the slope is decided. The ends are stored as offsets
+/// from their slices, so a stretched system flattens the beam and keeps its
+/// end heights. [rods] holds the slices' x with the bar pressed to its
+/// rods, where the beam is steepest and its boxes are sized.
 BeamPlan planBeam(
   BeamGroup group,
   List<PlacedChord> chords, {
@@ -183,16 +213,11 @@ BeamPlan planBeam(
 
   final x0 = stems.first.x;
   final x1 = stems.last.x;
-  final farFirst = stems.first.far;
-  final farLast = stems.last.far;
-  final beyond = stems
-      .sublist(1, stems.length - 1)
-      .any(
-        (s) => up
-            ? s.far < math.min(farFirst, farLast)
-            : s.far > math.max(farFirst, farLast),
-      );
-  final rise = beyond ? 0.0 : (farLast - farFirst).clamp(-_maxSlope, _maxSlope);
+  final rise = _riseBetween(
+    [for (final s in stems) s.far],
+    run: x1 - x0,
+    up: up,
+  );
   final slope = _slopeOver(rise, x1 - x0);
 
   final thickness = style.font.defaults.beamThickness;
@@ -209,8 +234,12 @@ BeamPlan planBeam(
     final candidate = tip - slope * (s.x - x0);
     y0 = up ? math.min(y0, candidate) : math.max(y0, candidate);
   }
-  final yFirst = _snap(y0, up: up, thickness: thickness);
-  final yLast = _snap(yFirst + slope * (x1 - x0), up: up, thickness: thickness);
+  final (first: yFirst, last: yLast) = _snapEnds(
+    y0,
+    slope * (x1 - x0),
+    up: up,
+    thickness: thickness,
+  );
 
   final half = style.font.defaults.stemThickness / 2;
   final span = stems.last.pressed - stems.first.pressed;
@@ -256,6 +285,54 @@ BeamPlan planBeam(
     joins: group.joins,
     boxes: boxes,
   );
+}
+
+/// How far down a beam goes from its first stem to its last, [run] apart,
+/// over the heads at [far], each chord's y nearest the beam. It is level
+/// when the end heads are on one line, or when an inner head is as near the
+/// beam as the nearer end, as over B G G. Otherwise it follows the interval
+/// between the end heads, held to [_shortRise], [_rise] or [_wideRise] by
+/// the beam's length.
+double _riseBetween(List<double> far, {required double run, required bool up}) {
+  final nearer = up
+      ? math.min(far.first, far.last)
+      : math.max(far.first, far.last);
+  final level = far
+      .sublist(1, far.length - 1)
+      .any((y) => up ? y <= nearer : y >= nearer);
+  if (level) {
+    return 0;
+  }
+  final interval = far.last - far.first;
+  final most = run < _shortRun
+      ? _shortRise
+      : run >= _longRun && interval.abs() >= _wideInterval
+      ? _wideRise
+      : _rise;
+  return interval.clamp(-most, most);
+}
+
+/// The ends of a beam's outer edge, from a first end at [y] and a last one
+/// [rise] below it, moved away from the heads to where both are placed as
+/// [_snap] places them. The beam keeps its rise where it can.
+({double first, double last}) _snapEnds(
+  double y,
+  double rise, {
+  required bool up,
+  required double thickness,
+}) {
+  double snap(double y) => _snap(y, up: up, thickness: thickness);
+  var first = snap(y);
+  // A last end that had to move takes the first one with it. The positions
+  // repeat every staff space, so a few rounds find any rise that fits.
+  for (var round = 0; round < 4; round++) {
+    final moved = snap(first + rise) - (first + rise);
+    if (moved.abs() < 1e-9) {
+      break;
+    }
+    first = snap(first + moved);
+  }
+  return (first: first, last: snap(first + rise));
 }
 
 /// The outer edge [y] of a beam moved away from its heads until it sits on,
