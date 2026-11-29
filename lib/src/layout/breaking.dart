@@ -112,6 +112,12 @@ final class RestRun extends BreakUnit {
               0,
               (below, bar) => math.max(below, bar.staves[index].below),
             ),
+            meetsNext: bars.fold(
+              index + 1 < bars.first.staves.length ? countRise : 0,
+              (room, bar) => math.max(room, bar.staves[index].meetsNext),
+            ),
+            hung: 0,
+            raised: 0,
           ),
       ];
 
@@ -591,46 +597,7 @@ SystemPlan planSystem(
     reaches.add((above: above, below: below));
     rows.add(lyricRows(lyrics, spec.carry, staff.staff, style, text));
   }
-  // A part's name is centred on its staves. One taller than they are reaches
-  // past them by the same amount at each end, and takes that room too. It
-  // stands left of the staves, so the lyric rows under the last staff are
-  // part of the room it has below.
-  for (final part in spec.lead.parts) {
-    final name = part.nameOn(first: spec.first);
-    if (name == null) {
-      continue;
-    }
-    var height = staffHeight;
-    for (var index = part.firstStaff; index < part.lastStaff; index++) {
-      height +=
-          reaches[index].below +
-          lyricRoom(rows[index], style) +
-          style.staffGap +
-          reaches[index + 1].above +
-          staffHeight;
-    }
-    final past = (name.extent.ascent + name.extent.descent - height) / 2;
-    final top = reaches[part.firstStaff];
-    reaches[part.firstStaff] = (
-      above: math.max(top.above, past),
-      below: top.below,
-    );
-    final bottom = reaches[part.lastStaff];
-    reaches[part.lastStaff] = (
-      above: bottom.above,
-      below: math.max(
-        bottom.below,
-        past - lyricRoom(rows[part.lastStaff], style),
-      ),
-    );
-  }
-  final tops = <double>[];
-  var y = 0.0;
-  for (final (index, reach) in reaches.indexed) {
-    final top = y + (index == 0 ? 0 : style.staffGap) + reach.above;
-    tops.add(top);
-    y = top + staffHeight + reach.below + lyricRoom(rows[index], style);
-  }
+  final (:tops, :height) = _stackStaves(spec, fit, reaches, rows, style);
   final staves = <PlannedStaff>[
     for (final (index, top) in tops.indexed)
       (
@@ -644,10 +611,129 @@ SystemPlan planSystem(
     width: width,
     fit: fit,
     staves: staves,
-    height: y,
+    height: height,
     labelAt: SpPoint(
       indent,
       staves.isEmpty ? 0 : staves.first.top - numberRise,
     ),
   );
+}
+
+/// The top line of every staff of the system and the height they end at.
+/// [reaches] is how far each staff's content goes past it anywhere on the
+/// system, and grows where a part's name needs the room.
+({List<double> tops, double height}) _stackStaves(
+  SystemSpec spec,
+  Fit fit,
+  List<({double above, double below})> reaches,
+  List<List<LyricRow>> rows,
+  EngravingStyle style,
+) {
+  final names = List.filled(reaches.length, (above: 0.0, below: 0.0));
+  double between(int upper) => _between(
+    spec,
+    upper,
+    fit: fit,
+    reaches: reaches,
+    lyrics: lyricRoom(rows[upper], style),
+    names: names[upper].below + names[upper + 1].above,
+    style: style,
+  );
+  // A part's name is centred on its staves. One taller than they are reaches
+  // past them by the same amount at each end, and takes that room too. It
+  // stands left of the staves, so the lyric rows under the last staff are
+  // part of the room it has below.
+  for (final part in spec.lead.parts) {
+    final name = part.nameOn(first: spec.first);
+    if (name == null) {
+      continue;
+    }
+    var height = staffHeight;
+    for (var index = part.firstStaff; index < part.lastStaff; index++) {
+      height += between(index) + staffHeight;
+    }
+    final past = (name.extent.ascent + name.extent.descent - height) / 2;
+    if (past <= 0) {
+      continue;
+    }
+    final (first, last) = (part.firstStaff, part.lastStaff);
+    final under = past - lyricRoom(rows[last], style);
+    names[first] = (above: past, below: names[first].below);
+    names[last] = (above: names[last].above, below: past);
+    reaches[first] = (
+      above: math.max(reaches[first].above, past),
+      below: reaches[first].below,
+    );
+    reaches[last] = (
+      above: reaches[last].above,
+      below: math.max(reaches[last].below, under),
+    );
+  }
+  if (reaches.isEmpty) {
+    return (tops: const [], height: 0);
+  }
+  final tops = [reaches.first.above];
+  for (var upper = 0; upper + 1 < reaches.length; upper++) {
+    tops.add(tops.last + staffHeight + between(upper));
+  }
+  final bottom = reaches.last.below + lyricRoom(rows.last, style);
+  return (tops: tops, height: tops.last + staffHeight + bottom);
+}
+
+/// The room from the bottom line of staff [upper] to the top line of the one
+/// under it: `staffGap`, or more where what they draw needs it.
+///
+/// Lyrics run under the whole of their staff, and a system squeezed below its
+/// natural width moves its bars' content together, so in both cases the
+/// furthest reach of each staff anywhere on the system counts.
+double _between(
+  SystemSpec spec,
+  int upper, {
+  required Fit fit,
+  required List<({double above, double below})> reaches,
+  required double lyrics,
+  required double names,
+  required EngravingStyle style,
+}) {
+  final lower = upper + 1;
+  final room = lyrics > 0 || fit.stretch < 1
+      ? reaches[upper].below + lyrics + reaches[lower].above
+      : _met(spec, upper);
+  return math.max(
+    math.max(style.staffGap, room + style.staffClearance),
+    names > 0 ? names + style.staffGap : 0,
+  );
+}
+
+/// The room what the staves [upper] and the one under it draw needs, bar by
+/// bar. A dynamic or a hairpin may be moved away from its staff to the line
+/// of another one, so a bar with one counts the furthest of them all.
+double _met(SystemSpec spec, int upper) {
+  final lower = upper + 1;
+  final bars = [for (final unit in spec.units) unit.staves];
+  var deepest = 0.0;
+  var highest = 0.0;
+  for (final staves in bars) {
+    deepest = math.max(deepest, staves[upper].hung);
+    highest = math.max(highest, staves[lower].raised);
+  }
+  // The first bar stands after the system's own clefs and key.
+  var room = bars.first[upper].below + bars.first[lower].above;
+  for (final staves in bars) {
+    room = math.max(room, staves[upper].meetsNext);
+    if (staves[upper].hung > 0) {
+      room = math.max(room, deepest + staves[lower].above);
+    }
+    if (staves[lower].raised > 0) {
+      room = math.max(room, staves[upper].below + highest);
+    }
+  }
+  if (spec.next case final next?) {
+    final heads = [next.heads.courtesy.before, next.heads.courtesy.after];
+    final over = headReach(heads, upper).below;
+    final under = headReach(heads, lower).above;
+    room = math.max(room, over + bars.last[lower].above);
+    room = math.max(room, bars.last[upper].below + under);
+  }
+  return room;
 }

@@ -1049,7 +1049,7 @@ List<_Wide> _directions(
       add(
         _Row(font, ink: InkRole.dynamics)..glyph(glyph),
         direction,
-        Side.below,
+        direction.above ? Side.above : Side.below,
         _Lane.dynamics,
         x: _dynamicX(glyph, font),
       );
@@ -1102,6 +1102,14 @@ double _dynamicX(Glyph glyph, SmuflFont font) {
 /// baseline, as a y offset. A hairpin beside a dynamic is drawn on it.
 double dynamicMiddle(SmuflFont font) => font[Glyph.dynamicMezzo].box.top / 2;
 
+/// How far the dynamic letter reaching highest stands above the line a
+/// hairpin beside it is drawn on.
+double dynamicRise(SmuflFont font) =>
+    dynamicMiddle(font) -
+    Dynamic.values
+        .map((level) => font[dynamicGlyph(level)].box.top)
+        .reduce(math.min);
+
 /// How far the dynamic letter reaching lowest goes below the line a
 /// hairpin beside it is drawn on.
 double dynamicDepth(SmuflFont font) =>
@@ -1131,13 +1139,10 @@ List<BarItem> _place(
   return row.items(mark.slice, staff, x, dy);
 }
 
-/// The directions of one staff at their slices, the dynamics first, then
-/// the text marks, then the chord symbols, each kind in stored order.
-/// Dynamics go below, with their `opticalCenter` under the middle of a
-/// notehead on the slice. Text marks go on their stored side and chord
-/// symbols above, both starting at the slice line. A chord symbol's
-/// accidentals are `csym` glyphs, and its root and bass are spelled as
-/// `style.chordSymbols` asks. An empty text draws nothing.
+/// The dynamics and then the text marks of one staff at their slices, each
+/// kind in stored order, on their stored side. A dynamic has its
+/// `opticalCenter` under the middle of a notehead on the slice, and text
+/// starts at the slice line. An empty text draws nothing.
 List<BarItem> directionItems(
   BarDirections directions,
   Skyline skyline, {
@@ -1145,8 +1150,65 @@ List<BarItem> directionItems(
   required List<double> xs,
 }) => [
   for (final mark in directions._staves[staff])
-    ..._place(mark, skyline, staff: staff, xs: xs, left: 0),
+    if (mark.row.ink != InkRole.chordSymbol)
+      ..._place(mark, skyline, staff: staff, xs: xs, left: 0),
 ];
+
+/// The chord symbols of one staff, above it and starting at their slice
+/// lines. A chord symbol's accidentals are `csym` glyphs, and its root and
+/// bass are spelled as `style.chordSymbols` asks.
+List<BarItem> chordSymbolItems(
+  BarDirections directions,
+  Skyline skyline, {
+  required int staff,
+  required List<double> xs,
+}) => [
+  for (final mark in directions._staves[staff])
+    if (mark.row.ink == InkRole.chordSymbol)
+      ..._place(mark, skyline, staff: staff, xs: xs, left: 0),
+];
+
+/// How far each chord symbol of a system moves up to stand on the baseline of
+/// the highest one of its staff, but never past the highest top there, which a
+/// taller symbol stops at. [bars] are the system's units in order, null for a
+/// multi-measure rest, and the result takes a bar's index in them and one of
+/// its items. Chord symbols stacked on one slice move as one.
+double Function(int, BarItem) alignChordSymbols(List<List<BarItem>?> bars) {
+  final stacks = <(int, int, int), ({double baseline, double top})>{};
+  for (final (index, bar) in bars.indexed) {
+    for (final item in bar ?? const <BarItem>[]) {
+      final drawable = item.drawable;
+      if (drawable.ink != InkRole.chordSymbol) {
+        continue;
+      }
+      final key = (index, item.staff, item.slice);
+      final stack = stacks[key] ?? (baseline: double.infinity, top: 0.0);
+      stacks[key] = (
+        baseline: drawable is TextDraw
+            ? math.min(stack.baseline, drawable.origin.y)
+            : stack.baseline,
+        top: math.min(stack.top, drawable.bounds.top),
+      );
+    }
+  }
+  final lines = <int, ({double baseline, double top})>{};
+  for (final MapEntry(key: (_, staff, _), value: stack) in stacks.entries) {
+    final line = lines[staff] ?? stack;
+    lines[staff] = (
+      baseline: math.min(line.baseline, stack.baseline),
+      top: math.min(line.top, stack.top),
+    );
+  }
+  return (bar, item) {
+    final stack = stacks[(bar, item.staff, item.slice)];
+    if (stack == null) {
+      return 0;
+    }
+    final line = lines[item.staff]!;
+    final rise = stack.baseline - stack.top;
+    return math.max(line.baseline, line.top + rise) - stack.baseline;
+  };
+}
 
 String _bpm(double bpm) =>
     bpm == bpm.roundToDouble() ? '${bpm.round()}' : '$bpm';

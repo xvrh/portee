@@ -651,18 +651,24 @@ sealed class StaffDirection {
 /// A dynamic marking such as p or sfz. It applies to every staff of its
 /// part.
 final class DynamicMark extends StaffDirection {
-  /// A [level] marking at [offset].
-  const DynamicMark(super.offset, this.level);
+  /// A [level] marking at [offset], below the staff unless [above].
+  const DynamicMark(super.offset, this.level, {this.above = false});
 
   /// The marking.
   final Dynamic level;
 
-  @override
-  bool operator ==(Object other) =>
-      other is DynamicMark && other.offset == offset && other.level == level;
+  /// Whether it prints above the staff, as for a voice, whose words are below.
+  final bool above;
 
   @override
-  int get hashCode => Object.hash(offset, level);
+  bool operator ==(Object other) =>
+      other is DynamicMark &&
+      other.offset == offset &&
+      other.level == level &&
+      other.above == above;
+
+  @override
+  int get hashCode => Object.hash(offset, level, above);
 }
 
 /// Expression text such as "dolce" or "pizz.". Playback ignores it.
