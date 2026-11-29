@@ -48,12 +48,14 @@ SystemLayout layOut(
 
 Timeline timelineOf(Score score) => Timeline(score);
 
-/// The steps after import, by name, over the piece of [xml].
+/// The steps after import, by name, over the piece of [xml]. `layout` takes a
+/// copy of the score, which has no bar's view yet; a setting change lays out
+/// the score already on screen.
 Map<String, void Function()> stepsOf(String xml) {
   final score = importPiece(xml);
   return {
     'import': () => importPiece(xml),
-    'layout': () => layOut(score),
+    'layout': () => layOut(score.copyWith()),
     'spacing': () => layOut(score, widerSpacing),
     'lines': () => layOut(score, heavierLines),
     'timeline': () => timelineOf(score),

@@ -122,10 +122,10 @@ final class BarFrame {
   /// In a squeezed bar a mark that would pass the bar's end moves left
   /// until it ends there, and one that would start in the bar's head moves
   /// right.
-  double xOf(BarItem item) => hold(
-    item.centred ? (xs[item.slice] + xs.last) / 2 : xs[item.slice],
-    item.mark,
-  );
+  double xOf(BarItem item) {
+    final x = item.centred ? (xs[item.slice] + xs.last) / 2 : xs[item.slice];
+    return holdFrom == null ? x : hold(x, item.mark);
+  }
 
   /// [x], moved as little as keeps a mark that spans [mark] from it inside
   /// a squeezed bar. [x] itself in a bar that is not squeezed.

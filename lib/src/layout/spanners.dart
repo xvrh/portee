@@ -1164,7 +1164,7 @@ List<Drawable> placeSpanners(
 ///
 /// [bars] are the system's units in order, null for a multi-measure rest,
 /// which joins nothing across it.
-({Map<SpannerOwner, double> hairpins, Map<BarItem, double> dynamics})
+({Map<SpannerOwner, double> hairpins, double Function(BarItem) dynamicShift})
 alignDynamics(List<Framed<BarLayout>?> bars, {required EngravingStyle style}) {
   final middle = dynamicMiddle(style.font);
   final parent = <Object, Object>{};
@@ -1184,11 +1184,8 @@ alignDynamics(List<Framed<BarLayout>?> bars, {required EngravingStyle style}) {
       continue;
     }
     for (final item in bar.of.items) {
-      if (bar.frame.place(item) case GlyphDraw(
-        :final origin,
-        ink: InkRole.dynamics,
-      )) {
-        dynamicYs[item] = origin.y + middle;
+      if (item.drawable case GlyphDraw(:final origin, ink: InkRole.dynamics)) {
+        dynamicYs[item] = origin.y + bar.frame.tops[item.staff] + middle;
         join(item, (index, item.slice, item.staff));
       }
     }
@@ -1232,15 +1229,19 @@ alignDynamics(List<Framed<BarLayout>?> bars, {required EngravingStyle style}) {
   );
   centres.forEach(lower);
   dynamicYs.forEach(lower);
+  final held = {for (final owner in centres.keys) find(owner)};
+  final shifts = {
+    for (final MapEntry(key: item, value: y) in dynamicYs.entries)
+      if (held.contains(find(item))) item: lines[find(item)]! - y,
+  };
   return (
     hairpins: {
       for (final owner in centres.keys) owner: lines[find(owner)]!,
     },
-    dynamics: {
-      for (final MapEntry(key: item, value: y) in dynamicYs.entries)
-        if (centres.keys.any((owner) => find(owner) == find(item)))
-          item: lines[find(item)]! - y,
-    },
+    // Assembly asks for every item, and hashing one hashes its drawable, so
+    // only a dynamic is looked up.
+    dynamicShift: (item) =>
+        item.drawable.ink == InkRole.dynamics ? shifts[item] ?? 0 : 0,
   );
 }
 

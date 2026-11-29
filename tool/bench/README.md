@@ -46,10 +46,12 @@ Each per piece and engine:
 - **init:** what runs once per process before the first piece (font
   metadata; Verovio's toolkit).
 - **import:** MusicXML to the model.
-- **layout:** the piece as one system.
+- **layout:** the piece as one system, from a score not laid out before (this
+  engine: a copy, which has no bar's view yet).
 - **re-layout after a setting change:** spacing ×1.5; staff lines, stems and
   ledgers ×2.5; staff size ×1.25. A size that the painter can scale needs no
-  re-layout: say so instead of timing it.
+  re-layout: say so instead of timing it. This engine lays out the score
+  already laid out, which keeps its bars' views.
 - **timeline:** every attack, repeats unrolled.
 - **warm:** median of 30–400 calls after warm-up, plus p90 for re-layout.
 - **cold:** the first call, median over 15 fresh processes.
@@ -108,7 +110,7 @@ Where khuur's time goes: import is 63 % `package:xml`'s DOM (milestone 1's
 streaming reader); layout is per bar (`layoutBar` 59 %, the bar's view of the
 score 25 %).
 
-## This engine after milestone 1 (M5 Max, ms)
+## This engine (M5 Max, ms)
 
 Another machine than the reference's, so compare engines within a table, and
 with the reference only roughly. Other work ran on the machine meanwhile.
@@ -117,35 +119,42 @@ Mac AOT, warm median (cold in brackets):
 
 | | import | layout | spacing ×1.5 | line widths | timeline | first ribbon, cold |
 |---|---|---|---|---|---|---|
-| portee, small | 0.31 (0.57) | 0.13 (0.26) | 0.12 | 0.12 | 0.03 | 0.82 |
-| portee, medium | 1.6 (2.5) | 0.46 (0.68) | 0.48 | 0.46 | 0.30 | 3.2 |
-| portee, long | 3.7 (4.9) | 1.9 (2.3) | 1.9 | 1.9 | 0.43 | 7.1 |
-| portee, *Erlkönig* | 28 (29) | 6.5 (7.8) | 6.4 | 6.6 | 1.6 | 38 |
-| Verovio, small | 0.82 | 1.7 | 2.6 | 2.5 | 1.9 | 18 |
-| Verovio, medium | 3.3 | 7.5 | 11 | 11 | 1.4 | 52 |
-| Verovio, long | 6.1 | 21 | 27 | 27 | 2.5 | 45 |
-| Verovio, *Erlkönig* | 41 | 124 | 164 | 168 | 53 | 179 |
+| portee, small | 0.34 (0.57) | 0.10 (0.23) | 0.08 | 0.09 | 0.03 | 0.80 |
+| portee, medium | 1.6 (2.4) | 0.39 (0.56) | 0.32 | 0.30 | 0.30 | 3.0 |
+| portee, long | 3.6 (4.8) | 1.6 (1.9) | 1.2 | 1.2 | 0.43 | 6.7 |
+| portee, *Erlkönig* | 27 (28) | 5.3 (6.1) | 3.8 | 3.8 | 1.5 | 34 |
+| Verovio, small | 0.84 | 1.8 | 2.6 | 2.5 | 1.9 | 18 |
+| Verovio, medium | 3.3 | 7.3 | 11 | 11 | 1.4 | 51 |
+| Verovio, long | 6.2 | 20 | 26 | 27 | 2.5 | 47 |
+| Verovio, *Erlkönig* | 41 | 123 | 164 | 165 | 52 | 181 |
 
 Peak RSS on *Erlkönig*: portee +45 MB, Verovio +77 MB. Code size: portee adds
 1.4 MB of AOT snapshot.
 
-Web, portee (Wasm / JS): download 134 / 115 KB brotli (+132 / +103 KB over an
-empty program); startup 4 / 12 ms; first ribbon of *Erlkönig* 90 / 100 ms;
-warm spacing change 6.4 / 14 ms. Verovio (Wasm): 1.74 MB, startup 64 ms,
-first ribbon 259 ms, warm spacing change 171 ms.
+Web, portee (Wasm / JS): download 135 / 116 KB brotli (+132 / +104 KB over an
+empty program); startup 4 / 12 ms; first ribbon of *Erlkönig* 85 / 93 ms;
+warm layout 5.6 / 11 ms, spacing change 4.0 / 7.2 ms, line widths 4.0 / 7.2 ms.
+Verovio (Wasm): 1.74 MB, startup 64 ms, first ribbon 253 ms, warm spacing
+change 170 ms.
 
 Linux arm64 in a container: warm within about 10 % of the Mac; the cold first
 ribbon of *Erlkönig* 45 ms.
 
-Against khuur: import of *Erlkönig* 104 → 28 ms and its cold first ribbon
-115 → 38 ms (the streaming reader), the timeline 4.9 → 1.6 ms, peak RSS
-+70 → +45 MB; layout is the same. JS layout reads 14 ms against khuur's 11:
-the engine as it was before the contract, in the same Chrome, takes 14 too.
+Against khuur: import of *Erlkönig* 104 → 27 ms and its cold first ribbon
+115 → 34 ms (the streaming reader), the timeline 4.9 → 1.5 ms, peak RSS
++70 → +45 MB, and a spacing change 6.2 → 3.8 ms (the M5 Max against the M4
+Max). The bars' views being kept and assembly not hashing items took a spacing
+change of *Erlkönig* on this machine from 7.0 to 3.8 ms natively, 13.6 to
+7.2 ms in JS and 6.6 to 4.0 ms in Wasm, in two runs of the same day.
+
+Where a re-layout of *Erlkönig* goes: about 70 % in `layoutBar`, 25 % in
+assembling the system.
 
 Two things to keep in mind:
 
-- The re-layout of *Erlkönig*, 6.4 ms here, leaves little or nothing of the
-  8 ms frame on a tablet's core, which is slower than this one. Not measured
-  on a tablet.
-- Verovio's layout reads half the reference's (124 against 261 ms) where its
+- A tablet's core is estimated at 1.3× slower than an M4 Max's, and this
+  machine's is faster than that one: a re-layout of *Erlkönig* should fit the
+  8 ms frame there natively and in Wasm, and not in JS. Not measured on a
+  tablet.
+- Verovio's layout reads half the reference's (123 against 261 ms) where its
   import and timeline are within a quarter; no option was found to explain it.

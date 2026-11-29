@@ -80,6 +80,25 @@ void main() {
     expect(system.width, closeTo(inkRightOf(line, 0), 1));
   });
 
+  test('a score laid out again under another style is drawn as one never '
+      'laid out', () {
+    final score = ensemble(4);
+    const wider = EngravingStyle(spacing: SpacingPolicy(quarterSpace: 5));
+    List<Drawable> lineOf(Score score, EngravingStyle style) =>
+        SheetLayout.oneLine(
+          score,
+          text: text,
+          style: style,
+        ).systemAt(0).drawables;
+
+    final first = lineOf(score, style);
+    final again = lineOf(score, wider);
+
+    expect(again, lineOf(score.copyWith(), wider));
+    expect(again, isNot(first));
+    expect(lineOf(score, style), first);
+  });
+
   group('a sheet', () {
     final score = ensemble(12);
 

@@ -46,6 +46,16 @@ void main() {
     expect(font.defaults.beamThickness, 0.5);
   });
 
+  test('Bravura gives the metrics of its own table for every glyph', () {
+    for (final glyph in Glyph.values) {
+      expect(
+        SmuflFont.bravura[glyph],
+        same(SmuflFont.bravura.glyphs[glyph]),
+        reason: glyph.name,
+      );
+    }
+  });
+
   test('metadata parsed at run time gives the generated metrics', () {
     final font = SmuflFont.fromMetadata(
       family: 'Mine',

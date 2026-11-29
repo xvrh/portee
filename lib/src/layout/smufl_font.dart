@@ -65,7 +65,9 @@ final class SmuflFont {
   final EngravingDefaults defaults;
 
   /// The metrics of [glyph].
-  GlyphMetrics operator [](Glyph glyph) => glyphs[glyph]!;
+  GlyphMetrics operator [](Glyph glyph) => identical(glyphs, bravuraGlyphs)
+      ? _bravuraByIndex[glyph.index]
+      : glyphs[glyph]!;
 
   /// This font with other engraving defaults, which is how an app changes
   /// the thickness of stems, staff lines, barlines and the other lines.
@@ -85,3 +87,9 @@ final class SmuflFont {
   @override
   int get hashCode => Object.hash(family, identityHashCode(glyphs), defaults);
 }
+
+// Layout reads a glyph's metrics several times per note, and a lookup in the
+// constant map hashes the glyph each time.
+final List<GlyphMetrics> _bravuraByIndex = [
+  for (final glyph in Glyph.values) bravuraGlyphs[glyph]!,
+];
