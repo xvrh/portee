@@ -14,8 +14,10 @@ Real sheets from a user are not public domain: they never enter the corpus.
 - **Always `fvm`:** `fvm dart`, `fvm flutter`. The pin is `.fvmrc`.
 - **Comments: none by default.** Only a non-obvious *why*. No narration, no
   history ("used to", "now"), no references to sessions or experiments.
-- The vendored code is not reformatted in passing: a formatter reflow goes in a
-  commit of its own, once the formatter is pinned (see the plan).
+- The formatter is pinned (the SDK's, with the settings of
+  `analysis_options.yaml`): run `fvm dart format .` before committing; CI
+  refuses a file it would change. A reflow from a new SDK goes in a commit of
+  its own.
 
 ## What the engine promises
 
@@ -35,7 +37,11 @@ model or layout follows it:
 
 1. `tool/check/run.sh` before, keep `out/check/summary.md`.
 2. Make the change with a test in the package's own style (behavioural
-   names, numeric tolerances).
+   names, numeric tolerances). The snapshots
+   (`test/snapshots/`) hold what every corpus piece
+   engraves to and plays: when the change moves one, update them
+   (`UPDATE_SNAPSHOTS=1 fvm dart test test/snapshot_test.dart`), read the
+   diff, and commit it with the change. A refactor moves none.
 3. `tool/check/run.sh` after. Its gate fails when any number of
    `tool/check/baseline.json` went up (import failures, written and played
    mismatches, dropped and extra markings, collision spots, per corpus set);
@@ -51,6 +57,7 @@ repeats and long slurs), say so in the commit and keep ours right.
 
 ## Keeping the code ownable
 
+- One package. `lib/src/model/` never imports `lib/src/layout/`.
 - One place per rule. Before adding a constant or a formula, find the one that
   exists (spacing, stem direction, staff geometry).
 - Functions stay short; a new one over about 60 lines is split. The few long

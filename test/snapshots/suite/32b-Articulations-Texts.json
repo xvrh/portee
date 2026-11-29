@@ -1,0 +1,55 @@
+{
+"warnings": [],
+"size": [
+1,
+196.294,
+15.575
+],
+"staves": [
+[2,4.075,5]
+],
+"bars": [
+[3,"1","regular",false,null,0,41.414,"1/8",[["0",7.814],["1/8",41.414]]],
+[6,"2","regular",false,null,41.574,74.974,"1",[["0",42.574],["1",74.974]]],
+[9,"3","regular",false,null,75.134,196.134,"1",[["0",76.134],["1",196.134]]]
+],
+"signatures": [
+["clef",2,"m3@0",[0.75,2.683,3.434,9.707]],
+["meter",2,"m3@0",[4.264,4.071,5.984,8.075]]
+],
+"items": [
+["staffLine",2,null,"line",[0,8.075],[196.294,8.075],0.13,"solid"],
+["staffLine",2,null,"line",[0,7.075],[196.294,7.075],0.13,"solid"],
+["staffLine",2,null,"line",[0,6.075],[196.294,6.075],0.13,"solid"],
+["staffLine",2,null,"line",[0,5.075],[196.294,5.075],0.13,"solid"],
+["staffLine",2,null,"line",[0,4.075],[196.294,4.075],0.13,"solid"],
+["clef",2,null,"glyph","gClef",[0.75,7.075],1,1],
+["timeSignature",2,null,"glyph","timeSig4",[4.184,5.075],1,1],
+["timeSignature",2,null,"glyph","timeSig4",[4.184,7.075],1,1],
+["notehead",2,"note 3.2.4.5","glyph","noteheadBlack",[7.814,7.575],1,1],
+["stem",2,"event 3.2.4","line",[8.934,7.407],[8.934,4.075],0.12,"solid"],
+["flag",2,"event 3.2.4","glyph","flag8thUp",[8.874,4.035],1,1],
+["expression",2,null,"text"," \n\t\t\t\t\t\tNormal, Medium\n\t\t\t\t\t",[7.814,3.1],2,false,true,null,false,[7.814,1.5,41.414,3.5]],
+["notehead",2,"note 6.2.7.8","glyph","noteheadWhole",[42.574,7.075],1,1],
+["expression",2,null,"text"," \n\t\t\t\t\t\tBold, Medium\n\t\t\t\t\t",[42.574,10.175],2,false,true,null,false,[42.574,8.575,73.774,10.575]],
+["expression",2,null,"text"," \n\t\t\t\t\t\tNormal, Large\n\t\t\t\t\t",[42.574,3.175],2,false,true,null,false,[42.574,1.575,74.974,3.575]],
+["notehead",2,"note 9.2.10.11","glyph","noteheadWhole",[76.134,7.575],1,1],
+["expression",2,null,"text"," \n\t\t\t\t\t\tBold, Large\n\t\t\t\t\t",[76.134,10.175],2,false,true,null,false,[76.134,8.575,106.134,10.575]],
+["expression",2,null,"text"," \n\t\t\t\t\t\tNormal, Small\n\t\t\t\t\t",[76.134,3.175],2,false,true,null,false,[76.134,1.575,108.534,3.575]],
+["expression",2,null,"text"," \n                                    Bold, Small\n                                ",[76.134,12.675],2,false,true,null,false,[76.134,11.075,174.534,13.075]],
+["expression",2,null,"text"," \n                                    Normal, Small, Colored, Below\n                                ",[76.134,15.175],2,false,true,null,false,[76.134,13.575,196.134,15.575]],
+["barline",2,null,"line",[41.494,4.075],[41.494,8.075],0.16,"solid"],
+["barline",2,null,"line",[75.054,4.075],[75.054,8.075],0.16,"solid"],
+["barline",2,null,"line",[196.214,4.075],[196.214,8.075],0.16,"solid"]
+],
+"playedBars": [
+[3,1,"0","1/2",0,0.3],
+[6,1,"1/2","4",0.3,2.7],
+[9,1,"9/2","4",2.7,5.1]
+],
+"attacks": [
+["0","1/2",0,0.3,0,65,0,2,4,5],
+["1/2","4",0.3,2.7,1,67,0,2,7,8],
+["9/2","4",2.7,5.1,2,65,0,2,10,11]
+]
+}

@@ -1,0 +1,5 @@
+# The formatter's version is the SDK's (.fvmrc); these are its settings, and
+# every analysis_options.yaml includes them. CI refuses a file it would change.
+formatter:
+  page_width: 80
+  trailing_commas: preserve

@@ -1,0 +1,57 @@
+{
+"warnings": [
+"/score-partwise/part/measure/attributes[2]/key: a second key in the bar; left out",
+"/score-partwise/part/measure/attributes[3]/key: a second key in the bar; left out",
+"/score-partwise/part/measure/attributes[4]/key: a second key in the bar; left out"
+],
+"size": [
+1,
+42.692,
+11.032
+],
+"staves": [
+[2,2.9,5]
+],
+"bars": [
+[3,"1","regular",false,null,16.6,42.532,"1",[["0",28.232],["1/4",32.032],["1/2",35.532],["3/4",39.032],["1",42.532]]]
+],
+"signatures": [
+["clef",2,"m3@0",[17.35,1.508,20.034,8.532]],
+["key",2,"m3@0",[20.784,1.5,22.926,5.792]],
+["meter",2,"m3@0",[23.696,3.896,25.372,5.896]]
+],
+"items": [
+["partName",2,null,"text","MusicXML Part",[0,5.5],2,false,false,null,false,[0,3.9,15.6,5.9]],
+["staffLine",2,null,"line",[16.6,6.9],[42.692,6.9],0.13,"solid"],
+["staffLine",2,null,"line",[16.6,5.9],[42.692,5.9],0.13,"solid"],
+["staffLine",2,null,"line",[16.6,4.9],[42.692,4.9],0.13,"solid"],
+["staffLine",2,null,"line",[16.6,3.9],[42.692,3.9],0.13,"solid"],
+["staffLine",2,null,"line",[16.6,2.9],[42.692,2.9],0.13,"solid"],
+["clef",2,null,"glyph","gClef",[17.35,5.9],1,1],
+["keySignature",2,null,"glyph","accidentalSharp",[20.784,2.9],1,1],
+["keySignature",2,null,"glyph","accidentalSharp",[21.93,4.4],1,1],
+["timeSignature",2,null,"glyph","timeSigCommon",[23.676,4.9],1,1],
+["notehead",2,"note 3.2.4.5","glyph","noteheadBlack",[28.232,5.9],1,1],
+["stem",2,"event 3.2.4","line",[29.352,5.732],[29.352,2.4],0.12,"solid"],
+["notehead",2,"note 3.2.6.7","glyph","noteheadBlack",[32.032,5.9],1,1],
+["stem",2,"event 3.2.6","line",[33.152,5.732],[33.152,2.4],0.12,"solid"],
+["notehead",2,"note 3.2.8.9","glyph","noteheadBlack",[35.532,5.9],1,1],
+["stem",2,"event 3.2.8","line",[36.652,5.732],[36.652,2.4],0.12,"solid"],
+["notehead",2,"note 3.2.10.11","glyph","noteheadBlack",[39.032,5.9],1,1],
+["stem",2,"event 3.2.10","line",[40.152,5.732],[40.152,2.4],0.12,"solid"],
+["barline",2,null,"line",[42.612,2.9],[42.612,6.9],0.16,"solid"],
+["lyric",2,"event 3.2.4","text","2s",[27.622,10.632],2,false,false,null,false,[27.622,9.032,30.022,11.032]],
+["lyric",2,"event 3.2.6","text","2f",[31.422,10.632],2,false,false,null,false,[31.422,9.032,33.822,11.032]],
+["lyric",2,"event 3.2.8","text","0",[35.522,10.632],2,false,false,null,false,[35.522,9.032,36.722,11.032]],
+["lyric",2,"event 3.2.10","text","7s",[38.422,10.632],2,false,false,null,false,[38.422,9.032,40.822,11.032]]
+],
+"playedBars": [
+[3,1,"0","4",0,2.4]
+],
+"attacks": [
+["0","1",0,0.6,0,67,0,2,4,5],
+["1","1",0.6,1.2,0,67,0,2,6,7],
+["2","1",1.2,1.8,0,67,0,2,8,9],
+["3","1",1.8,2.4,0,67,0,2,10,11]
+]
+}

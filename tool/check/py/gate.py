@@ -12,7 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from totals import summarize  # noqa: E402
 
-ENGINE = "khuur"
+ENGINE = "portee"
 METRICS = ("failures", "written", "played", "timing", "barsWrong", "dropped", "extra", "collisions")
 
 out = Path(sys.argv[1])

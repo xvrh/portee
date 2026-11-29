@@ -1,20 +1,12 @@
 import 'dart:io';
 
-import 'package:khuur_score_layout/khuur_score_layout.dart';
-import 'package:khuur_score_model/khuur_score_model.dart';
+import 'package:portee/portee.dart';
 
-import '../bin/svg.dart' show Approx, withoutBreaks;
+import '../bin/svg.dart' show Approx;
 
 void main(List<String> args) {
-  final score = withoutBreaks(
-    scoreFromMusicXml(File(args[0]).readAsStringSync()),
-  );
-  final layout = SheetLayout(
-    score,
-    width: 100000,
-    text: const Approx(),
-    style: const EngravingStyle(justify: false),
-  );
+  final score = scoreFromMusicXml(File(args[0]).readAsStringSync());
+  final layout = SheetLayout.oneLine(score, text: const Approx());
   final system = layout.systemAt(0);
   final staffTop = system.staves.first.top;
   for (final d in system.drawables.whereType<GlyphDraw>().where(

@@ -17,12 +17,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-dart
+      - name: Format
+        run: dart format --output=none --set-exit-if-changed .
       - run: dart analyze --fatal-infos
-      - name: Model tests
-        working-directory: khuur_score_model
-        run: dart test
-      - name: Layout tests
-        working-directory: khuur_score_layout
+      - name: Tests
         run: dart test
 
   # The check against Verovio, ending with the gate: it fails when any number
@@ -57,3 +55,42 @@ jobs:
             out/check/index.html
             out/check/png/
           retention-days: 14
+
+  # The benchmark of tool/bench/README.md, quickly: that it runs on every
+  # target, its numbers in the run's summary. A runner's timings are too noisy
+  # to gate on.
+  bench-mac:
+    name: Benchmark (Mac and web)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-dart
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Setup
+        run: PYTHON=python tool/check/setup.sh
+      - name: Benchmark
+        run: tool/bench/run.sh --quick --targets=native,web
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: cat out/bench/summary.md >> "$GITHUB_STEP_SUMMARY" || true
+
+  # Flutter publishes no Linux arm64 SDK, so this one takes Dart's own beta.
+  bench-linux:
+    name: Benchmark (Linux arm64)
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: beta
+      - run: dart pub get
+      - name: Benchmark
+        run: PYTHON=python3 tool/bench/run.sh --quick --targets=linux
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: cat out/bench/summary.md >> "$GITHUB_STEP_SUMMARY" || true

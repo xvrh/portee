@@ -1,0 +1,52 @@
+{
+"warnings": [],
+"size": [
+1,
+33.521,
+16.654
+],
+"staves": [
+[2,2.892,5],
+[3,12.589,5]
+],
+"bars": [
+[4,"1","regular",false,null,17.6,33.361,"1",[["0",25.486],["1",33.361]]]
+],
+"signatures": [
+["clef",2,"m4@0",[18.35,1.5,21.034,8.524]],
+["clef",3,"m4@0",[18.35,12.541,21.106,16.129]],
+["meter",2,"m4@0",[21.936,2.888,23.656,6.892]],
+["meter",3,"m4@0",[21.936,12.585,23.656,16.589]]
+],
+"items": [
+["partName",null,null,"text","MusicXML Part",[0,10.341],2,false,false,null,false,[0,8.741,15.6,10.741]],
+["brace",null,null,"glyph","brace",[16.575,16.589],3.125,1.099],
+["barline",null,null,"line",[17.68,2.892],[17.68,16.589],0.16,"solid"],
+["staffLine",2,null,"line",[17.6,6.892],[33.521,6.892],0.13,"solid"],
+["staffLine",2,null,"line",[17.6,5.892],[33.521,5.892],0.13,"solid"],
+["staffLine",2,null,"line",[17.6,4.892],[33.521,4.892],0.13,"solid"],
+["staffLine",2,null,"line",[17.6,3.892],[33.521,3.892],0.13,"solid"],
+["staffLine",2,null,"line",[17.6,2.892],[33.521,2.892],0.13,"solid"],
+["staffLine",3,null,"line",[17.6,16.589],[33.521,16.589],0.13,"solid"],
+["staffLine",3,null,"line",[17.6,15.589],[33.521,15.589],0.13,"solid"],
+["staffLine",3,null,"line",[17.6,14.589],[33.521,14.589],0.13,"solid"],
+["staffLine",3,null,"line",[17.6,13.589],[33.521,13.589],0.13,"solid"],
+["staffLine",3,null,"line",[17.6,12.589],[33.521,12.589],0.13,"solid"],
+["clef",2,null,"glyph","gClef",[18.35,5.892],1,1],
+["clef",3,null,"glyph","fClef",[18.37,13.589],1,1],
+["timeSignature",2,null,"glyph","timeSig4",[21.856,3.892],1,1],
+["timeSignature",2,null,"glyph","timeSig4",[21.856,5.892],1,1],
+["timeSignature",3,null,"glyph","timeSig4",[21.856,13.589],1,1],
+["timeSignature",3,null,"glyph","timeSig4",[21.856,15.589],1,1],
+["notehead",2,"note 4.2.5.6","glyph","noteheadWhole",[25.486,6.392],1,1],
+["notehead",3,"note 4.3.7.8","glyph","noteheadWhole",[25.486,15.589],1,1],
+["barline",null,null,"line",[33.441,2.892],[33.441,16.589],0.16,"solid"]
+],
+"playedBars": [
+[4,1,"0","4",0,2.4]
+],
+"attacks": [
+["0","4",0,2.4,0,65,0,2,5,6],
+["0","4",0,2.4,0,47,0,3,7,8]
+]
+}

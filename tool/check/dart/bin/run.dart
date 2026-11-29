@@ -1,13 +1,13 @@
 // Runs every engine on every corpus piece, each piece in its own isolate
 // with a timeout, and writes out/check/data/<set>/<piece>/<engine>.{json,svg}.
 //
-//   fvm dart run bin/run.dart [--engines=khuur] [--only=substring] [--jobs=4]
+//   fvm dart run bin/run.dart [--engines=portee] [--only=substring] [--jobs=4]
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
-import 'package:check/engines/khuur.dart';
+import 'package:check/engines/portee.dart';
 import 'package:check/src/engine.dart';
 import 'package:check/src/ttf.dart';
 
@@ -18,7 +18,7 @@ const timeout = Duration(seconds: 90);
 Engine engineNamed(String name, String assets) {
   final faces = TextFaces(fonts);
   return switch (name) {
-    'khuur' => KhuurEngine(assets, faces),
+    'portee' => PorteeEngine(assets, faces),
     _ => throw ArgumentError('unknown engine $name'),
   };
 }
@@ -34,11 +34,19 @@ void _job((SendPort, String, String, String) args) {
   port.send([jsonEncode(json), result.svg]);
 }
 
-Future<List<Object?>?> runIsolated(String engine, String assets, String path) async {
+Future<List<Object?>?> runIsolated(
+  String engine,
+  String assets,
+  String path,
+) async {
   final port = ReceivePort();
   final errors = ReceivePort();
-  final isolate = await Isolate.spawn(_job, (port.sendPort, engine, assets, path),
-      onError: errors.sendPort, paused: false);
+  final isolate = await Isolate.spawn(
+    _job,
+    (port.sendPort, engine, assets, path),
+    onError: errors.sendPort,
+    paused: false,
+  );
   final done = Completer<List<Object?>?>();
   port.listen((m) {
     if (!done.isCompleted) done.complete(m as List<Object?>);
@@ -65,13 +73,16 @@ Future<void> main(List<String> args) async {
     return null;
   }
 
-  final engines = (opt('engines') ?? 'khuur').split(',');
+  final engines = (opt('engines') ?? 'portee').split(',');
   final only = opt('only');
   final jobs = int.parse(opt('jobs') ?? '4');
   final assets = '$golden/assets';
-  final outRoot = '${Platform.environment['CHECK_OUT'] ?? '$golden/../../out/check'}/data';
+  final outRoot =
+      '${Platform.environment['CHECK_OUT'] ?? '$golden/../../out/check'}/data';
   final pieces = <(String, String, String)>[];
-  for (final set in Directory('$golden/corpus').listSync().whereType<Directory>()) {
+  for (final set in Directory(
+    '$golden/corpus',
+  ).listSync().whereType<Directory>()) {
     final setName = set.uri.pathSegments.where((s) => s.isNotEmpty).last;
     for (final f in set.listSync().whereType<File>()) {
       if (!f.path.endsWith('.musicxml')) continue;
@@ -83,9 +94,11 @@ Future<void> main(List<String> args) async {
   pieces.sort((a, b) => '${a.$1}/${a.$2}'.compareTo('${b.$1}/${b.$2}'));
   final tasks = [
     for (final p in pieces)
-      for (final e in engines) (p, e)
+      for (final e in engines) (p, e),
   ];
-  stdout.writeln('${pieces.length} pieces x ${engines.length} engines, $jobs at a time');
+  stdout.writeln(
+    '${pieces.length} pieces x ${engines.length} engines, $jobs at a time',
+  );
   final sw = Stopwatch()..start();
   var next = 0;
   Future<void> worker() async {
@@ -99,18 +112,25 @@ Future<void> main(List<String> args) async {
       if (svgFile.existsSync()) svgFile.deleteSync();
       String status;
       if (r == null) {
-        jsonFile.writeAsStringSync(jsonEncode({
-          'engine': engine,
-          'import': {'ok': false, 'error': 'timeout after ${timeout.inSeconds} s'},
-          'layout': {'ok': false},
-        }));
+        jsonFile.writeAsStringSync(
+          jsonEncode({
+            'engine': engine,
+            'import': {
+              'ok': false,
+              'error': 'timeout after ${timeout.inSeconds} s',
+            },
+            'layout': {'ok': false},
+          }),
+        );
         status = 'TIMEOUT';
       } else if (r[0] == 'error') {
-        jsonFile.writeAsStringSync(jsonEncode({
-          'engine': engine,
-          'import': {'ok': false, 'error': 'isolate crashed: ${r[1]}'},
-          'layout': {'ok': false},
-        }));
+        jsonFile.writeAsStringSync(
+          jsonEncode({
+            'engine': engine,
+            'import': {'ok': false, 'error': 'isolate crashed: ${r[1]}'},
+            'layout': {'ok': false},
+          }),
+        );
         status = 'CRASH ${r[1]}';
       } else {
         jsonFile.writeAsStringSync(r[0] as String);
@@ -121,14 +141,18 @@ Future<void> main(List<String> args) async {
         status = imp['ok'] != true
             ? 'import failed: ${imp['error']}'.split('\n').first
             : lay['ok'] != true
-                ? 'layout failed: ${lay['error']}'.split('\n').first
-                : 'ok';
+            ? 'layout failed: ${lay['error']}'.split('\n').first
+            : 'ok';
       }
-      stdout.writeln('$set/$name $engine ${sw.elapsedMilliseconds - t0} ms $status');
+      stdout.writeln(
+        '$set/$name $engine ${sw.elapsedMilliseconds - t0} ms $status',
+      );
     }
   }
 
   await Future.wait([for (var i = 0; i < jobs; i++) worker()]);
-  stdout.writeln('done in ${(sw.elapsedMilliseconds / 1000).toStringAsFixed(1)} s');
+  stdout.writeln(
+    'done in ${(sw.elapsedMilliseconds / 1000).toStringAsFixed(1)} s',
+  );
   exit(0);
 }

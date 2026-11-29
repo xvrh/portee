@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:khuur_score_model/khuur_score_model.dart';
+import 'package:portee/portee.dart';
 
 void main(List<String> args) {
   final score = scoreFromMusicXml(File(args[0]).readAsStringSync());

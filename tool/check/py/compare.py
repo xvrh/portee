@@ -1,6 +1,6 @@
 """Compares every engine with the references, piece by piece.
 
-  compare.py DATA_DIR OUT_DIR [--engines=khuur]
+  compare.py DATA_DIR OUT_DIR [--engines=portee]
 
 Reads, per piece folder: source.json (raw-XML counts, music21 notes),
 verovio.json + verovio.ink.json (Verovio), <engine>.json (each Dart engine).
@@ -16,7 +16,7 @@ from pathlib import Path
 
 data, outdir = Path(sys.argv[1]), Path(sys.argv[2])
 opts = dict(a[2:].split("=", 1) for a in sys.argv[3:] if a.startswith("--"))
-ENGINES = opts.get("engines", "khuur").split(",")
+ENGINES = opts.get("engines", "portee").split(",")
 ALL = ENGINES + ["verovio"]
 
 NOTE_INK = {"notehead", "stem", "flag", "accidental", "dot", "rest", "beam", "ledger"}

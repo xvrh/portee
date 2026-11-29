@@ -18,7 +18,7 @@ packages:
     source: hosted
     version: "14.7.0"
   archive:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: archive
       sha256: "2fda90592c0afd219c5e285618a98da835cd10df38372666093d25dfe457a2d0"
@@ -226,7 +226,7 @@ packages:
     source: hosted
     version: "1.9.1"
   pedantic_mono:
-    dependency: transitive
+    dependency: "direct dev"
     description:
       name: pedantic_mono
       sha256: "66fa574c80ab5e603489e2b632bb3f7352e6059300cfc40210f038be42f26623"
@@ -354,7 +354,7 @@ packages:
     source: hosted
     version: "1.2.2"
   test:
-    dependency: transitive
+    dependency: "direct dev"
     description:
       name: test
       sha256: "44b2fccf4407bcdb5e105c064c5d6b5e2a640c87761f8b03cdce8cf532d98cfa"
@@ -434,7 +434,7 @@ packages:
     source: hosted
     version: "1.2.1"
   xml:
-    dependency: transitive
+    dependency: "direct dev"
     description:
       name: xml
       sha256: "0fe8cc98946def31cbcbc8734aa4067031e6f65ea3a78a508060bfed2200bfeb"

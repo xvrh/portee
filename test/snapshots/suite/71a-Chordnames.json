@@ -1,0 +1,78 @@
+{
+"warnings": [],
+"size": [
+1,
+68.012,
+10.832
+],
+"staves": [
+[2,5.2,5]
+],
+"bars": [
+[3,"1","regular",false,null,16.6,41.93,"1",[["0",24.23],["1/4",27.73],["1/2",34.93],["3/4",38.43],["1",41.93]]],
+[12,"2","finalBar",false,null,42.09,66.952,"1",[["0",43.09],["1/4",46.59],["1/2",54.472],["3/4",61.672],["1",66.952]]]
+],
+"signatures": [
+["clef",2,"m3@0",[17.35,3.808,20.034,10.832]],
+["meter",2,"m3@0",[20.804,6.196,22.48,8.196]]
+],
+"items": [
+["partName",2,null,"text","MusicXML Part",[0,7.8],2,false,false,null,false,[0,6.2,15.6,8.2]],
+["staffLine",2,null,"line",[16.6,9.2],[68.012,9.2],0.13,"solid"],
+["staffLine",2,null,"line",[16.6,8.2],[68.012,8.2],0.13,"solid"],
+["staffLine",2,null,"line",[16.6,7.2],[68.012,7.2],0.13,"solid"],
+["staffLine",2,null,"line",[16.6,6.2],[68.012,6.2],0.13,"solid"],
+["staffLine",2,null,"line",[16.6,5.2],[68.012,5.2],0.13,"solid"],
+["clef",2,null,"glyph","gClef",[17.35,8.2],1,1],
+["timeSignature",2,null,"glyph","timeSigCommon",[20.784,7.2],1,1],
+["notehead",2,"note 3.2.4.5","glyph","noteheadBlack",[24.23,7.7],1,1],
+["stem",2,"event 3.2.4","line",[25.35,7.532],[25.35,4.2],0.12,"solid"],
+["notehead",2,"note 3.2.6.7","glyph","noteheadBlack",[27.73,7.7],1,1],
+["stem",2,"event 3.2.6","line",[28.85,7.532],[28.85,4.2],0.12,"solid"],
+["notehead",2,"note 3.2.8.9","glyph","noteheadBlack",[34.93,7.7],1,1],
+["stem",2,"event 3.2.8","line",[36.05,7.532],[36.05,4.2],0.12,"solid"],
+["notehead",2,"note 3.2.10.11","glyph","noteheadBlack",[38.43,7.7],1,1],
+["stem",2,"event 3.2.10","line",[39.55,7.532],[39.55,4.2],0.12,"solid"],
+["chordSymbol",2,null,"text","C",[24.23,3.26],2.2,false,false,null,false,[24.23,1.5,25.55,3.7]],
+["chordSymbol",2,null,"text","C",[27.73,3.26],2.2,false,false,null,false,[27.73,1.5,29.05,3.7]],
+["chordSymbol",2,null,"text","maj7",[29.05,3.26],2.2,false,false,null,false,[29.05,1.5,34.33,3.7]],
+["chordSymbol",2,null,"text","B",[34.93,3.26],2.2,false,false,null,false,[34.93,1.5,36.25,3.7]],
+["chordSymbol",2,null,"text","7",[36.25,3.26],2.2,false,false,null,false,[36.25,1.5,37.57,3.7]],
+["chordSymbol",2,null,"text","E",[38.43,3.26],2.2,false,false,null,false,[38.43,1.5,39.75,3.7]],
+["chordSymbol",2,null,"glyph","csymAccidentalFlat",[39.75,3.26],0.55,1],
+["notehead",2,"note 12.2.13.14","glyph","noteheadBlack",[43.09,7.7],1,1],
+["stem",2,"event 12.2.13","line",[44.21,7.532],[44.21,4.2],0.12,"solid"],
+["notehead",2,"note 12.2.15.16","glyph","noteheadBlack",[46.59,7.7],1,1],
+["stem",2,"event 12.2.15","line",[47.71,7.532],[47.71,4.2],0.12,"solid"],
+["notehead",2,"note 12.2.17.18","glyph","noteheadBlack",[54.472,7.7],1,1],
+["stem",2,"event 12.2.17","line",[55.592,7.532],[55.592,4.2],0.12,"solid"],
+["notehead",2,"note 12.2.19.20","glyph","noteheadBlack",[61.672,7.7],1,1],
+["stem",2,"event 12.2.19","line",[62.792,7.532],[62.792,4.2],0.12,"solid"],
+["chordSymbol",2,null,"text","G",[43.09,3.26],2.2,false,false,null,false,[43.09,1.5,44.41,3.7]],
+["chordSymbol",2,null,"text","m",[44.41,3.26],2.2,false,false,null,false,[44.41,1.5,45.73,3.7]],
+["chordSymbol",2,null,"text","D",[46.59,3.26],2.2,false,false,null,false,[46.59,1.5,47.91,3.7]],
+["chordSymbol",2,null,"glyph","csymAccidentalSharp",[47.91,3.26],0.55,1],
+["chordSymbol",2,null,"text","maj7",[48.592,3.26],2.2,false,false,null,false,[48.592,1.5,53.872,3.7]],
+["chordSymbol",2,null,"text","A",[54.472,3.26],2.2,false,false,null,false,[54.472,1.5,55.792,3.7]],
+["chordSymbol",2,null,"text","dim7",[55.792,3.26],2.2,false,false,null,false,[55.792,1.5,61.072,3.7]],
+["chordSymbol",2,null,"text","A",[61.672,3.26],2.2,false,false,null,false,[61.672,1.5,62.992,3.7]],
+["chordSymbol",2,null,"text","aug",[62.992,3.26],2.2,false,false,null,false,[62.992,1.5,66.952,3.7]],
+["barline",2,null,"line",[42.01,5.2],[42.01,9.2],0.16,"solid"],
+["barline",2,null,"line",[67.032,5.2],[67.032,9.2],0.16,"solid"],
+["barline",2,null,"line",[67.762,5.2],[67.762,9.2],0.5,"solid"]
+],
+"playedBars": [
+[3,1,"0","4",0,2.4],
+[12,1,"4","4",2.4,4.8]
+],
+"attacks": [
+["0","1",0,0.6,0,69,0,2,4,5],
+["1","1",0.6,1.2,0,69,0,2,6,7],
+["2","1",1.2,1.8,0,69,0,2,8,9],
+["3","1",1.8,2.4,0,69,0,2,10,11],
+["4","1",2.4,3,1,69,0,2,13,14],
+["5","1",3,3.6,1,69,0,2,15,16],
+["6","1",3.6,4.2,1,69,0,2,17,18],
+["7","1",4.2,4.8,1,69,0,2,19,20]
+]
+}

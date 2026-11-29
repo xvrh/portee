@@ -1,9 +1,30 @@
-name: portee_workspace
+name: portee
+description: >-
+  A music engraver for apps that read music rather than edit it: MusicXML in;
+  out, a laid-out score as a display list and the timeline of every note. Pure
+  Dart.
+version: 0.1.0
+repository: https://github.com/xvrh/portee
 publish_to: none
+topics:
+  - music
+  - sheet-music
+  - music-notation
+  - musicxml
+  - engraving
+
 environment:
   sdk: ^3.13.0
+
 workspace:
-  - khuur_score_model
-  - khuur_score_layout
   - harness
+  - tool/bench/dart
   - tool/check/dart
+
+dependencies:
+  archive: ^4.7.0
+
+dev_dependencies:
+  pedantic_mono: ^1.38.1
+  test: ^1.26.0
+  xml: ^7.0.0

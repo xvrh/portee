@@ -39,7 +39,7 @@ def bar_box(engine, bars, pad=1.5):
 
 if "bars" in opts:
     a, b = (int(v) for v in opts["bars"].split(","))
-    for eng in opts.get("engines", "khuur,verovio").split(","):
+    for eng in opts.get("engines", "portee,verovio").split(","):
         try:
             hits_e = json.loads((data / set_name / name / f"lint.{eng}.json").read_text())
             box = bar_box(eng, (a, b))

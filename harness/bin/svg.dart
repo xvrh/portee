@@ -1,4 +1,4 @@
-// Round 2's pure-Dart SVG writer (dart/khuur/pure/bin/svg.dart), pointed at
+// An SVG writer pointed at
 // the vendored packages. Breaks are cleared on the columns directly, since
 // the edit layer is gone. Also writes each bar's x range in px, for crops.
 //
@@ -6,8 +6,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:khuur_score_layout/khuur_score_layout.dart';
-import 'package:khuur_score_model/khuur_score_model.dart';
+import 'package:portee/portee.dart';
 
 final class Approx implements TextMeasurer {
   const Approx();
@@ -46,18 +45,10 @@ String drawableSvg(Drawable d, double dy) {
         if (spec.italic) 'font-style:italic',
       ].join(';');
       return '<text class="t" style="font-size:${spec.size}px;$style" x="${f(origin.x)}" y="${f(origin.y + dy)}">${esc(text)}</text>';
-    case CurveDraw(
-      :final start,
-      :final control1,
-      :final control2,
-      :final end,
-      :final midThickness,
-      :final endThickness,
-    ):
-      final s = midThickness / 1.5;
-      return '<path stroke="#000" stroke-width="${endThickness.toStringAsFixed(3)}" d="M${f(start.x)} ${f(start.y + dy)} '
-          'C${f(control1.x)} ${f(control1.y + dy - s)} ${f(control2.x)} ${f(control2.y + dy - s)} ${f(end.x)} ${f(end.y + dy)} '
-          'C${f(control2.x)} ${f(control2.y + dy + s)} ${f(control1.x)} ${f(control1.y + dy + s)} ${f(start.x)} ${f(start.y + dy)}Z"/>';
+    case CurveDraw(:final outline, :final endThickness):
+      String at(int i) => '${f(outline[i].x)} ${f(outline[i].y + dy)}';
+      return '<path stroke="#000" stroke-width="${endThickness.toStringAsFixed(3)}" '
+          'd="M${at(0)} C${at(1)} ${at(2)} ${at(3)} C${at(4)} ${at(5)} ${at(0)}Z"/>';
     case GlyphRunDraw(:final glyph, :final from, :final to, :final count):
       return [
         for (var i = 0; i < count; i++)
@@ -66,29 +57,14 @@ String drawableSvg(Drawable d, double dy) {
   }
 }
 
-Score withoutBreaks(Score score) => score.copyWith(
-  meta: const ScoreMeta(),
-  measures: Seq([
-    for (final column in score.measures)
-      column.copyWith(breakBefore: () => null),
-  ]),
-);
-
 void main(List<String> args) {
   final bravura = args[0];
   const sp = 16.0;
   for (final path in args.skip(2)) {
     final name = path.split('/').last.replaceAll('.xml', '');
     final sw = Stopwatch()..start();
-    final score = withoutBreaks(
-      scoreFromMusicXml(File(path).readAsStringSync()),
-    );
-    final layout = SheetLayout(
-      score,
-      width: 100000,
-      text: const Approx(),
-      style: const EngravingStyle(justify: false),
-    );
+    final score = scoreFromMusicXml(File(path).readAsStringSync());
+    final layout = SheetLayout.oneLine(score, text: const Approx());
     final system = layout.systemAt(0);
     final ms = sw.elapsedMicroseconds / 1000;
     final width = system.bars.last.right + 4;

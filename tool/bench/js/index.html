@@ -1,0 +1,107 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Benchmark</title>
+<script type="module">
+// Fetches the pieces, then the build named by ?kind=, and leaves its result
+// in window.benchResult.
+const query = new URLSearchParams(location.search);
+const kind = query.get('kind');
+const budget = Number(query.get('budget'));
+const names = query.get('names').split(',');
+const pieces = {};
+for (const name of names) {
+  pieces[name] = await (await fetch(`/pieces/${name}`)).text();
+}
+
+let started;
+let loaded;
+window.benchStarted = () => { started = performance.now() - loaded; };
+window.benchPiece = (name) => pieces[name];
+window.benchNames = () => names.join(',');
+window.benchReport = (json) => { window.benchResult = { startup: started, ...JSON.parse(json) }; };
+
+function once(body) {
+  const from = performance.now();
+  body();
+  return performance.now() - from;
+}
+
+// As `warm` in dart/lib/steps.dart.
+function warm(body, prepare = () => {}) {
+  const timed = () => { prepare(); return once(body); };
+  let spent = 0;
+  let calls = 0;
+  while (calls < 5 || (spent < budget / 3 && calls < 400)) {
+    spent += timed();
+    calls++;
+  }
+  const count = Math.min(400, Math.max(30, Math.round(budget / (spent / calls))));
+  const times = Array.from({ length: count }, timed).sort((a, b) => a - b);
+  return { median: times[count >> 1], p90: times[Math.floor((count * 9) / 10)] };
+}
+
+// The settings of tool/bench/py/verovio_steps.py.
+const OPTIONS = {
+  breaks: 'none', adjustPageWidth: true, adjustPageHeight: true, header: 'none', footer: 'none',
+};
+const SPACING = { spacingLinear: 0.375 };
+const LINES = { staffLineWidth: 0.3, stemWidth: 0.5, ledgerLineThickness: 0.5 };
+
+async function runVerovio() {
+  loaded = performance.now();
+  const createModule = (await import('/verovio/verovio-module.mjs')).default;
+  const { VerovioToolkit, enableLog, LOG_OFF } = await import('/verovio/verovio.mjs');
+  const module = await createModule();
+  enableLog(LOG_OFF, module);
+  const toolkit = (options) => {
+    const tk = new VerovioToolkit(module);
+    tk.setOptions(options);
+    return tk;
+  };
+  const shown = toolkit(OPTIONS);
+  const startup = performance.now() - loaded;
+  const first = once(() => {
+    shown.loadData(pieces.large);
+    shown.renderToSVG(1);
+  });
+  const all = {};
+  for (const name of names) {
+    const xml = pieces[name];
+    const relaid = (change) => {
+      const tk = toolkit({ ...OPTIONS, ...change });
+      return () => { tk.loadData(xml); tk.renderToSVG(1); };
+    };
+    const unrolled = toolkit({ ...OPTIONS, expandAlways: true });
+    all[name] = {
+      import: warm(() => shown.loadData(xml)),
+      layout: warm(() => shown.renderToSVG(1), () => shown.loadData(xml)),
+      spacing: warm(relaid(SPACING)),
+      lines: warm(relaid(LINES)),
+      timeline: warm(
+        () => unrolled.renderToTimemap({ includeMeasures: true }),
+        () => { unrolled.loadData(xml); unrolled.renderToSVG(1); },
+      ),
+    };
+  }
+  window.benchResult = { startup, first, warm: all };
+}
+
+try {
+  if (kind === 'js') {
+    loaded = performance.now();
+    const script = document.createElement('script');
+    script.src = '/js/main.dart.js';
+    document.body.append(script);
+  } else if (kind === 'wasm') {
+    loaded = performance.now();
+    const dart = await import('/wasm/main.mjs');
+    const compiled = await dart.compileStreaming(fetch('/wasm/main.wasm'));
+    (await compiled.instantiate({})).invokeMain();
+  } else {
+    await runVerovio();
+  }
+} catch (error) {
+  window.benchError = String(error.stack ?? error);
+}
+</script>
+<body></body>
