@@ -40,7 +40,9 @@ Box? _onTheBeat(SystemLayout system, EventRef ref) => system
 /// spaces. The engine's only entry point.
 ///
 /// A layout is a value. For another score, width or style, build another:
-/// laying out a whole piece takes a few milliseconds.
+/// laying out a whole piece takes a few milliseconds. A setting change takes
+/// less when the same `Score` object is laid out again, because the score
+/// keeps each bar's view.
 ///
 /// Building a layout assembles no system. It gives every system's place
 /// through [systemCount], [tops] and [heightOf]. A system's drawables are
