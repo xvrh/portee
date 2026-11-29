@@ -211,6 +211,27 @@ JumpThen jumpEndingIn(String words) {
       : JumpThen.toEnd;
 }
 
+/// "Tempo I", "Tempo 1º", "Tempo primo", "Primo tempo" or "1º tempo".
+final _firstTempo = RegExp(
+  r'\btempo\s*(?:primo|[i1][o°º]?(?![\w°º]))|'
+  r'\b(?:primo|1\s*[o°º]\.?)\s*tempo\b',
+  caseSensitive: false,
+);
+
+/// "a tempo", but not "a tempo di valse", which names a tempo of its own.
+final _aTempo = RegExp(
+  r'\ba\s+tempo\b(?!\s+(?:di\b|de\b|d[’\x27]))',
+  caseSensitive: false,
+);
+
+/// The tempo a direction's [words] go back to, or null when they ask for
+/// none.
+TempoReturnTarget? tempoReturnIn(String words) => _firstTempo.hasMatch(words)
+    ? TempoReturnTarget.first
+    : _aTempo.hasMatch(words)
+    ? TempoReturnTarget.lastMarked
+    : null;
+
 /// The clef `<sign>` for [sign].
 String clefSignName(ClefSign sign) => switch (sign) {
   ClefSign.g => 'G',
