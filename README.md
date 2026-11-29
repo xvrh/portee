@@ -23,7 +23,7 @@ One package, `portee`, imported as `package:portee/portee.dart`.
 | `test/` | The tests, and the snapshots of every corpus piece |
 | `harness/` | An SVG writer over the layout's drawables, and probes |
 | `tool/check/` | The check against Verovio: 95 pieces, notes, timing, markings, collisions |
-| `tool/bench/` | The benchmark's pieces, method and reference numbers (its code: milestone 1) |
+| `tool/bench/` | The benchmark against Verovio: Mac, web and Linux; method and numbers |
 | `tool/bravura/` | The generator of the glyph table from Bravura's metadata |
 | `specs/` | Plans for unfinished work |
 | `docs/` | The evaluation behind the choice of engine |
@@ -46,13 +46,14 @@ fvm dart analyze
 fvm dart format .                         # CI refuses unformatted code
 tool/check/setup.sh                       # once: Python and Node for the check
 tool/check/run.sh                         # about 30 s; out/check/summary.md, index.html
+tool/bench/run.sh                         # about 10 min; out/bench/summary.md
 ```
 
 The check needs `python3.14`, `node` and Google Chrome. A full run ends with
 the gate (`tool/check/py/gate.py`): it fails when any number of
 `tool/check/baseline.json` got worse. CI (`.github/workflows/ci.yaml`) runs the
-formatter, the analyzer and the tests on Linux, and the check with its gate on
-macOS.
+formatter, the analyzer and the tests on Linux, the check with its gate on
+macOS, and the benchmark, quickly, on macOS and Linux arm64.
 
 ## Licence
 

@@ -1,0 +1,9 @@
+{
+  "name": "portee-bench",
+  "private": true,
+  "description": "The web side of the benchmark: headless Chrome and Verovio",
+  "dependencies": {
+    "puppeteer-core": "25.19.0",
+    "verovio": "6.4.1"
+  }
+}

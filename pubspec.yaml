@@ -18,6 +18,7 @@ environment:
 
 workspace:
   - harness
+  - tool/bench/dart
   - tool/check/dart
 
 dependencies:
