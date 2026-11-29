@@ -544,7 +544,7 @@ void main() {
         greaterThan(
           systemOf(score, style: tall).staves.last.top -
               systemOf(score, style: tall).staves.first.top +
-              2,
+              1,
         ),
       );
       expect(name.bounds.top, closeTo(0, 1e-9));

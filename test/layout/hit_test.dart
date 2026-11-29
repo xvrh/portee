@@ -599,8 +599,11 @@ void main() {
 
     test('between two staves of one system, a tap nearer the lower staff\'s '
         'middle line gives the lower staff', () {
-      final layout = sheetOf(
+      final layout = SheetLayout(
         beatsScore(1, clefs: const [Clef.treble, Clef.bass]),
+        width: 120,
+        text: const FakeMeasurer(),
+        style: const EngravingStyle(staffGap: 10),
       );
       final [upper, lower] = layout.systemAt(0).staves;
       final middle = (upper.top + 2 + lower.top + 2) / 2;

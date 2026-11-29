@@ -95,6 +95,46 @@ Iterable<double> ysOf(CurveDraw curve) => [
   for (var i = 0; i <= 20; i++) curve.pointAt(i / 20).y,
 ];
 
+/// Six bars of a piano whose two staves hold the same few pitches, reaching
+/// far toward each other, many of them tied.
+String tiedPiano(Random random) {
+  bool chance(int percent) => random.nextInt(100) < percent;
+  String note(int staff) {
+    final voice = staff == 1 ? 1 : 5;
+    const end = '<type>quarter</type>';
+    if (chance(20)) {
+      return '<note><rest/><duration>1</duration><voice>$voice</voice>'
+          '$end<staff>$staff</staff></note>';
+    }
+    final pool = staff == 1
+        ? const ['A3', 'C4', 'E4', 'A5']
+        : const ['C2', 'A3', 'C4', 'E4'];
+    final pitch = pool[random.nextInt(pool.length)];
+    final start = chance(60) ? '<tie type="start"/>' : '';
+    return '<note><pitch><step>${pitch[0]}</step><octave>${pitch[1]}</octave>'
+        '</pitch><duration>1</duration><tie type="stop"/>$start'
+        '<voice>$voice</voice>$end<staff>$staff</staff></note>';
+  }
+
+  const attributes =
+      '<attributes><divisions>1</divisions><time><beats>4</beats>'
+      '<beat-type>4</beat-type></time><staves>2</staves>'
+      '<clef number="1"><sign>G</sign><line>2</line></clef>'
+      '<clef number="2"><sign>F</sign><line>4</line></clef></attributes>';
+  String bar(int number) => [
+    '<measure number="$number">',
+    if (number == 1) attributes,
+    for (var beat = 0; beat < 4; beat++) note(1),
+    '<backup><duration>4</duration></backup>',
+    for (var beat = 0; beat < 4; beat++) note(2),
+    '</measure>',
+  ].join();
+
+  return '<score-partwise version="4.0"><part-list><score-part id="P1">'
+      '<part-name>Piano</part-name></score-part></part-list><part id="P1">'
+      '${[for (var n = 1; n <= 6; n++) bar(n)].join()}</part></score-partwise>';
+}
+
 void main() {
   group('ties', () {
     test('a tie within a bar is one curve from the first head to the second, '
@@ -220,6 +260,42 @@ void main() {
       expect(from.staff, score.staves[0].id);
       expect(to.owner, ElementOwner(landing));
       expect(to.staff, score.staves[1].id);
+    });
+
+    test('a tie keeps clear of the other staff, whether it stays on its own, '
+        'reaches across or crosses a barline', () {
+      var crossing = 0;
+      for (var seed = 0; seed < 40; seed++) {
+        final score = scoreFromMusicXml(tiedPiano(Random(seed)));
+        final system = SheetLayout.oneLine(score, text: text).systemAt(0);
+        final ties = curvesOf(system).where((c) => c.ink == InkRole.tie);
+        for (final tie in ties) {
+          final middle = [for (var i = 0; i <= 200; i++) tie.pointAt(i / 200)];
+          final touched = system.drawables.where(
+            (other) =>
+                other.staff != null &&
+                other.staff != tie.staff &&
+                middle.any(
+                  (p) =>
+                      p.x > other.bounds.left &&
+                      p.x < other.bounds.right &&
+                      p.y > other.bounds.top &&
+                      p.y < other.bounds.bottom,
+                ),
+          );
+
+          expect(touched, isEmpty, reason: 'seed $seed: ${tie.owner}');
+        }
+        crossing += [
+          for (final column in score.measures)
+            for (final staff in score.measureView(column.id).staves)
+              ...staff.ties.where(
+                (t) => t.to != null && t.to!.event.staff != staff.source.staff,
+              ),
+        ].length;
+      }
+
+      expect(crossing, greaterThan(0));
     });
 
     test('a tie into the next note, which prints an accidental, is long enough '

@@ -8,6 +8,7 @@ library;
 import 'dart:math';
 
 import 'events.dart';
+import 'marked_tempo.dart';
 import 'measure.dart';
 import 'measure_repeats.dart';
 import 'refs.dart';

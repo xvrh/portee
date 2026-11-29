@@ -615,7 +615,7 @@ void main() {
       expect(breaks.plans[1].labelAt.x, 2);
     });
 
-    test('staves stack by the furthest reach of any bar in the system', () {
+    test('staves stand as far apart as the bar that needs most room', () {
       final score = scoreOf([
         [
           staffOf([chordOf(1, 'B4', value: whole)]),
@@ -644,7 +644,8 @@ void main() {
       expect(plan.staffTops[0], closeTo(1.392, 1e-9), reason: 'the G clef');
       expect(
         plan.staffTops[1],
-        closeTo(1.392 + staffHeight + low + 4 + high, 1e-9),
+        closeTo(1.392 + staffHeight + math.max(low, high) + 1, 1e-9),
+        reason: 'they reach toward each other in different bars',
       );
       expect(
         plan.height,
@@ -677,6 +678,9 @@ void main() {
               lines: 5,
               above: 0,
               below: 0,
+              meetsNext: 0,
+              hung: 0,
+              raised: 0,
             ),
           ],
           items: const [],
@@ -735,6 +739,36 @@ void main() {
       );
     });
 
+    test('reaches that stand over one another add up', () {
+      final bars = layoutsOf(
+        scoreOf([
+          [
+            staffOf([chordOf(1, 'C3', value: whole)]),
+            staffOf([chordOf(2, 'C7', value: whole)]),
+          ],
+        ]),
+      );
+      const style = EngravingStyle(barNumbers: false);
+      final plan = breaksOf(bars, 1000, style: style).plans.single;
+      final [upper, lower] = bars.single.staves;
+
+      expect(
+        plan.staffTops[1] - plan.staffTops[0],
+        closeTo(staffHeight + upper.below + lower.above + 1, 1e-9),
+      );
+    });
+
+    test('staves with nothing between them stand a staff gap apart', () {
+      final bars = layoutsOf(barsOf(List.filled(2, 4), staves: 2));
+      const style = EngravingStyle(barNumbers: false, staffGap: 9);
+      final plan = breaksOf(bars, 1000, style: style).plans.single;
+
+      expect(
+        plan.staffTops[1] - plan.staffTops[0],
+        closeTo(staffHeight + 9, 1e-9),
+      );
+    });
+
     test('the courtesy of the next system\'s first bar counts toward the '
         'reach', () {
       final plainBars = layoutsOf(barsOf(List.filled(6, 4), staves: 2));
@@ -750,11 +784,11 @@ void main() {
       expect(plan.spec.next, same(bars[3]));
       expect(
         plain.staffTops[1] - plain.staffTops[0],
-        closeTo(staffHeight + 1.632 + 4 + 1.392, 1e-9),
+        closeTo(staffHeight + 1.632 + 1.392 + 1, 1e-9),
       );
       expect(
         plan.staffTops[1] - plan.staffTops[0],
-        closeTo(staffHeight + 1.632 + 4 + 1.9, 1e-9),
+        closeTo(staffHeight + 1.632 + 1.9 + 1, 1e-9),
         reason: 'the sharp on G5 passes the clef',
       );
     });

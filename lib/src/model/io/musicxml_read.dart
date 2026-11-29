@@ -722,6 +722,7 @@ final class _BarReader {
   final clefs = <({int staff, Moment at, Clef clef})>[];
   final directions = <({int staff, StaffDirection direction})>[];
   final tempos = <TempoMark>[];
+  final tempoReturns = <TempoReturn>[];
   final rehearsals = <({Moment at, String text})>[];
   final navigation = <NavigationMark>[];
 
@@ -801,6 +802,7 @@ final class _BarReader {
       clefs: clefs,
       directions: directions,
       tempos: tempos,
+      tempoReturns: tempoReturns,
       rehearsals: rehearsals,
       navigation: navigation,
       barline: BarlineRecord(

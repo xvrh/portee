@@ -274,6 +274,12 @@ def slurs(ours, vrv, back, bar_of):
     return out, [len(ours.slurs) - len(out), len(left)]
 
 
+def extent(ink):
+    """The width and height of everything drawn."""
+    left, top, right, bottom = zip(*(i["b"] for i in ink))
+    return max(right) - min(left), max(bottom) - min(top)
+
+
 def measure(engine, verovio, verovio_ink):
     """Every compared spot of one piece, from the engine's and Verovio's
     results."""
@@ -293,14 +299,15 @@ def measure(engine, verovio, verovio_ink):
     slur_rows, slurs_alone = slurs(ours, vrv, back, bar_of)
     return {"spacing": spacing(notes, pairs, ours, vrv), "stems": stem_rows, "beams": beam_rows,
             "slurs": slur_rows, "stemsUnmatched": stems_alone, "beamsUnmatched": beams_alone,
-            "slursUnmatched": slurs_alone}
+            "slursUnmatched": slurs_alone,
+            "size": [[*extent(engine["ink"]), *extent(verovio_ink["ink"])]]}
 
 
 # ------------------------------------------------------------------ numbers
 
 def merge(pieces):
     """The compared spots of several pieces as one."""
-    out = {k: [r for p in pieces for r in p[k]] for k in ("spacing", "stems", "beams", "slurs")}
+    out = {k: [r for p in pieces for r in p[k]] for k in ("spacing", "stems", "beams", "slurs", "size")}
     for k in ("stemsUnmatched", "beamsUnmatched", "slursUnmatched"):
         out[k] = [sum(p[k][i] for p in pieces) for i in (0, 1)]
     return out
@@ -346,7 +353,12 @@ def numbers(q):
     slurs["n"] = len(q["slurs"])
     spacing = {"n": len(q["spacing"]), "off": average(100 * spacing_off(r) for r in q["spacing"]),
                "ratio": average((r["ours"] / r["vrv"] for r in q["spacing"]), median)}
-    return {"spacing": spacing, "stems": stems, "beams": beams, "slurs": slurs}
+    size = {}
+    for name, at in (("width", 0), ("height", 1)):
+        ratios = [r[at] / r[at + 2] for r in q["size"]]
+        size[name] = average(ratios, median)
+        size[f"{name}Over"] = average(100 * max(0, r - 1) for r in ratios)
+    return {"spacing": spacing, "stems": stems, "beams": beams, "slurs": slurs, "size": size}
 
 
 def per_duration(q):
@@ -379,6 +391,8 @@ def gated(q):
         "stemsUnmatched": sum(n["stems"]["unmatched"]),
         "beamsUnmatched": sum(n["beams"]["unmatched"]),
         "slursUnmatched": sum(n["slurs"]["unmatched"]),
+        "taller": whole(n["size"]["heightOver"]),
+        "wider": whole(n["size"]["widthOver"]),
     }
 
 

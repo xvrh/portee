@@ -20,7 +20,7 @@ import 'drawable.dart';
 import 'geometry.dart';
 import 'glyphs.dart';
 import 'ink.dart';
-import 'marks.dart' show dynamicDepth, dynamicMiddle, dynamicSpan;
+import 'marks.dart' show dynamicDepth, dynamicMiddle, dynamicRise, dynamicSpan;
 import 'slurs.dart';
 import 'smufl_font.dart';
 import 'spacing.dart';
@@ -1063,7 +1063,9 @@ SpannerPiece _piece(
       // A hairpin starts after a dynamic at its start and stops before one
       // at its end, so it can share the dynamic's line.
       ({double left, double right})? dynamicAt(Moment at) => kind is Hairpin
-          ? switch (dynamics.where((d) => d.offset == at).firstOrNull) {
+          ? switch (dynamics
+                .where((d) => d.offset == at && d.above == kind.above)
+                .firstOrNull) {
               final dynamic? => dynamicSpan(dynamic.level, style.font),
               null => null,
             }
@@ -1162,7 +1164,8 @@ Side _sideOf(Spanner spanner, Side Function(Spanner) curveSideOf) =>
     switch (spanner.kind) {
       Slur() || TrillLine() => curveSideOf(spanner),
       OctaveLine(:final shift) => shift.octaves > 0 ? Side.above : Side.below,
-      Hairpin() || PedalLine() => Side.below,
+      Hairpin(:final above) => above ? Side.above : Side.below,
+      PedalLine() => Side.below,
       TempoLine() || Glissando() => Side.above,
     };
 
@@ -1183,13 +1186,12 @@ double _centre(ChordPlan plan) =>
   switch (kind) {
     case Slur() || Glissando():
       return null;
-    case Hairpin():
-      // Below the line it keeps room for a dynamic moved onto the line.
-      final height = _hairpinOpening + defaults.hairpinThickness;
-      return (
-        top: -height / 2,
-        bottom: math.max(height / 2, dynamicDepth(font)),
-      );
+    case Hairpin(:final above):
+      // Away from the staff it keeps room for a dynamic moved onto the line.
+      final half = (_hairpinOpening + defaults.hairpinThickness) / 2;
+      return above
+          ? (top: -math.max(half, dynamicRise(font)), bottom: half)
+          : (top: -half, bottom: math.max(half, dynamicDepth(font)));
     case OctaveLine(:final shift):
       return _glyphRoom(font, [
         _octaveGlyph(shift),
@@ -1309,18 +1311,34 @@ List<Drawable> placeSpanners(
       drawable.onStaff(run.first.frame.staffAt(run.first.piece.from.staff)),
 ];
 
-/// The line each hairpin of a system is drawn on, and how far down each
-/// dynamic moves to stand on it, as Verovio does.
+/// How far a dynamic or a hairpin may reach above and below the line they
+/// share.
+({double rise, double depth}) dynamicLineRoom(SmuflFont font) {
+  final half = (_hairpinOpening + font.defaults.hairpinThickness) / 2;
+  return (
+    rise: math.max(half, dynamicRise(font)),
+    depth: math.max(half, dynamicDepth(font)),
+  );
+}
+
+/// How far [room] about a line on [side] reaches away from the staff.
+double _outward(({double top, double bottom}) room, Side side) =>
+    side == Side.above ? room.top : room.bottom;
+
+/// The line each hairpin of a system is drawn on, and how far each dynamic
+/// moves to stand on it, as Verovio does. Positive is down.
 ///
 /// A hairpin joins the dynamics at the slice it starts at, at the slice it
 /// ends at and at the slice after that, where its last note ends when
 /// nothing else starts on the staff before. A slice at the bar's end is
 /// the next bar's first. A hairpin that starts where another ends joins
 /// that one. Every
-/// hairpin and dynamic so joined, on one staff, shares the line of the one
-/// that lies farthest below: a hairpin's middle, a dynamic's
-/// [dynamicMiddle]. Nothing moves up, so nothing comes nearer the notes.
-/// A dynamic joined to no hairpin stays where its bar put it.
+/// hairpin and dynamic so joined, on one side of one staff, shares the line
+/// of the one that lies farthest from it: a hairpin's middle, a dynamic's
+/// [dynamicMiddle]. Nothing comes nearer the notes.
+/// A dynamic joined to no hairpin stays where its bar put it, and so does a
+/// whole group with a dynamic above under a chord symbol, which it would
+/// otherwise move into.
 ///
 /// [bars] are the system's units in order, null for a multi-measure rest,
 /// which joins nothing across it. `dynamicShift` takes a bar's index in
@@ -1342,17 +1360,26 @@ alignDynamics(List<Framed<BarLayout>?> bars, {required EngravingStyle style}) {
 
   void join(Object a, Object b) => parent[find(a)] = find(b);
 
+  final chorded = <(int, int, int)>{
+    for (final (index, bar) in bars.indexed)
+      for (final item in bar?.of.items ?? const <BarItem>[])
+        if (item.drawable.ink == InkRole.chordSymbol)
+          (index, item.slice, item.staff),
+  };
   // A dynamic has no owner, so equal ones differ only by their bar.
-  final dynamicYs = <(int, BarItem), double>{};
+  final dynamicYs = <(int, BarItem), ({double y, Side side})>{};
   for (final (index, bar) in bars.indexed) {
     if (bar == null) {
       continue;
     }
     for (final item in bar.of.items) {
       if (item.drawable case GlyphDraw(:final origin, ink: InkRole.dynamics)) {
-        dynamicYs[(index, item)] =
-            origin.y + bar.frame.tops[item.staff] + middle;
-        join((index, item), (index, item.slice, item.staff));
+        final side = origin.y < staffHeight / 2 ? Side.above : Side.below;
+        dynamicYs[(index, item)] = (
+          y: origin.y + bar.frame.tops[item.staff] + middle,
+          side: side,
+        );
+        join((index, item), (index, item.slice, item.staff, side));
       }
     }
   }
@@ -1363,15 +1390,16 @@ alignDynamics(List<Framed<BarLayout>?> bars, {required EngravingStyle style}) {
     for (final (index, bar) in bars.indexed)
       if (bar != null) bar.frame: index,
   };
-  final centres = <SpannerOwner, double>{};
+  final centres = <SpannerOwner, ({double y, Side side})>{};
   for (final run in runs) {
     final first = run.first;
     final last = run.last;
     final owner = first.piece.owner;
     final staff = first.piece.from.staff;
-    centres[owner] = _hairpinCentre(run, style);
+    final side = first.piece.side;
+    centres[owner] = (y: _hairpinCentre(run, style), side: side);
     if (first.piece.startsHere) {
-      join(owner, (indexOf[first.frame]!, first.piece.from.slice, staff));
+      join(owner, (indexOf[first.frame]!, first.piece.from.slice, staff, side));
     }
     if (last.piece.endsHere) {
       final index = indexOf[last.frame]!;
@@ -1382,27 +1410,39 @@ alignDynamics(List<Framed<BarLayout>?> bars, {required EngravingStyle style}) {
       }) {
         join(
           owner,
-          slice < end ? (index, slice, staff) : (index + 1, 0, staff),
+          slice < end
+              ? (index, slice, staff, side)
+              : (index + 1, 0, staff, side),
         );
       }
     }
   }
   final lines = <Object, double>{};
-  void lower(Object member, double y) => lines.update(
+  void outward(Object member, ({double y, Side side}) at) => lines.update(
     find(member),
-    (line) => math.max(line, y),
-    ifAbsent: () => y,
+    (line) =>
+        at.side == Side.above ? math.min(line, at.y) : math.max(line, at.y),
+    ifAbsent: () => at.y,
   );
-  centres.forEach(lower);
-  dynamicYs.forEach(lower);
-  final held = {for (final owner in centres.keys) find(owner)};
+  centres.forEach(outward);
+  dynamicYs.forEach(outward);
+  final blocked = {
+    for (final MapEntry(:key, :value) in dynamicYs.entries)
+      if (value.side == Side.above &&
+          chorded.contains((key.$1, key.$2.slice, key.$2.staff)))
+        find(key),
+  };
+  final held = {
+    for (final owner in centres.keys) find(owner),
+  }.difference(blocked);
   final shifts = {
-    for (final MapEntry(:key, value: y) in dynamicYs.entries)
-      if (held.contains(find(key))) key: lines[find(key)]! - y,
+    for (final MapEntry(:key, :value) in dynamicYs.entries)
+      if (held.contains(find(key))) key: lines[find(key)]! - value.y,
   };
   return (
     hairpins: {
-      for (final owner in centres.keys) owner: lines[find(owner)]!,
+      for (final MapEntry(key: owner, value: own) in centres.entries)
+        owner: held.contains(find(owner)) ? lines[find(owner)]! : own.y,
     },
     // Assembly asks for every item, and hashing one hashes its drawable, so
     // only a dynamic is looked up.
@@ -1419,7 +1459,8 @@ double _hairpinCentre(List<_Placed> run, EngravingStyle style) {
       .map((placed) => placed.piece.limit)
       .reduce(first.side == Side.above ? math.min : math.max);
   final room = _roomOf(first.kind, style, null)!;
-  return limit + run.first.frame.tops[first.from.staff] - room.bottom;
+  final top = run.first.frame.tops[first.from.staff];
+  return limit + top - _outward(room, first.side);
 }
 
 typedef _Placed = ({SpannerPiece piece, BarFrame frame});
@@ -1519,7 +1560,7 @@ List<Drawable> _placeRun(
       ];
     case Hairpin(:final crescendo):
       final room = _roomOf(kind, style, null)!;
-      final centre = line ?? limit - room.bottom;
+      final centre = line ?? limit - _outward(room, side);
       double half({required bool point, required bool cut}) => cut
           ? _hairpinOpening / 4
           : point

@@ -956,6 +956,85 @@ void main() {
       );
     });
 
+    test('reads words that go back to a tempo', () {
+      final whole = note('C5', 16, 'whole');
+      const words = [
+        'a tempo',
+        'A Tempo e morendo',
+        'Tempo I',
+        'Tempo I°',
+        'Tempo primo',
+        '1º Tempo',
+        'a tempo di valse',
+        'Tempo II',
+        'Tempo rubato',
+        "l'istesso tempo",
+      ];
+      final score = imported(
+        flute([
+          for (final (i, word) in words.indexed)
+            [
+              if (i == 0) opening(),
+              direction(['<words>$word</words>']),
+              whole,
+            ],
+        ]),
+      );
+
+      expect(
+        [
+          for (final column in score.measures)
+            column.tempoReturns.map((back) => back.target.name).join(),
+        ],
+        [
+          'lastMarked',
+          'lastMarked',
+          'first',
+          'first',
+          'first',
+          'first',
+          '',
+          '',
+          '',
+          '',
+        ],
+      );
+      expect(marksIn(score, 0), hasLength(1));
+    });
+
+    test('keeps a return beside the tempo its words state, and moves one a '
+        'bar ends with to the next', () {
+      final whole = note('C5', 16, 'whole');
+      final score = imported(
+        flute([
+          [
+            opening(),
+            direction([
+              '<words>a tempo</words>',
+            ], more: '<sound tempo="90"/>'),
+            whole,
+            direction(['<words>Tempo I</words>']),
+          ],
+          [whole],
+        ]),
+      );
+
+      expect(score.measures[0].tempos.single.tempo.bpm, 90);
+      expect(
+        [
+          for (final column in score.measures)
+            [
+              for (final back in column.tempoReturns)
+                (back.offset, back.target),
+            ],
+        ],
+        [
+          [(Moment.zero, TempoReturnTarget.lastMarked)],
+          [(Moment.zero, TempoReturnTarget.first)],
+        ],
+      );
+    });
+
     test('reads endings and repeats', () {
       final whole = note('C5', 16, 'whole');
       final score = imported(
