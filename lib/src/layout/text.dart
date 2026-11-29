@@ -9,7 +9,8 @@ enum TextRole {
   /// The text of a chord symbol.
   chordSymbol(TextSpec(size: 2.2)),
 
-  /// A text direction, and the words of a tempo line such as `rit.`.
+  /// A text direction, the words written with a dynamic, and the words of a
+  /// tempo line such as `rit.`.
   expression(TextSpec(size: 2, italic: true)),
 
   /// A tempo mark.

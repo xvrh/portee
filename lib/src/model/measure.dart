@@ -648,21 +648,50 @@ sealed class StaffDirection {
   final Moment offset;
 }
 
-/// A dynamic marking such as p or sfz. It applies to every staff of its
-/// part.
+/// A dynamic marking such as p or sfz, with the words written with it, as
+/// in "più f". It applies to every staff of its part.
 final class DynamicMark extends StaffDirection {
   /// A [level] marking at [offset].
-  const DynamicMark(super.offset, this.level);
+  const DynamicMark(
+    super.offset,
+    this.level, {
+    this.more = const [],
+    this.before = '',
+    this.after = '',
+  });
 
-  /// The marking.
+  /// The marking's first sign.
   final Dynamic level;
+
+  /// The signs printed after [level] as part of the same marking, as the
+  /// "mp" of "sfmp".
+  final List<Dynamic> more;
+
+  /// The words printed before the signs, as the "più" of "più f". Empty for
+  /// none.
+  final String before;
+
+  /// The words printed after the signs, as the "sempre" of "p sempre". Empty
+  /// for none.
+  final String after;
+
+  /// Every sign of the marking, in the order they print.
+  Iterable<Dynamic> get signs => [level, ...more];
 
   @override
   bool operator ==(Object other) =>
-      other is DynamicMark && other.offset == offset && other.level == level;
+      other is DynamicMark &&
+      other.offset == offset &&
+      other.level == level &&
+      other.before == before &&
+      other.after == after &&
+      other.more.length == more.length &&
+      Iterable<int>.generate(more.length)
+          .every((i) => other.more[i] == more[i]);
 
   @override
-  int get hashCode => Object.hash(offset, level);
+  int get hashCode =>
+      Object.hash(offset, level, Object.hashAll(more), before, after);
 }
 
 /// Expression text such as "dolce" or "pizz.". Playback ignores it.
@@ -757,8 +786,20 @@ enum Dynamic {
   /// Sforzato, a sudden accent on the chords at its time.
   sfz,
 
+  /// Sforzatissimo, a strong sudden accent on the chords at its time.
+  sffz,
+
+  /// Forzando, a sudden accent on the chords at its time.
+  fz,
+
   /// Forte-piano, a loud attack that then drops to [p].
   fp,
+
+  /// Sforzando-piano, a sudden accent that then drops to [p].
+  sfp,
+
+  /// Rinforzando written short, a sudden accent on the chords at its time.
+  rf,
 
   /// Rinforzando, a sudden accent on the chords at its time.
   rfz,

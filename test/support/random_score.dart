@@ -221,8 +221,18 @@ final class _Draw {
     );
   }
 
+  /// [level] at [offset], some levels with words or a second sign, chosen
+  /// without drawing another random number.
+  DynamicMark _dynamic(Moment offset, Dynamic level) => DynamicMark(
+    offset,
+    level,
+    more: [if (level == Dynamic.f) Dynamic.pp],
+    before: level == Dynamic.mf ? 'molto più' : '',
+    after: level == Dynamic.p ? 'sempre' : '',
+  );
+
   StaffDirection _direction(Moment offset) => switch (random.nextInt(3)) {
-    0 => DynamicMark(offset, pick(Dynamic.values)),
+    0 => _dynamic(offset, pick(Dynamic.values)),
     1 => TextMark(offset, pick(_words), above: chance(50)),
     _ => ChordSymbol(
       offset,

@@ -49,9 +49,9 @@ const double _partGap = 0.4;
 /// bar pressed to its rods.
 const double _laneGap = 0.6;
 
-/// Clear space between a label held at the bar's end and the barline, so
-/// the label does not touch what the next bar starts with over the barline,
-/// as an ending's hook.
+/// Clear space between words held at an end of the bar and the barline, so
+/// that they touch neither it nor what the next bar starts with over it, as
+/// an ending's hook.
 const double _endGap = 0.5;
 
 /// Clear space between a rehearsal mark's text and its box.
@@ -59,6 +59,14 @@ const double _enclosurePad = 0.3;
 
 /// Clear space between a tuplet's number and each half of its bracket.
 const double _numberPad = 0.3;
+
+/// The longest a line of words runs before it wraps, so that a long text
+/// widens its bar by no more than this.
+const double _lineWidth = 32;
+
+/// The distance between the baselines of wrapped or broken lines, in font
+/// sizes.
+const double _leading = 1.2;
 
 /// What one mark draws along one baseline, around its own origin.
 final class _Row {
@@ -97,6 +105,7 @@ final class _Row {
     TextSpec spec,
     TextMeasurer measurer, {
     double? enclosure,
+    double dy = 0,
   }) {
     if (text.isEmpty) {
       return;
@@ -105,14 +114,14 @@ final class _Row {
     final inset = enclosure ?? 0;
     final bounds = Box(
       _x,
-      -extent.ascent - inset,
+      dy - extent.ascent - inset,
       _x + extent.width + 2 * inset,
-      extent.descent + inset,
+      dy + extent.descent + inset,
     );
     parts.add(
       TextDraw(
         text,
-        SpPoint(_x + inset, 0),
+        SpPoint(_x + inset, dy),
         spec: spec,
         bounds: bounds,
         ink: ink,
@@ -124,7 +133,27 @@ final class _Row {
     _x = bounds.right;
   }
 
+  /// Adds the lines of [text], one under another from one x, the last on
+  /// the baseline. What follows comes after the last.
+  void lines(String text, TextSpec spec, TextMeasurer measurer) {
+    final broken = _linesOf(text, spec, measurer);
+    final left = _x;
+    for (final (index, line) in broken.indexed) {
+      _x = left;
+      final up = broken.length - 1 - index;
+      this.text(line, spec, measurer, dy: -up * _leading * spec.size);
+    }
+  }
+
   void space(double width) => _x += width;
+
+  /// Moves on until ink starting [left] of the next origin is [gap] past
+  /// what the row has.
+  void advancePast(double gap, double left) {
+    if (_box case final box?) {
+      _x = box.right + gap - left;
+    }
+  }
 
   /// The parts at ([x], [dy]) from [slice]'s line on [staff], as items of
   /// one mark.
@@ -144,6 +173,41 @@ final class _Row {
         mark: (start: box.left + x, end: box.right + x),
       ),
   ];
+}
+
+/// The lines [text] prints: it breaks where it says, and at a space where a
+/// line would run past [_lineWidth].
+List<String> _linesOf(String text, TextSpec spec, TextMeasurer measurer) {
+  final written = text.contains('\n')
+      ? [for (final line in text.trim().split('\n')) line.trim()]
+      : [text];
+  return [
+    for (final line in written) ..._wrapped(line, spec, measurer),
+  ];
+}
+
+/// [line] broken into lines no wider than [_lineWidth] where its spaces
+/// allow. Runs of spaces inside a line stay, since files space words with
+/// them.
+List<String> _wrapped(String line, TextSpec spec, TextMeasurer measurer) {
+  bool fits(String text) => measurer.measure(text, spec).width <= _lineWidth;
+  if (fits(line)) {
+    return [line];
+  }
+  final lines = <String>[];
+  var current = '';
+  for (final match in RegExp(' *[^ ]+').allMatches(line)) {
+    final word = match[0]!;
+    if (current.isNotEmpty && fits('$current$word')) {
+      current = '$current$word';
+    } else {
+      if (current.isNotEmpty) {
+        lines.add(current);
+      }
+      current = word.trimLeft();
+    }
+  }
+  return [...lines, current];
 }
 
 /// A mark of one event before it has a height.
@@ -1045,21 +1109,15 @@ List<_Wide> _directions(
 
   for (final direction in directions) {
     if (direction is DynamicMark) {
-      final glyph = dynamicGlyph(direction.level);
-      add(
-        _Row(font, ink: InkRole.dynamics)..glyph(glyph),
-        direction,
-        Side.below,
-        _Lane.dynamics,
-        x: _dynamicX(glyph, font),
-      );
+      final (:row, :x) = _dynamicRow(direction, style, text);
+      add(row, direction, Side.below, _Lane.dynamics, x: x);
     }
   }
   for (final direction in directions) {
     if (direction is TextMark) {
       add(
         _Row(font, ink: InkRole.expression)
-          ..text(direction.text, style.specOf(TextRole.expression), text),
+          ..lines(direction.text, style.specOf(TextRole.expression), text),
         direction,
         direction.above ? Side.above : Side.below,
         direction.above ? _Lane.textAbove : _Lane.textBelow,
@@ -1079,23 +1137,54 @@ List<_Wide> _directions(
   return marks;
 }
 
-/// The x of a dynamic's origin from its slice line, which puts its
-/// `opticalCenter` under the middle of a notehead.
-double _dynamicX(Glyph glyph, SmuflFont font) {
+/// What [mark] draws: its words before, its signs, each set by the advance
+/// of the one before as the font joins them, and its words after. `x` is
+/// where the row starts from its slice line. It puts the `opticalCenter` of
+/// a lone sign, or the middle of several, under the middle of a notehead,
+/// except that words before a sign at the bar's start begin in the bar, so
+/// that they do not push the music along.
+({_Row row, double x}) _dynamicRow(
+  DynamicMark mark,
+  EngravingStyle style,
+  TextMeasurer text,
+) {
+  final font = style.font;
+  final words = style.specOf(TextRole.expression);
+  final row = _Row(font, ink: InkRole.dynamics)..text(mark.before, words, text);
+  final glyphs = [for (final sign in mark.signs) dynamicGlyph(sign)];
+  row.advancePast(_partGap, font[glyphs.first].box.left);
+  final start = row._x;
+  final first = row.parts.length;
+  glyphs.forEach(row.glyph);
+  final signs = row.parts
+      .skip(first)
+      .map((part) => part.bounds)
+      .reduce((a, b) => a.union(b));
+  if (mark.after.isNotEmpty) {
+    row
+      ..advancePast(_partGap, 0)
+      ..text(mark.after, words, text);
+  }
   final head = font[Glyph.noteheadBlack].box;
-  final metrics = font[glyph];
-  final centre =
-      metrics.anchors[GlyphAnchor.opticalCenter]?.x ??
-      (metrics.box.left + metrics.box.right) / 2;
-  return (head.left + head.right) / 2 - centre;
+  final lone = font[glyphs.first].anchors[GlyphAnchor.opticalCenter]?.x;
+  final centre = glyphs.length == 1 && lone != null
+      ? start + lone
+      : (signs.left + signs.right) / 2;
+  var x = (head.left + head.right) / 2 - centre;
+  if (mark.before.isNotEmpty && mark.offset == Moment.zero) {
+    x = math.max(x, _endGap - style.spacing.barPad - row.box.left);
+  }
+  return (row: row, x: x);
 }
 
-/// The x extent of the dynamic [level] against its slice line.
-({double left, double right}) dynamicSpan(Dynamic level, SmuflFont font) {
-  final glyph = dynamicGlyph(level);
-  final box = font[glyph].box;
-  final x = _dynamicX(glyph, font);
-  return (left: box.left + x, right: box.right + x);
+/// The x extent of [mark] against its slice line.
+({double left, double right}) dynamicSpan(
+  DynamicMark mark,
+  EngravingStyle style,
+  TextMeasurer text,
+) {
+  final (:row, :x) = _dynamicRow(mark, style, text);
+  return (left: row.box.left + x, right: row.box.right + x);
 }
 
 /// How far the middle of a dynamic's lowercase letters stands above its
@@ -1154,7 +1243,8 @@ String _bpm(double bpm) =>
 _Row _tempo(TempoMark mark, EngravingStyle style, TextMeasurer text) {
   final font = style.font;
   final spec = style.specOf(TextRole.tempo);
-  final row = _Row(font, ink: InkRole.tempo)..text(mark.text ?? '', spec, text);
+  final row = _Row(font, ink: InkRole.tempo)
+    ..lines(mark.text ?? '', spec, text);
   final beat = mark.showMetronome
       ? metronomeGlyphs(mark.tempo.beat)
       : const <Glyph>[];
@@ -1240,7 +1330,7 @@ List<_Wide> _systemMarks(
     if (label != null) {
       add(
         _Row(font, ink: InkRole.navigation)
-          ..text(label, style.specOf(TextRole.navigation), text),
+          ..lines(label, style.specOf(TextRole.navigation), text),
         _Hold.end,
         slice: times.length - 1,
       );

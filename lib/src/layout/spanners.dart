@@ -892,7 +892,7 @@ SpannerPiece _piece(
       // at its end, so it can share the dynamic's line.
       ({double left, double right})? dynamicAt(Moment at) => kind is Hairpin
           ? switch (dynamics.where((d) => d.offset == at).firstOrNull) {
-              final dynamic? => dynamicSpan(dynamic.level, style.font),
+              final dynamic? => dynamicSpan(dynamic, style, text),
               null => null,
             }
           : null;
@@ -1177,7 +1177,10 @@ alignDynamics(List<Framed<BarLayout>?> bars, {required EngravingStyle style}) {
       continue;
     }
     for (final item in bar.of.items) {
-      if (item.drawable case GlyphDraw(:final origin, ink: InkRole.dynamics)) {
+      // A dynamic's words move with its signs.
+      if (item.drawable
+          case GlyphDraw(:final origin, ink: InkRole.dynamics) ||
+              TextDraw(:final origin, ink: InkRole.dynamics)) {
         dynamicYs[(index, item)] =
             origin.y + bar.frame.tops[item.staff] + middle;
         join((index, item), (index, item.slice, item.staff));

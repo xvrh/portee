@@ -415,11 +415,23 @@ enum Glyph {
   /// Dynamic fp (forte-piano), loud then at once soft.
   dynamicFortePiano(0xE534),
 
+  /// Dynamic fz (forzando).
+  dynamicForzando(0xE535),
+
   /// Dynamic sf (sforzando).
   dynamicSforzando1(0xE536),
 
+  /// Dynamic sfp (sforzando-piano).
+  dynamicSforzandoPiano(0xE537),
+
   /// Dynamic sfz (sforzato).
   dynamicSforzato(0xE539),
+
+  /// Dynamic sffz (sforzatissimo).
+  dynamicSforzatoFF(0xE53B),
+
+  /// Dynamic rf (rinforzando).
+  dynamicRinforzando1(0xE53C),
 
   /// Dynamic rfz (rinforzando).
   dynamicRinforzando2(0xE53D),

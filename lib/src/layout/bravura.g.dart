@@ -794,6 +794,13 @@ const bravuraGlyphs = <Glyph, GlyphMetrics>{
       GlyphAnchor.opticalCenter: SpPoint(1.5, 0),
     },
   ),
+  Glyph.dynamicForzando: GlyphMetrics(
+    box: Box(-0.564, -1.776, 1.988, 0.608),
+    advance: 1.988,
+    anchors: {
+      GlyphAnchor.opticalCenter: SpPoint(1.352, 0),
+    },
+  ),
   Glyph.dynamicSforzando1: GlyphMetrics(
     box: Box(0, -1.776, 2.416, 0.608),
     advance: 2.416,
@@ -801,11 +808,32 @@ const bravuraGlyphs = <Glyph, GlyphMetrics>{
       GlyphAnchor.opticalCenter: SpPoint(1.3, 0),
     },
   ),
+  Glyph.dynamicSforzandoPiano: GlyphMetrics(
+    box: Box(0, -1.776, 3.38, 0.608),
+    advance: 3.384,
+    anchors: {
+      GlyphAnchor.opticalCenter: SpPoint(1.904, 0),
+    },
+  ),
   Glyph.dynamicSforzato: GlyphMetrics(
     box: Box(0, -1.776, 2.932, 0.608),
     advance: 2.928,
     anchors: {
       GlyphAnchor.opticalCenter: SpPoint(1.76, 0),
+    },
+  ),
+  Glyph.dynamicSforzatoFF: GlyphMetrics(
+    box: Box(0, -1.776, 3.856, 0.608),
+    advance: 3.856,
+    anchors: {
+      GlyphAnchor.opticalCenter: SpPoint(2.276, 0),
+    },
+  ),
+  Glyph.dynamicRinforzando1: GlyphMetrics(
+    box: Box(-0.08, -1.776, 2.5, 0.608),
+    advance: 2.5,
+    anchors: {
+      GlyphAnchor.opticalCenter: SpPoint(1.564, 0),
     },
   ),
   Glyph.dynamicRinforzando2: GlyphMetrics(

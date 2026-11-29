@@ -16,14 +16,39 @@ import 'musicxml_records.dart';
 /// part, each part's in the order of [_inStackingOrder].
 List<Spanner> spannersOf(Score score, DocumentRecord document) => [
   for (final part in document.parts)
-    for (final placed in _inStackingOrder([
-      for (final pair in _pairs(part))
-        ?_Placing(score, document, part).place(pair),
-    ]))
+    for (final placed in _inStackingOrder(_placedOf(score, document, part)))
       // Only a bar cut to the longest the model holds leaves ends past it.
       if (_inBar(score, placed.first) && _inBar(score, placed.last))
         placed.spanner(SpannerId(document.ids.take())),
 ];
+
+/// The spanners [part]'s marks pair into, with their ends resolved. A
+/// hairpin that cannot be drawn is warned about.
+List<_Placed> _placedOf(
+  Score score,
+  DocumentRecord document,
+  PartRecord part,
+) {
+  void leftOut(LineMark start, String why) {
+    if (start case LineMark(kind: Hairpin(), :final source?)) {
+      document.warnings.add(source.warning('$why; left out'));
+    }
+  }
+
+  final placing = _Placing(score, document, part);
+  final placed = <_Placed>[];
+  for (final pair in _pairs(
+    part,
+    unclosed: (start) => leftOut(start, 'a hairpin that never stops'),
+  )) {
+    if (placing.place(pair) case final found?) {
+      placed.add(found);
+    } else {
+      leftOut(pair.start, 'a hairpin with no time to cover');
+    }
+  }
+  return placed;
+}
 
 bool _inBar(Score score, ScorePoint point) =>
     point.offset < Moment.zero + score.column(point.measure).length;
@@ -43,10 +68,10 @@ final class _Pair {
 /// element and number, and a stop closes the open one.
 ///
 /// A stop can also come before its start. Files often write most bars
-/// voice one first, so a slur that starts in another voice and ends in a
-/// gap of it, on the event of voice one that sounds there, has its stop
-/// written first. A stop with nothing open is kept for a start in its bar
-/// that its event sounds past.
+/// voice one first, so a line that starts in another voice has its stop
+/// written first: a slur that ends on the event of voice one that sounds
+/// in a gap of it, or a hairpin that stops before a `<backup>`. A stop with
+/// nothing open is kept for a start in its bar that it reaches past.
 ///
 /// [unclosed] takes each start that no stop closes.
 List<_Pair> _pairs(PartRecord part, {void Function(LineMark)? unclosed}) {
@@ -71,7 +96,7 @@ List<_Pair> _pairs(PartRecord part, {void Function(LineMark)? unclosed}) {
           early = mark;
         }
       } else if (mark.kind case final kind?) {
-        if (early != null && _soundsPast(early.anchor, mark.anchor)) {
+        if (early != null && _reachesPast(early.anchor, mark.anchor)) {
           pairs.add(_Pair(kind, number, mark, early));
           early = null;
         } else {
@@ -101,11 +126,14 @@ void keepSignsOfUnclosedTrills(PartRecord part) => _pairs(
   },
 );
 
-bool _soundsPast(Anchor stop, Anchor start) =>
-    stop is EventAnchor &&
-    start is EventAnchor &&
+bool _reachesPast(Anchor stop, Anchor start) =>
     stop.bar == start.bar &&
-    stop.event.end > start.event.onset;
+    switch ((stop, start)) {
+      (EventAnchor(:final event), EventAnchor(event: final from)) =>
+        event.end > from.onset,
+      (TimeAnchor(:final at), TimeAnchor(at: final from)) => at > from,
+      (EventAnchor(), TimeAnchor()) || (TimeAnchor(), EventAnchor()) => false,
+    };
 
 /// A spanner with its ends resolved, before it has an id.
 final class _Placed {

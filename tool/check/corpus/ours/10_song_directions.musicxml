@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+<!-- Directions of a song: dynamics with words, signs and hairpins of several
+     shapes, and words of several lines. Written for this corpus. -->
+<part-list><score-part id="P1"><part-name>Voice</part-name></score-part></part-list>
+<part id="P1">
+<measure number="1">
+  <attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+  <direction placement="above"><direction-type><words>Andante
+</words><words>(con moto)</words></direction-type><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>72</per-minute></metronome></direction-type><sound tempo="72"/></direction>
+  <direction placement="below"><direction-type><dynamics><p/><other-dynamics> sempre</other-dynamics></dynamics></direction-type></direction>
+  <note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+  <note><pitch><step>A</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+  <note><pitch><step>B</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+  <note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+</measure>
+<measure number="2">
+  <note><pitch><step>D</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+  <note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+  <note><pitch><step>B</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+  <note><pitch><step>A</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+  <direction placement="below"><direction-type><wedge type="stop" number="1"/></direction-type></direction>
+  <backup><duration>16</duration></backup>
+  <direction placement="below"><direction-type><wedge type="crescendo" number="1"/></direction-type></direction>
+  <forward><duration>16</duration></forward>
+</measure>
+<measure number="3">
+  <direction placement="below"><direction-type><dynamics><other-dynamics>più </other-dynamics><f/></dynamics></direction-type></direction>
+  <note><pitch><step>B</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+  <note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+  <note><pitch><step>D</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+  <note><pitch><step>E</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+</measure>
+<measure number="4">
+  <note><pitch><step>D</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+  <note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+  <note><pitch><step>B</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+  <note><pitch><step>A</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+  <direction placement="below"><direction-type><wedge type="stop" number="1"/></direction-type></direction>
+  <backup><duration>8</duration></backup>
+  <direction placement="below"><direction-type><wedge type="diminuendo" number="1"/></direction-type></direction>
+  <forward><duration>8</duration></forward>
+</measure>
+<measure number="5">
+  <direction placement="below"><direction-type><dynamics><other-dynamics>dolce</other-dynamics></dynamics></direction-type></direction>
+  <note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+  <note><pitch><step>B</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+  <direction placement="below"><direction-type><dynamics><other-dynamics>sff</other-dynamics></dynamics></direction-type></direction>
+  <note><pitch><step>D</step><octave>5</octave></pitch><duration>8</duration><voice>1</voice><type>half</type></note>
+</measure>
+<measure number="6">
+  <direction placement="below"><direction-type><dynamics><fz/></dynamics></direction-type></direction>
+  <note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+  <direction placement="below"><direction-type><dynamics><rf/></dynamics></direction-type></direction>
+  <note><pitch><step>B</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+  <direction placement="below"><direction-type><dynamics><sfp/></dynamics></direction-type></direction>
+  <note><pitch><step>A</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+  <direction placement="below"><direction-type><dynamics><sffz/></dynamics></direction-type></direction>
+  <note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+</measure>
+<measure number="7">
+  <direction placement="below"><direction-type><dynamics><f/><pp/></dynamics></direction-type></direction>
+  <note><pitch><step>A</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>half</type></note>
+  <note><pitch><step>B</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>half</type></note>
+</measure>
+<measure number="8">
+  <direction placement="below"><direction-type><words>Second verse, the first line of it,
+</words><words>the second line of it goes here,
+</words><words>and a third line follows after,
+</words><words>and the fourth line ends the verse.
+</words></direction-type></direction>
+  <note><pitch><step>C</step><octave>5</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>
+</measure>
+<measure number="9">
+  <direction placement="below"><direction-type><words>A footnote long enough to be wrapped onto further lines, rather than widen its bar out of all proportion to the music that stands over it.</words></direction-type></direction>
+  <note><pitch><step>B</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>
+</measure>
+<measure number="10">
+  <note><pitch><step>C</step><octave>5</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>
+  <barline location="right"><bar-style>light-heavy</bar-style></barline>
+</measure>
+</part>
+</score-partwise>

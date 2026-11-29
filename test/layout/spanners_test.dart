@@ -1348,6 +1348,46 @@ void main() {
       );
     });
 
+    test('a hairpin starts after the words of the dynamic at its start, and '
+        'the words come down onto its line with the sign', () {
+      final notes = scoreOf([
+        [chordOf(1, 'G4'), for (var id = 2; id < 5; id++) chordOf(id, 'A3')],
+      ]);
+      final column = notes.measures.first;
+      final marked = notes.copyWith(
+        measures: notes.measures.replaceAt(
+          0,
+          column.withStaff(
+            column.staves.first.copyWith(
+              directions: Seq(const [
+                DynamicMark(Moment.zero, Dynamic.p, after: 'sempre'),
+              ]),
+            ),
+          ),
+        ),
+      );
+      final score = withSpanner(
+        marked,
+        const Hairpin(crescendo: true),
+        pointAt(marked, 0, Moment.zero),
+        pointAt(marked, 0, at(3, 4)),
+      );
+      final system = SheetLayout.oneLine(score, text: text).systemAt(0);
+      final p = dynamicOf(system, Glyph.dynamicPiano);
+      final words = textsOf(system, 'sempre').single;
+      final hairpin = linesOf(system, owner: spanner).toList();
+
+      expect(words.origin.y, closeTo(p.origin.y, 1e-9));
+      expect(
+        middleOf(hairpin, start: true),
+        closeTo(p.origin.y + middle, 1e-9),
+      );
+      expect(
+        hairpin.map((line) => line.from.x).reduce(min),
+        greaterThan(words.bounds.right),
+      );
+    });
+
     test('a hairpin moves the dynamic beside it and leaves an equal dynamic '
         'of another bar where it is', () {
       // Both p's are under a G4 on their bar's first beat. Only the second
