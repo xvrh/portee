@@ -687,7 +687,11 @@ TempoMark tempoAt(TempoMark tempo, Moment offset) => TempoMark(
 /// [direction] at [offset] in its bar.
 StaffDirection directionAt(StaffDirection direction, Moment offset) =>
     switch (direction) {
-      DynamicMark(:final level) => DynamicMark(offset, level),
+      DynamicMark(:final level, :final above) => DynamicMark(
+        offset,
+        level,
+        above: above,
+      ),
       TextMark(:final text, :final above) => TextMark(
         offset,
         text,

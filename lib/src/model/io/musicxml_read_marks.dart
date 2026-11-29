@@ -57,7 +57,10 @@ extension on _BarReader {
             anchor,
           );
         case 'wedge' when kind == 'crescendo' || kind == 'diminuendo':
-          final hairpin = Hairpin(crescendo: kind == 'crescendo');
+          final hairpin = Hairpin(
+            crescendo: kind == 'crescendo',
+            above: direction.getAttribute('placement') == 'above',
+          );
           part.start(name, number, hairpin, anchor);
         case 'octave-shift' when kind == 'up' || kind == 'down':
           part.start(
@@ -85,7 +88,9 @@ extension on _BarReader {
               .nonNulls
               .firstOrNull;
           if (level != null) {
-            directions.add((staff: staff, direction: DynamicMark(at, level)));
+            final above = direction.getAttribute('placement') == 'above';
+            final mark = DynamicMark(at, level, above: above);
+            directions.add((staff: staff, direction: mark));
           }
       }
     }

@@ -175,7 +175,7 @@ SystemLayout assembleSystem(
     'assembly draws inside the band its plan reserved',
   );
   return SystemLayout(
-    drawables: drawables,
+    drawables: alignChordSymbols(drawables),
     bars: [
       for (final (index, unit) in units.indexed)
         ..._placedBars(unit, frames[index]),

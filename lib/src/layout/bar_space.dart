@@ -253,7 +253,34 @@ final class Skyline {
     Side.below => freeBelow(left, right) + gap - box.top,
   };
 
-  /// How far the outline reaches above the top line. Never negative.
+  /// The least room from this staff's bottom line to the top line of the
+  /// staff [under] it at which what the two draw does not overlap. Only
+  /// what stands over one another adds up.
+  double meets(Skyline under) {
+    final highest = under.above;
+    var room = math.max(below, highest);
+    List<Box>? over;
+    for (final box in _boxes) {
+      // A box that could not raise the room even under the highest one there
+      // is skipped, as are all that stay on the staff.
+      if (box.bottom <= staffHeight ||
+          box.bottom - staffHeight + highest <= room) {
+        continue;
+      }
+      over ??= [
+        for (final other in under._boxes)
+          if (other.top < 0) other,
+      ];
+      for (final other in over) {
+        if (_meets(other, box.left - _aside, box.right + _aside)) {
+          room = math.max(room, box.bottom - staffHeight - other.top);
+        }
+      }
+    }
+    return room;
+  }
+
+  /// How far above the top line the outline reaches. Never negative.
   double get above {
     var top = 0.0;
     for (final box in _boxes) {
@@ -271,6 +298,10 @@ final class Skyline {
     return bottom - staffHeight;
   }
 }
+
+/// How near two boxes of neighbouring staves may stand side by side before
+/// one counts as over the other.
+const double _aside = 0.5;
 
 bool _meets(Box box, double left, double right) =>
     box.left <= right && box.right >= left;
