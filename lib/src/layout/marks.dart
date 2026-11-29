@@ -1139,10 +1139,13 @@ List<BarItem> _place(
   return row.items(mark.slice, staff, x, dy);
 }
 
-/// The dynamics and then the text marks of one staff at their slices, each
-/// kind in stored order, on their stored side. A dynamic has its
-/// `opticalCenter` under the middle of a notehead on the slice, and text
-/// starts at the slice line. An empty text draws nothing.
+/// The directions of one staff at their slices, the dynamics first, then
+/// the text marks, then the chord symbols, each kind in stored order.
+/// Dynamics have their `opticalCenter` under the middle of a notehead on the
+/// slice. Dynamics and text marks go on their stored side and chord symbols
+/// above, the last two starting at the slice line. A chord symbol's
+/// accidentals are `csym` glyphs, and its root and bass are spelled as
+/// `style.chordSymbols` asks. An empty text draws nothing.
 List<BarItem> directionItems(
   BarDirections directions,
   Skyline skyline, {
@@ -1150,64 +1153,122 @@ List<BarItem> directionItems(
   required List<double> xs,
 }) => [
   for (final mark in directions._staves[staff])
-    if (mark.row.ink != InkRole.chordSymbol)
-      ..._place(mark, skyline, staff: staff, xs: xs, left: 0),
+    ..._place(mark, skyline, staff: staff, xs: xs, left: 0),
 ];
 
-/// The chord symbols of one staff, above it and starting at their slice
-/// lines. A chord symbol's accidentals are `csym` glyphs, and its root and
-/// bass are spelled as `style.chordSymbols` asks.
-List<BarItem> chordSymbolItems(
-  BarDirections directions,
-  Skyline skyline, {
-  required int staff,
-  required List<double> xs,
-}) => [
-  for (final mark in directions._staves[staff])
-    if (mark.row.ink == InkRole.chordSymbol)
-      ..._place(mark, skyline, staff: staff, xs: xs, left: 0),
-];
+/// One chord symbol as drawn, or the stack of those on one slice.
+typedef _Symbol = ({List<int> parts, Box box, double baseline, StaffId? staff});
 
-/// How far each chord symbol of a system moves up to stand on the baseline of
-/// the highest one of its staff, but never past the highest top there, which a
-/// taller symbol stops at. [bars] are the system's units in order, null for a
-/// multi-measure rest, and the result takes a bar's index in them and one of
-/// its items. Chord symbols stacked on one slice move as one.
-double Function(int, BarItem) alignChordSymbols(List<List<BarItem>?> bars) {
-  final stacks = <(int, int, int), ({double baseline, double top})>{};
-  for (final (index, bar) in bars.indexed) {
-    for (final item in bar ?? const <BarItem>[]) {
-      final drawable = item.drawable;
-      if (drawable.ink != InkRole.chordSymbol) {
-        continue;
-      }
-      final key = (index, item.staff, item.slice);
-      final stack = stacks[key] ?? (baseline: double.infinity, top: 0.0);
-      stacks[key] = (
-        baseline: drawable is TextDraw
-            ? math.min(stack.baseline, drawable.origin.y)
-            : stack.baseline,
-        top: math.min(stack.top, drawable.bounds.top),
-      );
-    }
+/// [drawables] with the chord symbols of each staff raised to the baseline of
+/// the highest one there, each where nothing stands in its way, and none past
+/// the highest top.
+List<Drawable> alignChordSymbols(List<Drawable> drawables) {
+  final symbols = _chordSymbols(drawables);
+  if (symbols.length < 2) {
+    return drawables;
   }
-  final lines = <int, ({double baseline, double top})>{};
-  for (final MapEntry(key: (_, staff, _), value: stack) in stacks.entries) {
-    final line = lines[staff] ?? stack;
-    lines[staff] = (
-      baseline: math.min(line.baseline, stack.baseline),
-      top: math.min(line.top, stack.top),
+  final lines = <StaffId?, ({double baseline, double top})>{};
+  for (final symbol in symbols) {
+    final line = lines[symbol.staff];
+    lines[symbol.staff] = (
+      baseline: math.min(line?.baseline ?? symbol.baseline, symbol.baseline),
+      top: math.min(line?.top ?? symbol.box.top, symbol.box.top),
     );
   }
-  return (bar, item) {
-    final stack = stacks[(bar, item.staff, item.slice)];
-    if (stack == null) {
-      return 0;
+  final columns = _columns(drawables);
+  final aligned = List.of(drawables);
+  for (final symbol in symbols) {
+    final line = lines[symbol.staff]!;
+    final rise = symbol.baseline - symbol.box.top;
+    final up = math.max(line.baseline, line.top + rise) - symbol.baseline;
+    if (up < 0 && _clearAbove(symbol, up, columns)) {
+      for (final part in symbol.parts) {
+        aligned[part] = drawables[part].shift(0, up);
+      }
     }
-    final line = lines[item.staff]!;
-    final rise = stack.baseline - stack.top;
-    return math.max(line.baseline, line.top + rise) - stack.baseline;
-  };
+  }
+  return aligned;
+}
+
+/// The chord symbols of [drawables]: the parts of one staff that touch, side
+/// by side or stacked.
+List<_Symbol> _chordSymbols(List<Drawable> drawables) {
+  final parts =
+      <int>[
+        for (final (index, drawable) in drawables.indexed)
+          if (drawable.ink == InkRole.chordSymbol) index,
+      ]..sort(
+        (a, b) => drawables[a].bounds.left.compareTo(drawables[b].bounds.left),
+      );
+  final symbols = <_Symbol>[];
+  final open = <StaffId?, int>{};
+  for (final part in parts) {
+    final drawable = drawables[part];
+    final baseline = drawable is TextDraw ? drawable.origin.y : double.infinity;
+    final at = open[drawable.staff];
+    final last = at == null ? null : symbols[at];
+    if (last != null && drawable.bounds.left - last.box.right < _partReach) {
+      symbols[at!] = (
+        parts: last.parts..add(part),
+        box: last.box.union(drawable.bounds),
+        baseline: math.min(last.baseline, baseline),
+        staff: last.staff,
+      );
+    } else {
+      open[drawable.staff] = symbols.length;
+      symbols.add((
+        parts: [part],
+        box: drawable.bounds,
+        baseline: baseline,
+        staff: drawable.staff,
+      ));
+    }
+  }
+  return symbols;
+}
+
+/// Parts of one chord symbol stand nearer than this, and two symbols farther.
+const double _partReach = 0.4;
+
+const double _columnWidth = 8;
+
+/// What a chord symbol may not move onto, by the columns it lies over.
+Map<int, List<Box>> _columns(List<Drawable> drawables) {
+  final columns = <int, List<Box>>{};
+  for (final drawable in drawables) {
+    if (drawable.ink == InkRole.chordSymbol ||
+        drawable.ink == InkRole.barline ||
+        drawable.ink == InkRole.brace) {
+      continue;
+    }
+    final box = drawable.bounds;
+    for (
+      var x = box.left ~/ _columnWidth;
+      x <= box.right ~/ _columnWidth;
+      x++
+    ) {
+      (columns[x] ??= []).add(box);
+    }
+  }
+  return columns;
+}
+
+/// Whether nothing stands where [symbol] would pass moving [up].
+bool _clearAbove(_Symbol symbol, double up, Map<int, List<Box>> columns) {
+  final left = symbol.box.left - _markGap;
+  final right = symbol.box.right + _markGap;
+  final top = symbol.box.top + up - _markGap;
+  for (var x = left ~/ _columnWidth; x <= right ~/ _columnWidth; x++) {
+    for (final box in columns[x] ?? const <Box>[]) {
+      if (box.left < right &&
+          box.right > left &&
+          box.top < symbol.box.top &&
+          box.bottom > top) {
+        return false;
+      }
+    }
+  }
+  return true;
 }
 
 String _bpm(double bpm) =>

@@ -505,11 +505,6 @@ BarLayout layoutBar(
           label: label,
           style: style,
         );
-  // Chord symbols are the outermost marks, so that a system can raise them
-  // all to one line.
-  for (final (staff, skyline) in skylines.indexed) {
-    items.addAll(chordSymbolItems(directions, skyline, staff: staff, xs: xs));
-  }
   return BarLayout(
     measure: column.id,
     number: view.number,
@@ -531,7 +526,7 @@ BarLayout layoutBar(
     lead: lead,
     slices: holding(slices, _tieReach(ties, slices.length)),
     markRoom: math.max(markRoom, _markRoom(items)),
-    staves: _staves(view, skylines, heads, items, spanners),
+    staves: _staves(view, skylines, heads, items, spanners, style),
     items: items,
     heads: heads,
     edges: edges,
@@ -568,6 +563,7 @@ List<BarStaff> _staves(
   BarHeads heads,
   List<BarItem> items,
   List<SpannerPiece> spanners,
+  EngravingStyle style,
 ) => [
   for (final (staff, staffView) in view.staves.indexed)
     _staffOf(
@@ -575,7 +571,7 @@ List<BarStaff> _staves(
       staff,
       skylines,
       heads,
-      moved: _movedReach(staff, items, spanners),
+      moved: _movedReach(staff, items, spanners, style),
     ),
 ];
 
@@ -591,8 +587,8 @@ BarStaff _staffOf(
   return (
     staff: view.source.staff,
     lines: _linesOf(view),
-    above: math.max(skyline.above, reach.above),
-    below: math.max(skyline.below, reach.below),
+    above: [skyline.above, reach.above, moved.above].reduce(math.max),
+    below: [skyline.below, reach.below, moved.below].reduce(math.max),
     meetsNext: staff + 1 < skylines.length
         ? _meetsNext(staff, skylines, heads)
         : 0,
@@ -624,20 +620,31 @@ double _meetsNext(int staff, List<Skyline> skylines, BarHeads heads) {
 }
 
 /// How far the marks of [staff] that a system may move away from it, the
-/// dynamics, hairpins and chord symbols, reach past it on each side.
+/// dynamics, hairpins and chord symbols, reach past it on each side. A
+/// dynamic counts with all it may need on the line of another one.
 ({double above, double below}) _movedReach(
   int staff,
   List<BarItem> items,
   List<SpannerPiece> spanners,
+  EngravingStyle style,
 ) {
+  late final line = dynamicLineRoom(style.font);
   var top = 0.0;
   var bottom = staffHeight;
   for (final item in items) {
-    final ink = item.drawable.ink;
-    if (item.staff == staff &&
-        (ink == InkRole.dynamics || ink == InkRole.chordSymbol)) {
-      top = math.min(top, item.drawable.bounds.top);
-      bottom = math.max(bottom, item.drawable.bounds.bottom);
+    final drawable = item.drawable;
+    if (item.staff != staff) {
+      continue;
+    }
+    if (drawable is GlyphDraw && drawable.ink == InkRole.dynamics) {
+      final middle = drawable.origin.y + dynamicMiddle(style.font);
+      if (middle < 0) {
+        top = math.min(top, middle - line.rise);
+      } else {
+        bottom = math.max(bottom, middle + line.depth);
+      }
+    } else if (drawable.ink == InkRole.chordSymbol) {
+      top = math.min(top, drawable.bounds.top);
     }
   }
   for (final piece in spanners) {

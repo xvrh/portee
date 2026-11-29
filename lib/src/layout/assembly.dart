@@ -75,7 +75,7 @@ SystemLayout assembleSystem(
     }
   }
 
-  final aligned = _alignMarks([
+  final aligned = alignDynamics([
     for (final (index, unit) in units.indexed)
       if (unit case SingleBar(:final bar))
         (of: bar, frame: frames[index])
@@ -98,7 +98,7 @@ SystemLayout assembleSystem(
         singles.add((bar: bar, frame: frame));
         for (final item in bar.items) {
           final placed = frame.place(item);
-          final down = aligned.shift(index, item);
+          final down = aligned.dynamicShift(index, item);
           final drawable = down == 0 ? placed : placed.shift(0, down);
           drawables.add(drawable);
           final at = bar.slices[item.slice].at;
@@ -175,7 +175,7 @@ SystemLayout assembleSystem(
     'assembly draws inside the band its plan reserved',
   );
   return SystemLayout(
-    drawables: drawables,
+    drawables: alignChordSymbols(drawables),
     bars: [
       for (final (index, unit) in units.indexed)
         ..._placedBars(unit, frames[index]),
@@ -187,23 +187,6 @@ SystemLayout assembleSystem(
     width: plan.width,
     height: plan.height,
     signatures: signatures.placed,
-  );
-}
-
-/// The line of each hairpin of a system, and how far each of its dynamics
-/// and chord symbols moves down to stand on its line.
-({
-  Map<SpannerOwner, double> hairpins,
-  double Function(int, BarItem) shift,
-})
-_alignMarks(List<Framed<BarLayout>?> bars, {required EngravingStyle style}) {
-  final dynamics = alignDynamics(bars, style: style);
-  final chords = alignChordSymbols([for (final bar in bars) bar?.of.items]);
-  return (
-    hairpins: dynamics.hairpins,
-    shift: (bar, item) => item.drawable.ink == InkRole.chordSymbol
-        ? chords(bar, item)
-        : dynamics.dynamicShift(bar, item),
   );
 }
 

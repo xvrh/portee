@@ -133,4 +133,83 @@ void main() {
       greaterThan(system.staves.single.top + 4),
     );
   });
+
+  test('a dynamic moved onto the line of another stays inside the system', () {
+    String dynamic(String level, String placement) =>
+        _direction('<dynamics><$level/></dynamics>', placement: placement);
+    for (final placement in ['above', 'below']) {
+      final wedge = _direction(
+        '<wedge type="crescendo"/>',
+        placement: placement,
+      );
+      final stop = _direction('<wedge type="stop"/>');
+      final soft = dynamic('p', placement);
+      final loud = dynamic('f', placement);
+
+      final system = _layout([
+        [
+          '${_note('B4')}${_note('B4')}',
+          '$soft$wedge${_note('E6')}$loud${_note('B4')}$stop',
+        ],
+        ['$soft$wedge${_note('C5')}$loud${_note('E5')}$stop'],
+      ]);
+
+      for (final mark in _of(system, InkRole.dynamics)) {
+        expect(mark.bounds.top, greaterThanOrEqualTo(0), reason: placement);
+        expect(mark.bounds.bottom, lessThanOrEqualTo(system.height));
+      }
+    }
+  });
+
+  test('a slur across bars keeps clear of the next staff, which it reaches '
+      'past its own bar', () {
+    String slurred(String pitch, String slur) => _note(pitch).replaceFirst(
+      '</note>',
+      '<notations><slur $slur/></notations></note>',
+    );
+    final start = slurred('E3', 'type="start" placement="below"');
+    final stop = slurred('E3', 'type="stop"');
+    const rest = '<note><rest/><duration>4</duration><type>whole</type></note>';
+    final system = _layout([
+      [
+        '$start${_note('B4')}',
+        '${_note('B4')}${_note('B4')}',
+        '${_note('B4')}$stop',
+      ],
+      [rest, '${_note('E6')}${_note('E6')}', rest],
+    ]);
+    final slur = _of(system, InkRole.slur).single.bounds;
+    final lower = system.drawables.where(
+      (drawable) => drawable.staff == system.staves.last.staff,
+    );
+
+    expect(
+      lower.where((drawable) => _overlap(drawable.bounds, slur)),
+      isEmpty,
+    );
+  });
+
+  test('a volta stays outside the chord symbols under it', () {
+    const start =
+        '<barline location="left"><ending number="1" type="start"/></barline>';
+    const stop =
+        '<barline location="right"><ending number="1" type="stop"/></barline>';
+    final chords = '${_chord('C')}${_note('B4')}${_chord('G')}${_note('B4')}';
+    final system = _layout([
+      [
+        '${_note('B4')}${_note('B4')}',
+        '$start${_note('C6')}${_note('C6')}',
+        '$chords$stop',
+      ],
+    ]);
+    final volta = _of(system, InkRole.volta);
+
+    for (final symbol in _of(system, InkRole.chordSymbol)) {
+      expect(
+        volta.where((part) => _overlap(part.bounds, symbol.bounds)),
+        isEmpty,
+      );
+    }
+    expect(volta, isNotEmpty);
+  });
 }

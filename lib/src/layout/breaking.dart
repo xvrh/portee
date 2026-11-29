@@ -11,11 +11,14 @@ import 'dart:math' as math;
 import '../model/model.dart';
 
 import 'bar_layout.dart';
+import 'bar_space.dart';
 import 'chords.dart';
+import 'drawable.dart';
 import 'geometry.dart';
 import 'lyrics.dart';
 import 'signatures.dart';
 import 'spacing.dart';
+import 'spanners.dart';
 import 'style.dart';
 import 'text.dart';
 
@@ -735,5 +738,59 @@ double _met(SystemSpec spec, int upper) {
     room = math.max(room, over + bars.last[lower].above);
     room = math.max(room, bars.last[upper].below + under);
   }
+  return math.max(room, _spanned(spec.units, upper));
+}
+
+/// The room the lines and curves of [upper] and the staff under it need past
+/// what their bars reserved. A system draws one that crosses barlines at the
+/// height of its farthest bar, and a glissando reserves nothing.
+double _spanned(List<BreakUnit> units, int upper) {
+  final farthest = <SpannerOwner, double>{};
+  for (final unit in units) {
+    for (final bar in unit.bars) {
+      for (final piece in bar.spanners) {
+        final staff = piece.from.staff;
+        if (staff == upper || staff == upper + 1) {
+          final reach = _reachToward(piece, below: staff == upper);
+          farthest[piece.owner] = math.max(farthest[piece.owner] ?? 0, reach);
+        }
+      }
+    }
+  }
+  if (farthest.isEmpty) {
+    return 0;
+  }
+  var room = 0.0;
+  for (final unit in units) {
+    for (final bar in unit.bars) {
+      for (final piece in bar.spanners) {
+        final staff = piece.from.staff;
+        if (staff != upper && staff != upper + 1) {
+          continue;
+        }
+        final most = farthest[piece.owner]!;
+        final below = staff == upper;
+        if (piece.kind is Glissando ||
+            most > _reachToward(piece, below: below)) {
+          final other = unit.staves[below ? upper + 1 : upper];
+          room = math.max(room, most + (below ? other.above : other.below));
+        }
+      }
+    }
+  }
   return room;
+}
+
+/// How far [piece] reaches past its staff, below it or above.
+double _reachToward(SpannerPiece piece, {required bool below}) {
+  final glissando = piece.kind is Glissando;
+  if (!glissando && (piece.side == Side.below) != below) {
+    return 0;
+  }
+  final edge = !glissando
+      ? piece.limit
+      : below
+      ? math.max(piece.from.dy, piece.until.dy)
+      : math.min(piece.from.dy, piece.until.dy);
+  return math.max(0, below ? edge - staffHeight : -edge);
 }
