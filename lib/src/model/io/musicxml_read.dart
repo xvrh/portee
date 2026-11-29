@@ -3,6 +3,8 @@
 /// XML. Internal to the package.
 library;
 
+import 'dart:math';
+
 import 'package:xml/xml.dart';
 
 import '../events.dart';
@@ -22,8 +24,9 @@ part 'musicxml_read_marks.dart';
 part 'musicxml_read_notes.dart';
 
 /// Reads the `score-partwise` element [root] into records, minting every id.
-/// Throws `ScoreFormatException` at the first element that breaks a rule the
-/// model keeps.
+/// What the model cannot hold is approximated and warned about. Throws
+/// `ScoreFormatException` only for a document with no music, or one too large
+/// to hold.
 DocumentRecord readDocument(XmlElement root) {
   final ids = Ids();
   final warnings = <ImportWarning>[];
@@ -44,41 +47,20 @@ DocumentRecord readDocument(XmlElement root) {
           const <XmlElement>[]) {
     declared.putIfAbsent(scorePart.getAttribute('id'), () => scorePart);
   }
-  final elements = root.findElements('part').toList();
-  if (elements.isEmpty) {
-    Source(root).missing('part');
-  }
+  final playing = _partsWithMusic(root, warnings);
   final printed = <NoteId, bool>{};
   final statesBeams =
       supports('beam') ||
       root.descendantElements.any((element) => element.name.local == 'beam');
   final joins = statesBeams ? <EventId, bool>{} : null;
-  final readers = <_PartReader>[];
-  for (final element in elements) {
-    final id = element.getAttributeNode('id') ?? Source(element).missing('@id');
-    final scorePart =
-        declared[id.value] ?? Source(id).refuse('no score-part ${id.value}');
-    final measures = element.findElements('measure').toList();
-    final bars = readers.firstOrNull?.measures.length;
-    if (measures.isEmpty && bars == null) {
-      Source(element).missing('measure');
-    }
-    if (bars != null && measures.length != bars) {
-      Source(element).refuse(
-        'has ${measures.length} bars where the first part has $bars',
-      );
-    }
-    readers.add(
-      _header(
-        scorePart,
-        measures,
-        ids: ids,
-        printed: printed,
-        joins: joins,
-        warnings: warnings,
-      ),
-    );
-  }
+  final readers = _headers(
+    playing,
+    declared,
+    ids: ids,
+    printed: printed,
+    joins: joins,
+    warnings: warnings,
+  );
   final staffBars =
       readers.fold(0, (staves, reader) => staves + reader.staves.length) *
       readers.first.measures.length;
@@ -109,6 +91,82 @@ DocumentRecord readDocument(XmlElement root) {
     ids: ids,
     warnings: warnings,
   );
+}
+
+/// A reader per part, each with its `<score-part>`, and as many measures as
+/// the longest part has.
+List<_PartReader> _headers(
+  List<({XmlElement element, List<XmlElement> measures})> parts,
+  Map<String?, XmlElement> declared, {
+  required Ids ids,
+  required Map<NoteId, bool> printed,
+  required Map<EventId, bool>? joins,
+  required List<ImportWarning> warnings,
+}) {
+  final bars = parts.fold(0, (most, part) => max(most, part.measures.length));
+  final readers = <_PartReader>[];
+  for (final (index, (:element, :measures)) in parts.indexed) {
+    final id = element.getAttribute('id');
+    if (declared[id] == null) {
+      warnings.add(
+        Source(element)
+            .warning('no score-part ${id ?? 'id'}; matched by place'),
+      );
+    }
+    if (measures.length < bars) {
+      warnings.add(
+        Source(element).warning(
+          'has ${measures.length} bars where another part has $bars; the '
+          'missing bars are empty',
+        ),
+      );
+    }
+    readers.add(
+      _header(
+        declared[id] ?? declared.values.elementAtOrNull(index) ?? element,
+        [
+          ...measures,
+          for (var bar = measures.length; bar < bars; bar++)
+            XmlElement(const XmlName.parts('measure')),
+        ],
+        ids: ids,
+        printed: printed,
+        joins: joins,
+        warnings: warnings,
+      ),
+    );
+  }
+  return readers;
+}
+
+/// The `<part>`s with measures, with them.
+List<({XmlElement element, List<XmlElement> measures})> _partsWithMusic(
+  XmlElement root,
+  List<ImportWarning> warnings,
+) {
+  final elements = root.findElements('part').toList();
+  if (elements.isEmpty) {
+    Source(root).missing('part');
+  }
+  final parts = [
+    for (final element in elements)
+      (element: element, measures: element.findElements('measure').toList()),
+  ];
+  final playing = [
+    for (final part in parts)
+      if (part.measures.isNotEmpty) part,
+  ];
+  if (playing.isEmpty) {
+    Source(elements.first).missing('measure');
+  }
+  for (final part in parts) {
+    if (part.measures.isEmpty) {
+      warnings.add(
+        Source(part.element).warning('a part with no measures; left out'),
+      );
+    }
+  }
+  return playing;
 }
 
 ScoreMeta _meta(XmlElement root) {
@@ -261,46 +319,20 @@ _PartReader _header(
   required Map<EventId, bool>? joins,
   required List<ImportWarning> warnings,
 }) {
-  final name =
-      scorePart.getElement('part-name') ??
-      Source(scorePart).missing('part-name');
+  final name = scorePart.getElement('part-name');
+  if (name == null) {
+    warnings.add(Source(scorePart).warning('no part-name; left blank'));
+  }
   final midi = scorePart.findElements('midi-instrument').toList();
   final program = switch (midi.firstOrNull?.getElement('midi-program')) {
-    final element? => _midiNumber(element, most: 128),
+    final element? => _midiNumber(warnings, element, most: 128) ?? 0,
     null => 0,
   };
   final bank = switch (midi.firstOrNull?.getElement('midi-bank')) {
-    final element? => _midiNumber(element),
+    final element? => _midiNumber(warnings, element) ?? 0,
     null => 0,
   };
-  final keys = {
-    for (final instrument in midi)
-      if (instrument.getElement('midi-unpitched') case final element?)
-        instrument.getAttribute('id'): _midiNumber(element, most: 128),
-  };
-  final kit = <_KitDrum>[];
-  for (final instrument in scorePart.findElements('score-instrument')) {
-    final id = instrument.getAttribute('id');
-    final midiKey = keys[id];
-    if (midiKey == null) {
-      continue;
-    }
-    final drumName = instrument.getElement('instrument-name');
-    kit.add(
-      _KitDrum(id: id, name: drumName?.innerText ?? '', midiKey: midiKey),
-    );
-    final problem = instrumentProblem(
-      Instrument(
-        key: '',
-        program: program,
-        bank: bank,
-        drums: [for (final drum in kit) drum.sound],
-      ),
-    );
-    if (problem != null) {
-      Source(drumName ?? instrument).refuse(problem);
-    }
-  }
+  final kit = _kit(warnings, scorePart, midi);
   if (kit.isEmpty) {
     final notes = measures.expand((measure) => measure.findElements('note'));
     final unpitched = notes
@@ -309,7 +341,7 @@ _PartReader _header(
     if (unpitched != null &&
         !notes.any((note) => note.getElement('pitch') != null)) {
       kit.add(
-        _KitDrum(id: null, name: name.innerText, midiKey: _woodBlock),
+        _KitDrum(id: null, name: name?.innerText ?? '', midiKey: _woodBlock),
       );
       warnings.add(
         Source(scorePart).warning(
@@ -322,31 +354,26 @@ _PartReader _header(
   Iterable<XmlElement> attributes(String name) => measures
       .expand((measure) => measure.findElements('attributes'))
       .expand((attributes) => attributes.findElements(name));
-  int? count;
-  for (final staves in attributes('staves')) {
-    final stated = integerOf(staves.innerText);
-    if (stated == null || stated < 1 || stated > 99) {
-      Source(staves).refuse('a part has 1 to 99 staves');
-    }
-    if (count != null && stated != count) {
-      Source(staves).refuse('a part keeps one staff count');
-    }
-    count = stated;
-  }
-  final staves = count ?? 1;
-
+  final staves = _staffCount(warnings, attributes('staves'));
   final lines = List.filled(staves, 5);
   final lined = <int>{};
   List<Pitch>? strings;
   for (final details in attributes('staff-details')) {
-    final staff = _staffNumber(details.getAttributeNode('number'), staves);
+    final staff = _staffNumber(
+      warnings,
+      details.getAttributeNode('number'),
+      staves,
+    );
     final staffLines = details.getElement('staff-lines');
     if (staffLines != null && lined.add(staff)) {
       final stated = integerOf(staffLines.innerText);
       if (stated == null || stated < 1) {
-        Source(staffLines).refuse('a staff has 1 or more lines');
+        warnings.add(
+          Source(staffLines).warning('a staff has 1 or more lines; drawn as 5'),
+        );
+      } else {
+        lines[staff] = stated;
       }
-      lines[staff] = stated;
     }
     final tunings = details.findElements('staff-tuning').toList();
     if (strings == null && tunings.isNotEmpty) {
@@ -355,8 +382,7 @@ _PartReader _header(
           (integerOf(tuning.getAttribute('line')) ?? i + 1, tuning),
       ], (a, b) => a.$1 - b.$1);
       strings = [
-        for (final (_, tuning) in byLine)
-          _soundingPitch(tuning, prefix: 'tuning-'),
+        for (final (_, tuning) in byLine) ?_tuning(warnings, tuning),
       ];
     }
   }
@@ -367,13 +393,13 @@ _PartReader _header(
   final shown = {
     for (final details in attributes('staff-details'))
       if (details.getAttribute('print-object') == 'yes')
-        _staffNumber(details.getAttributeNode('number'), staves),
+        _staffNumber(warnings, details.getAttributeNode('number'), staves),
   };
   final unprinted = {
     for (final attributes in measures.first.findElements('attributes'))
       for (final details in attributes.findElements('staff-details'))
         if (details.getAttribute('print-object') == 'no')
-          _staffNumber(details.getAttributeNode('number'), staves),
+          _staffNumber(warnings, details.getAttributeNode('number'), staves),
   }.difference(shown);
 
   Interval? transposition;
@@ -384,7 +410,7 @@ _PartReader _header(
     if (child.name.local == 'attributes') {
       transposition ??= child
           .findElements('transpose')
-          .map(_interval)
+          .map((transpose) => _interval(warnings, transpose))
           .firstOrNull;
     }
   }
@@ -396,7 +422,7 @@ _PartReader _header(
     measures: measures,
     id: PartId(ids.take()),
     staves: [for (var i = 0; i < staves; i++) StaffId(ids.take())],
-    name: name.innerText,
+    name: name?.innerText ?? '',
     shortName: scorePart.getElement('part-abbreviation')?.innerText ?? '',
     program: program,
     bank: bank,
@@ -409,22 +435,101 @@ _PartReader _header(
   );
 }
 
+/// The drums the part's instruments declare, each named once.
+List<_KitDrum> _kit(
+  List<ImportWarning> warnings,
+  XmlElement scorePart,
+  List<XmlElement> midi,
+) {
+  final keys = {
+    for (final instrument in midi)
+      if (instrument.getElement('midi-unpitched') case final element?)
+        instrument.getAttribute('id'): _midiNumber(
+          warnings,
+          element,
+          most: 128,
+        ),
+  };
+  final kit = <_KitDrum>[];
+  for (final instrument in scorePart.findElements('score-instrument')) {
+    final id = instrument.getAttribute('id');
+    final midiKey = keys[id];
+    if (midiKey == null) {
+      continue;
+    }
+    final drumName = instrument.getElement('instrument-name');
+    final stated = drumName?.innerText ?? '';
+    var name = stated;
+    for (var n = 2; kit.any((drum) => drum.name == name); n++) {
+      name = '$stated $n';
+    }
+    if (name != stated) {
+      warnings.add(
+        Source(drumName ?? instrument).warning(
+          'the kit names $stated twice; this one is $name',
+        ),
+      );
+    }
+    kit.add(_KitDrum(id: id, name: name, midiKey: midiKey));
+  }
+  return kit;
+}
+
+/// The part's staff count: the most any `<staves>` states from 1 to 99.
+int _staffCount(List<ImportWarning> warnings, Iterable<XmlElement> stated) {
+  int? count;
+  for (final staves in stated) {
+    final value = integerOf(staves.innerText);
+    if (value == null || value < 1 || value > 99) {
+      warnings.add(
+        Source(staves).warning('a part has 1 to 99 staves; left out'),
+      );
+      continue;
+    }
+    if (count != null && value != count) {
+      warnings.add(
+        Source(staves).warning(
+          'a part keeps one staff count; the larger is kept',
+        ),
+      );
+    }
+    count = count == null ? value : max(count, value);
+  }
+  return count ?? 1;
+}
+
+/// A string's pitch, or null when no MIDI key plays it.
+Pitch? _tuning(List<ImportWarning> warnings, XmlElement tuning) {
+  final pitch = _pitch(warnings, tuning, prefix: 'tuning-');
+  if (pitchProblem(pitch) case final problem?) {
+    warnings.add(Source(tuning).warning('$problem; the string is left out'));
+    return null;
+  }
+  return pitch;
+}
+
 /// General MIDI's high wood block: a part's unpitched notes play it when
 /// the file names no drum for them, as a rhythm exercise does.
 const _woodBlock = 76;
 
-/// A MIDI number written from 1, as the model's number from 0.
-int _midiNumber(XmlElement element, {int? most}) {
+/// A MIDI number written from 1, as the model's number from 0, or null when
+/// the file writes none in range.
+int? _midiNumber(
+  List<ImportWarning> warnings,
+  XmlElement element, {
+  int? most,
+}) {
   final value = integerOf(element.innerText);
   if (value == null || value < 1 || (most != null && value > most)) {
-    Source(element).refuse('outside 1..128');
+    warnings.add(Source(element).warning('outside 1..128; left out'));
+    return null;
   }
   return value - 1;
 }
 
 /// The staff, from 0, that a `number` attribute or `<staff>` names among
 /// [staves]. Without one it is the first.
-int _staffNumber(XmlNode? number, int staves) {
+int _staffNumber(List<ImportWarning> warnings, XmlNode? number, int staves) {
   if (number == null) {
     return 0;
   }
@@ -433,104 +538,139 @@ int _staffNumber(XmlNode? number, int staves) {
     _ => number.innerText,
   });
   if (value == null || value < 1 || value > staves) {
-    Source(number).refuse('no such staff');
+    final staff = (value ?? 1).clamp(1, staves);
+    warnings.add(Source(number).warning('no such staff; read as $staff'));
+    return staff - 1;
   }
   return value - 1;
 }
 
-Interval _interval(XmlElement transpose) {
+Interval _interval(List<ImportWarning> warnings, XmlElement transpose) {
   int number(XmlElement? element) {
     if (element == null) {
       return 0;
     }
-    return integerOf(element.innerText) ??
-        Source(element).refuse('expected an integer');
+    final value = integerOf(element.innerText);
+    if (value == null) {
+      warnings.add(Source(element).warning('expected an integer; read as 0'));
+    }
+    return value ?? 0;
   }
 
   final diatonic = transpose.getElement('diatonic');
   final octaves = number(transpose.getElement('octave-change'));
-  final semitones =
-      number(
-        transpose.getElement('chromatic') ??
-            Source(transpose).missing('chromatic'),
-      ) +
-      12 * octaves;
-  final interval = Interval(
-    diatonic == null
-        ? (semitones * 7 / 12).round()
-        : number(diatonic) + 7 * octaves,
-    semitones,
-  );
-  // KeySignature.transpose has no key for a tonic that needs a double
-  // sharp or flat, which is what an interval like a doubly augmented unison
-  // asks of it.
-  for (final way in [interval, -interval]) {
-    final tonic = const Pitch(Step.c, 4).transpose(way);
-    if (tonic.alter.quarterTones.abs() > 2) {
-      Source(transpose).refuse('no key signature fits this transposition');
+  final chromatic = transpose.getElement('chromatic');
+  if (chromatic == null) {
+    warnings.add(
+      Source(transpose).warning('no chromatic transposition; read as 0'),
+    );
+  }
+  final semitones = number(chromatic) + 12 * octaves;
+  final steps = diatonic == null
+      ? (semitones * 7 / 12).round()
+      : number(diatonic) + 7 * octaves;
+  // KeySignature.transpose has no key for a tonic that needs a double sharp
+  // or flat, which is what an interval like a doubly augmented unison asks
+  // of it, so the interval is respelled by a step.
+  for (final step in [steps, steps + 1, steps - 1]) {
+    final interval = Interval(step, semitones);
+    if (_hasKey(interval)) {
+      if (step != steps) {
+        warnings.add(
+          Source(transpose)
+              .warning('no key fits this transposition; respelled'),
+        );
+      }
+      return interval;
     }
   }
-  return interval;
+  warnings.add(
+    Source(transpose).warning('no key fits this transposition; left out'),
+  );
+  return Interval.unison;
 }
 
-Step _step(XmlElement element) {
-  final name = element.innerText.trim();
-  return Step.values
-          .where((step) => step.name.toUpperCase() == name)
-          .firstOrNull ??
-      Source(element).refuse('no such step');
+bool _hasKey(Interval interval) => [interval, -interval].every(
+  (way) => const Pitch(Step.c, 4).transpose(way).alter.quarterTones.abs() <= 2,
+);
+
+Step _step(List<ImportWarning> warnings, XmlElement element) {
+  final name = element.innerText.trim().toUpperCase();
+  final step = Step.values
+      .where((step) => step.name.toUpperCase() == name)
+      .firstOrNull;
+  if (step == null) {
+    warnings.add(Source(element).warning('no such step; read as B'));
+  }
+  return step ?? Step.b;
 }
 
-Alter _alter(XmlElement? element) {
+Alter _alter(List<ImportWarning> warnings, XmlElement? element) {
   if (element == null) {
     return Alter.natural;
   }
   final semitones = decimalOf(element.innerText);
   final quarters = semitones == null ? null : semitones * Fraction(2);
-  if (quarters == null ||
-      quarters.denominator != 1 ||
-      quarters.numerator.abs() > 4) {
-    Source(element).refuse('not a quarter-tone alteration in -2..2');
+  if (quarters != null &&
+      quarters.denominator == 1 &&
+      quarters.numerator.abs() <= 4) {
+    return Alter.fromQuarterTones(quarters.numerator);
   }
-  return Alter.fromQuarterTones(quarters.numerator);
+  final near = (quarters?.toDouble() ?? 0).round().clamp(-4, 4);
+  warnings.add(
+    Source(element).warning('not a quarter-tone alteration in -2..2; rounded'),
+  );
+  return Alter.fromQuarterTones(near);
 }
 
-int _octave(XmlElement element) {
+int _octave(List<ImportWarning> warnings, XmlElement element) {
   final octave = integerOf(element.innerText);
   if (octave == null || octave < 0 || octave > 9) {
-    Source(element).refuse('an octave is 0 to 9');
+    final near = (octave ?? 4).clamp(0, 9);
+    warnings.add(Source(element).warning('an octave is 0 to 9; read as $near'));
+    return near;
   }
   return octave;
 }
 
 /// The pitch [element] spells with its `step`, `alter` and `octave`
 /// children, each named after [prefix].
-Pitch _pitch(XmlElement element, {String prefix = ''}) => Pitch(
-  _step(
-    element.getElement('${prefix}step') ??
-        Source(element).missing('${prefix}step'),
-  ),
-  _octave(
-    element.getElement('${prefix}octave') ??
-        Source(element).missing('${prefix}octave'),
-  ),
-  _alter(element.getElement('${prefix}alter')),
-);
-
-/// A pitch that is stored as it is written, so it must be one MIDI plays.
-Pitch _soundingPitch(XmlElement element, {required String prefix}) {
-  final pitch = _pitch(element, prefix: prefix);
-  if (pitchProblem(pitch) case final problem?) {
-    Source(element).refuse(problem);
+Pitch _pitch(
+  List<ImportWarning> warnings,
+  XmlElement element, {
+  String prefix = '',
+}) {
+  final step = element.getElement('${prefix}step');
+  final octave = element.getElement('${prefix}octave');
+  for (final (child, name, fallback) in [
+    (step, 'step', 'B'),
+    (octave, 'octave', '4'),
+  ]) {
+    if (child == null) {
+      warnings.add(
+        Source(element).warning('no $prefix$name; read as $fallback'),
+      );
+    }
   }
-  return pitch;
+  return Pitch(
+    step == null ? Step.b : _step(warnings, step),
+    octave == null ? 4 : _octave(warnings, octave),
+    _alter(warnings, element.getElement('${prefix}alter')),
+  );
 }
 
-PitchName? _pitchName(XmlElement? element, String prefix) {
+PitchName? _pitchName(
+  List<ImportWarning> warnings,
+  XmlElement? element,
+  String prefix,
+) {
   final step = element?.getElement('$prefix-step');
   return step == null
       ? null
-      : PitchName(_step(step), _alter(element?.getElement('$prefix-alter')));
+      : PitchName(
+          _step(warnings, step),
+          _alter(warnings, element?.getElement('$prefix-alter')),
+        );
 }
 
 /// One part's reader state while a voice of a bar is being read.
@@ -608,6 +748,7 @@ final class _BarReader {
           cursor = target.isNegative
               ? Moment.zero
               : _storable(Moment(target), Source(element));
+
         case 'forward':
           final (:element, raw: _, :length) = _duration(child);
           final voice = child.getElement('voice');
@@ -664,8 +805,25 @@ final class _BarReader {
     );
   }
 
-  Moment _storable(Moment time, Source at) =>
-      storable(time.wholeNotes) ? time : at.refuse(unstorable);
+  void _warn(Source at, String message) =>
+      part.warnings.add(at.warning(message));
+
+  Moment _storable(Moment time, Source at) {
+    if (storable(time.wholeNotes)) {
+      return time;
+    }
+    _warn(at, '$unstorable; rounded');
+    return Moment(storableNear(time.wholeNotes));
+  }
+
+  /// [time] on the 128th grid a note outside a tuplet starts on.
+  Moment _onGrid(Moment time, Source at) {
+    if (startProblem(time) case final problem?) {
+      _warn(at, '$problem; moved to the nearest');
+      return onGrid(time);
+    }
+    return time;
+  }
 
   void _advance(Length length, Source at) {
     cursor = _storable(cursor + length, at);
@@ -674,28 +832,39 @@ final class _BarReader {
     }
   }
 
-  /// The `<duration>` of [parent], as written and in whole notes.
+  /// The `<duration>` of [parent], as written and in whole notes. A missing
+  /// or unreadable one is zero, so a note then lasts what its type says.
   ({XmlElement element, Fraction raw, Length length}) _duration(
     XmlElement parent,
   ) {
-    final element =
-        parent.getElement('duration') ?? Source(parent).missing('duration');
-    final perWhole =
-        part.perWhole ??
-        Source(element).refuse('a duration before any divisions');
-    final raw = decimalOf(element.innerText);
-    if (raw == null || raw.isNegative) {
-      Source(element).refuse('a duration is a number of divisions from 0');
+    final element = parent.getElement('duration');
+    if (element == null) {
+      _warn(Source(parent), 'no duration');
+      return (element: parent, raw: Fraction.zero, length: Length.zero);
     }
-    final length = raw / perWhole;
+    var perWhole = part.perWhole;
+    if (perWhole == null) {
+      _warn(Source(element), 'a duration before any divisions; read as 1');
+      perWhole = part.perWhole = Fraction(4);
+    }
+    var raw = decimalOf(element.innerText);
+    if (raw == null || raw.isNegative) {
+      _warn(Source(element), 'a duration is a number of divisions from 0');
+      raw = Fraction.zero;
+    }
+    var length = raw / perWhole;
     if (!storable(length)) {
-      Source(element).refuse(unstorable);
+      _warn(Source(element), '$unstorable; rounded');
+      length = storableNear(length);
     }
     return (element: element, raw: raw, length: Length(length));
   }
 
-  int _staff(XmlElement parent) =>
-      _staffNumber(parent.getElement('staff'), part.staves.length);
+  int _staff(XmlElement parent) => _staffNumber(
+    part.warnings,
+    parent.getElement('staff'),
+    part.staves.length,
+  );
 
   /// The voice [parent] names. Without one it is the first voice of its
   /// [staff].
@@ -706,7 +875,8 @@ final class _BarReader {
     }
     final number = integerOf(voice.innerText);
     if (number == null || number < 1) {
-      Source(voice).refuse('a voice is a number from 1');
+      _warn(Source(voice), 'a voice is a number from 1; read as 1');
+      return 1;
     }
     return number;
   }
@@ -775,16 +945,20 @@ final class _BarReader {
       while (lane.frames.isNotEmpty) {
         final frame = lane.frames.last;
         if (!frame.implicit) {
-          frame.source.refuse('the tuplet never stops in its bar');
+          _warn(
+            frame.source,
+            'the tuplet never stops in its bar; closed there',
+          );
         }
-        _closeImplicit(lane);
+        _closeFilled(lane);
       }
       final record = lane.record;
       final events = eventsIn(record.items).toList();
       if (events.length > 1) {
         for (final event in events) {
           if (event case RestRecord(measure: true, :final rest)) {
-            rest.refuse('a measure rest shares its voice');
+            _warn(rest, 'a measure rest shares its voice; read as a rest');
+            event.measure = false;
           }
         }
       }
@@ -792,9 +966,10 @@ final class _BarReader {
         continue;
       }
       if (kept.any(
-        (other) => other.staff == record.staff && other.slot == record.slot,
-      )) {
-        _moveToFreeSlot(record, kept);
+            (other) => other.staff == record.staff && other.slot == record.slot,
+          ) &&
+          !_moveToFreeSlot(record, kept)) {
+        continue;
       }
       kept.add(record);
     }
@@ -803,8 +978,9 @@ final class _BarReader {
 
   /// Gives [record] a slot no lane of its staff in [kept] holds, preferring
   /// one no other voice of the bar would take, since the model keeps one
-  /// voice per slot. A staff holds four.
-  void _moveToFreeSlot(LaneRecord record, List<LaneRecord> kept) {
+  /// voice per slot. False when all four of the staff are held, so the
+  /// voice is left out.
+  bool _moveToFreeSlot(LaneRecord record, List<LaneRecord> kept) {
     final held = {
       for (final other in kept)
         if (other.staff == record.staff) other.slot,
@@ -817,42 +993,44 @@ final class _BarReader {
         VoiceSlot.values
             .where((slot) => !held.contains(slot) && !wanted.contains(slot))
             .firstOrNull ??
-        VoiceSlot.values.where((slot) => !held.contains(slot)).firstOrNull ??
-        record.voiceSource.refuse(
-          'more than four voices on staff ${record.staff + 1}',
-        );
-    part.warnings.add(
-      record.voiceSource.warning(
-        'voice ${record.voice} shares its slot on staff ${record.staff + 1}; '
-        'drawn as voice ${slot.index + 1} there',
-      ),
+        VoiceSlot.values.where((slot) => !held.contains(slot)).firstOrNull;
+    if (slot == null) {
+      _warn(
+        record.voiceSource,
+        'more than four voices on staff ${record.staff + 1}; '
+        'voice ${record.voice} is left out',
+      );
+      return false;
+    }
+    _warn(
+      record.voiceSource,
+      'voice ${record.voice} shares its slot on staff ${record.staff + 1}; '
+      'drawn as voice ${slot.index + 1} there',
     );
     record.slot = slot;
+    return true;
   }
 
   void _attributes(XmlElement attributes) {
     for (final child in attributes.childElements) {
       switch (child.name.local) {
         case 'divisions':
-          final divisions = decimalOf(child.innerText);
-          final perWhole = divisions == null ? null : divisions * Fraction(4);
-          if (perWhole == null || !perWhole.isPositive) {
-            Source(child).refuse('divisions are a number above 0');
+          _divisions(child);
+        case 'key' when key == null:
+          if (_key(child) case final stated?) {
+            key = (
+              key: stated,
+              printed: child.getAttribute('print-object') != 'no',
+            );
           }
-          if (!storable(perWhole)) {
-            Source(child).refuse(unstorable);
+        case 'time' when meter == null:
+          if (_time(child) case final stated?) {
+            meter = (meter: stated, source: Source(child));
           }
-          part.perWhole = perWhole;
-        case 'key':
-          key ??= (
-            key: _key(child),
-            printed: child.getAttribute('print-object') != 'no',
-          );
-        case 'time':
-          meter ??= (meter: _time(child), source: Source(child));
         case 'clef':
           clefs.add((
             staff: _staffNumber(
+              part.warnings,
               child.getAttributeNode('number'),
               part.staves.length,
             ),
@@ -860,63 +1038,71 @@ final class _BarReader {
             clef: _clef(child),
           ));
         case 'transpose':
-          if (_interval(child) != part.transposition) {
-            Source(child).refuse('a part keeps one transposition');
+          if (_interval(part.warnings, child) != part.transposition) {
+            _warn(
+              Source(child),
+              'a part keeps one transposition; this change is left out',
+            );
           }
       }
     }
   }
 
-  KeySignature _key(XmlElement key) {
-    if (cursor.isPositive) {
-      Source(key).refuse('a key changes at a bar start');
+  void _divisions(XmlElement element) {
+    final divisions = decimalOf(element.innerText);
+    final perWhole = divisions == null ? null : divisions * Fraction(4);
+    if (perWhole == null || !perWhole.isPositive || !storable(perWhole)) {
+      _warn(Source(element), 'divisions are a number above 0; left out');
+      return;
     }
-    final fifths =
-        key.getElement('fifths') ??
-        Source(key).refuse('only a key of fifths is read');
-    final stated = integerOf(fifths.innerText);
-    if (stated == null || keyProblem(stated) != null) {
-      Source(fifths).refuse('fifths outside -7..7');
-    }
-    return KeySignature(
-      stated,
-      switch (key.getElement('mode')?.innerText.trim()) {
-        'major' => KeyMode.major,
-        'minor' => KeyMode.minor,
-        _ => KeyMode.none,
-      },
-    );
+    part.perWhole = perWhole;
   }
 
-  Meter _time(XmlElement time) {
+  KeySignature? _key(XmlElement key) {
     if (cursor.isPositive) {
-      Source(time).refuse('a meter changes at a bar start');
+      _warn(Source(key), 'a key changes at a bar start; it takes effect there');
+    }
+    final fifths = key.getElement('fifths');
+    if (fifths == null) {
+      _warn(Source(key), 'only a key of fifths is read; left out');
+      return null;
+    }
+    var stated = integerOf(fifths.innerText) ?? 0;
+    if (keyProblem(stated) != null) {
+      _warn(Source(fifths), 'fifths outside -7..7; clamped');
+      stated = stated.clamp(-7, 7);
+    }
+    return KeySignature(stated, switch (key
+        .getElement('mode')
+        ?.innerText
+        .trim()) {
+      'major' => KeyMode.major,
+      'minor' => KeyMode.minor,
+      _ => KeyMode.none,
+    });
+  }
+
+  Meter? _time(XmlElement time) {
+    if (cursor.isPositive) {
+      _warn(
+        Source(time),
+        'a meter changes at a bar start; it takes effect there',
+      );
     }
     if (time.getElement('senza-misura') != null) {
-      Source(time).refuse('senza-misura is not supported');
+      _warn(Source(time), 'senza-misura; the meter before stands');
+      return null;
     }
     final beats = time.findElements('beats').toList();
     final beatTypes = time.findElements('beat-type').toList();
-    if (beats.isEmpty) {
-      Source(time).missing('beats');
+    if (beats.isEmpty || beatTypes.length != beats.length) {
+      _warn(Source(time), 'beats without beat types; left out');
+      return null;
     }
-    if (beatTypes.length != beats.length) {
-      Source(time).missing('beat-type');
-    }
-    final units = [
-      for (final beatType in beatTypes)
-        switch (integerOf(beatType.innerText)) {
-          final unit? when unitProblem(unit) == null => unit,
-          _ => Source(beatType).refuse('not a power of two up to 128'),
-        },
-    ];
+    final units = [for (final beatType in beatTypes) _unit(beatType)];
     final unit = units.reduce((a, b) => a > b ? a : b);
     if (units.length > 1) {
-      part.warnings.add(
-        Source(time).warning(
-          'several meters at once; written as one over $unit',
-        ),
-      );
+      _warn(Source(time), 'several meters at once; written as one over $unit');
     }
     final meter = Meter(
       [
@@ -932,11 +1118,28 @@ final class _BarReader {
       },
     );
     if (meterProblem(meter) case final problem?) {
-      Source(time).refuse(problem);
+      _warn(Source(time), '$problem; left out');
+      return null;
     }
     return meter;
   }
 
+  /// The beat type, or the power of two nearest it.
+  int _unit(XmlElement beatType) {
+    final stated = integerOf(beatType.innerText);
+    if (stated != null && unitProblem(stated) == null) {
+      return stated;
+    }
+    var near = 1;
+    while (near < 128 && near * 3 <= (stated ?? 4) * 2) {
+      near *= 2;
+    }
+    _warn(Source(beatType), 'not a power of two up to 128; read as $near');
+    return near;
+  }
+
+  /// The model's clef, or for one it has not, the one of its sign, or a
+  /// treble clef for a sign it has none for (tablature, jianpu).
   Clef _clef(XmlElement clef) {
     final sign = clefSignByName[clef.getElement('sign')?.innerText.trim()];
     final line = switch (clef.getElement('line')) {
@@ -952,14 +1155,23 @@ final class _BarReader {
       final element? => integerOf(element.innerText),
       null => 0,
     };
-    return Clef.values
-            .where(
-              (known) =>
-                  known.sign == sign &&
-                  known.octave == octave &&
-                  (sign == ClefSign.percussion || known.line == line),
-            )
+    final known = Clef.values
+        .where(
+          (known) =>
+              known.sign == sign &&
+              known.octave == octave &&
+              (sign == ClefSign.percussion || known.line == line),
+        )
+        .firstOrNull;
+    if (known != null) {
+      return known;
+    }
+    final near =
+        Clef.values
+            .where((known) => known.sign == sign && known.octave == 0)
             .firstOrNull ??
-        Source(clef).refuse('no such clef');
+        Clef.treble;
+    _warn(Source(clef), 'no such clef; drawn as ${near.name}');
+    return near;
   }
 }

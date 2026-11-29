@@ -186,8 +186,13 @@ extension on _BarReader {
                     shift.octaves > 0 == down,
               )
               .firstOrNull ??
-          Source(size!).refuse('size is 8, 15 or 22'),
+          _size8(size!, down: down),
     );
+  }
+
+  OctaveShift _size8(XmlAttribute size, {required bool down}) {
+    _warn(Source(size), 'size is 8, 15 or 22; read as 8');
+    return down ? OctaveShift.up8 : OctaveShift.down8;
   }
 
   /// Reads the navigation and tempo marks of a `<sound>` and, inside a
@@ -218,7 +223,7 @@ extension on _BarReader {
   }
 
   void _harmony(XmlElement harmony) {
-    final root = _pitchName(harmony.getElement('root'), 'root');
+    final root = _pitchName(part.warnings, harmony.getElement('root'), 'root');
     final kind = harmony.getElement('kind');
     final name = kind?.innerText.trim();
     if (root == null || name == 'none') {
@@ -230,7 +235,7 @@ extension on _BarReader {
         cursor,
         root: root,
         quality: kind?.getAttribute('text') ?? qualityByKind[name] ?? '',
-        bass: _pitchName(harmony.getElement('bass'), 'bass'),
+        bass: _pitchName(part.warnings, harmony.getElement('bass'), 'bass'),
       ),
     ));
   }
@@ -246,26 +251,16 @@ extension on _BarReader {
         case 'repeat' when child.getAttribute('direction') == 'backward':
           var times = 2;
           if (child.getAttributeNode('times') case final stated?) {
-            times =
-                integerOf(stated.value) ??
-                Source(stated).refuse('expected an integer');
-            if (repeatProblem(times) case final problem?) {
-              Source(stated).refuse(problem);
+            final read = integerOf(stated.value);
+            if (read == null || repeatProblem(read) != null) {
+              _warn(Source(stated), 'a repeat plays twice or more; read as 2');
+            } else {
+              times = read;
             }
           }
           repeatEnd = RepeatEnd(times: times);
         case 'ending' when child.getAttribute('type') == 'start':
-          final number =
-              child.getAttributeNode('number') ??
-              Source(child).missing('@number');
-          final endings = {
-            for (final ending in number.value.trim().split(RegExp(r'[,\s]+')))
-              integerOf(ending) ?? 0,
-          };
-          if (endings.any((ending) => ending < 1)) {
-            Source(number).refuse('ending numbers are integers from 1');
-          }
-          endingStart = endings.toList()..sort();
+          endingStart = _endings(child);
         case 'ending':
           endingStop = switch (child.getAttribute('type')) {
             'stop' => 'stop',
@@ -274,6 +269,23 @@ extension on _BarReader {
           };
       }
     }
+  }
+}
+
+extension on _BarReader {
+  /// The pass numbers of an `<ending>`, or the first when it names none.
+  List<int> _endings(XmlElement ending) {
+    final number = ending.getAttributeNode('number');
+    final endings = {
+      for (final part
+          in number?.value.trim().split(RegExp(r'[,\s]+')) ?? const <String>[])
+        if (integerOf(part) case final pass? when pass >= 1) pass,
+    };
+    if (endings.isEmpty) {
+      _warn(Source(number ?? ending), 'ending numbers are integers from 1');
+      return const [1];
+    }
+    return endings.toList()..sort();
   }
 }
 

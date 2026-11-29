@@ -96,6 +96,9 @@ extension on _BarReader {
     }
     lastGrace = null;
     final duration = _duration(note);
+    if (!_hasTone(note) && note.getElement('rest') == null) {
+      _warn(Source(note), 'a note with no pitch; read as a rest');
+    }
     final chord = note.getElement('chord');
     if (note.getElement('cue') != null) {
       if (chord == null) {
@@ -111,11 +114,12 @@ extension on _BarReader {
         case _LastCue():
           return;
         case _LastRest():
-          Source(chord).refuse('a chord note follows a rest');
+          _warn(Source(chord), 'a chord note follows a rest; left out');
+          return;
         // The chord lasts as long as its first note. Exporters such as
         // Sibelius write the other notes' durations without dots or tuplets.
         case _LastChord(:final record):
-          if (note.getElement('rest') == null) {
+          if (_hasTone(note) && note.getElement('rest') == null) {
             _addNote(record, note, index);
           }
           return;
@@ -132,16 +136,11 @@ extension on _BarReader {
     ({XmlElement element, Fraction raw, Length length}) duration,
   ) {
     final staff = _staff(note);
-    final lane = _lane(
+    var lane = _lane(
       _voice(note, staff),
       staff,
       Source(note.getElement('voice') ?? note),
     );
-    final record = lane.record;
-    final onset = cursor;
-    if (onset < record.end) {
-      Source(note).refuse('overlaps the previous note in its voice');
-    }
     final modification = _modification(note);
     final marks = _notations(note);
     final starts = [
@@ -149,15 +148,9 @@ extension on _BarReader {
         if (mark.name.local == 'tuplet' && mark.getAttribute('type') == 'start')
           mark,
     ];
-    if (lane.frames.lastOrNull case _Frame(implicit: true, :final ratio)
-        when onset > record.end ||
-            modification?.ratio != ratio ||
-            starts.isNotEmpty) {
-      _closeImplicit(lane);
-    }
-    if (onset > record.end && lane.frames.isNotEmpty) {
-      Source(note).refuse('a gap inside a tuplet');
-    }
+    lane = _placed(lane, note, modification?.ratio, starts.isNotEmpty);
+    final record = lane.record;
+    final onset = cursor;
     for (final start in starts) {
       _open(lane, start, modification, onset);
     }
@@ -167,49 +160,19 @@ extension on _BarReader {
         Fraction.one;
     final inTuplet = lane.frames.isNotEmpty || modification != null;
 
-    final rest = note.getElement('rest');
+    final rest = note.getElement('rest') ?? (_hasTone(note) ? null : note);
     final type = note.getElement('type');
     final at = Source(duration.element);
-    var value = type == null
-        ? _valueOf(Length(duration.length.wholeNotes / scale))
-        : _value(type, note.findElements('dot').length);
-    var end = cursor + duration.length;
-    Moment? next;
-    if (type != null && value != null) {
-      final exact = value.length.wholeNotes * scale;
-      if (!storable(exact)) {
-        at.refuse(unstorable);
-      }
-      final agrees = inTuplet
-          ? _near(duration.raw, exact)
-          : exact == duration.length.wholeNotes;
-      final keepsWritten = agrees || (rest == null && !inTuplet);
-      final shortened = value.dots < note.findElements('dot').length;
-      if (shortened &&
-          !agrees &&
-          !inTuplet &&
-          startProblem(end) == null &&
-          exact < duration.length.wholeNotes) {
-        // The dots the model could not hold leave a gap, so the notes after
-        // it keep the file's times.
-        next = end;
-        end = cursor + Length(exact);
-      } else if (keepsWritten) {
-        end = cursor + Length(exact);
-        if (!agrees) {
-          ahead += exact - duration.length.wholeNotes;
-        }
-      } else if (inTuplet) {
-        at.refuse('the duration does not match the written value');
-      } else {
-        value = null;
-      }
-    }
-    if (value == null) {
-      if (rest == null || inTuplet) {
-        at.refuse('no note value has this duration');
-      }
-    } else if (lane.frames.isEmpty && modification != null) {
+    final timed = _timing(
+      note,
+      duration,
+      scale: scale,
+      inTuplet: inTuplet,
+      isRest: rest != null,
+    );
+    final value = timed.value;
+    final next = timed.next;
+    if (value != null && lane.frames.isEmpty && modification != null) {
       lane.frames.add(
         _Frame(
           id: TupletId(part.ids.take()),
@@ -224,30 +187,18 @@ extension on _BarReader {
       );
     }
 
-    end = _storable(end, at);
+    final end = _storable(timed.end, at);
     final id = EventId(part.ids.take());
     final EventRecord event;
     if (rest != null) {
       lane.graces.clear();
-      event =
-          RestRecord(
-              onset: onset,
-              end: end,
-              id: id,
-              note: Source(note),
-              lane: record,
-              value: value,
-              typed: type != null,
-              hidden: note.getAttribute('print-object') == 'no',
-              measure: rest.getAttribute('measure') == 'yes',
-              rest: Source(rest),
-              durationSource: at,
-            )
-            ..fermatas.addAll([
-              for (final mark in marks)
-                if (mark.name.local == 'fermata')
-                  fermataOf(mark.getAttribute('type')),
-            ]);
+      event = _restRecord(
+        note,
+        rest,
+        (onset: onset, end: end, id: id, lane: record, value: value),
+        typed: type != null,
+        at: at,
+      );
       for (final emit in _lineMarks(marks, index)) {
         emit(event);
       }
@@ -262,35 +213,7 @@ extension on _BarReader {
         value: value!,
         graces: [for (final grace in lane.graces) grace.record],
       );
-      final stops = {
-        for (final mark in _notations(note))
-          if (mark.name.local == 'slur' && mark.getAttribute('type') == 'stop')
-            mark.getAttribute('number') ?? '1',
-      };
-      final ending = <String>{};
-      for (final grace in lane.graces) {
-        for (final emit in grace.marks) {
-          emit(chord);
-        }
-        for (final MapEntry(key: number, value: start) in grace.slurs.entries) {
-          if (stops.contains(number) && ending.add(number)) {
-            grace.record.slurred = true;
-          } else {
-            start(chord);
-          }
-        }
-      }
-      lane.graces.clear();
-      if (part.joins case final joins?) {
-        final beam = note
-            .findElements('beam')
-            .where((beam) => (beam.getAttribute('number') ?? '1') == '1')
-            .firstOrNull
-            ?.innerText
-            .trim();
-        joins[id] = beam == 'continue' || beam == 'end';
-      }
-      _addNote(chord, note, index, ending);
+      _readChord(lane, chord, note, index);
       last = _LastChord(chord);
       event = chord;
     }
@@ -310,11 +233,150 @@ extension on _BarReader {
     record.end = end;
     if (frame
         case _Frame(implicit: true, :final unit?, :final written, :final ratio)
-        when written == unit.length * Fraction(ratio.actual)) {
-      _close(lane, unit);
+        when written >= unit.length * Fraction(ratio.actual)) {
+      if (written == unit.length * Fraction(ratio.actual)) {
+        _close(lane, unit);
+      } else {
+        _closeFilled(lane);
+      }
     }
-    // A note that ends nested tuplets may list their stops in any order,
-    // so they close innermost first.
+    _stopTuplets(lane, marks);
+  }
+
+  /// The value a note lasts and where it ends, from its `<type>` and its
+  /// duration. A `next` apart from the end is where the following note
+  /// starts, when the value is shorter than the file's duration.
+  ({NoteValue? value, Moment end, Moment? next}) _timing(
+    XmlElement note,
+    ({XmlElement element, Fraction raw, Length length}) duration, {
+    required Fraction scale,
+    required bool inTuplet,
+    required bool isRest,
+  }) {
+    final type = note.getElement('type');
+    final at = Source(duration.element);
+    var value = type == null
+        ? _valueOf(Length(duration.length.wholeNotes / scale))
+        : _value(type, note.findElements('dot').length);
+    var end = cursor + duration.length;
+    Moment? next;
+    if (type != null && value != null) {
+      var exact = value.length.wholeNotes * scale;
+      if (!storable(exact)) {
+        _warn(at, '$unstorable; rounded');
+        exact = storableNear(exact);
+      }
+      final agrees = inTuplet
+          ? _near(duration.raw, exact)
+          : exact == duration.length.wholeNotes;
+      final keepsWritten = agrees || (!isRest && !inTuplet);
+      final shortened = value.dots < note.findElements('dot').length;
+      if (shortened &&
+          !agrees &&
+          !inTuplet &&
+          startProblem(end) == null &&
+          exact < duration.length.wholeNotes) {
+        // The dots the model could not hold leave a gap, so the notes after
+        // it keep the file's times.
+        next = end;
+        end = cursor + Length(exact);
+      } else if (keepsWritten || inTuplet) {
+        if (!keepsWritten) {
+          _warn(at, 'the duration does not match the written value');
+        }
+        end = cursor + Length(exact);
+        if (!agrees) {
+          ahead += exact - duration.length.wholeNotes;
+        }
+      } else {
+        value = null;
+      }
+    }
+    if (value == null && isRest && !inTuplet) {
+      end = _onGrid(end, at);
+    }
+    if (value == null && (!isRest || inTuplet)) {
+      value = _nearestValue(
+        Length(duration.length.wholeNotes / scale),
+        Source(note),
+      );
+      end = cursor + Length(value.length.wholeNotes * scale);
+    }
+    return (value: value, end: end, next: next);
+  }
+
+  RestRecord _restRecord(
+    XmlElement note,
+    XmlElement rest,
+    ({
+      Moment onset,
+      Moment end,
+      EventId id,
+      LaneRecord lane,
+      NoteValue? value,
+    })
+    record, {
+    required bool typed,
+    required Source at,
+  }) =>
+      RestRecord(
+          onset: record.onset,
+          end: record.end,
+          id: record.id,
+          note: Source(note),
+          lane: record.lane,
+          value: record.value,
+          typed: typed,
+          hidden:
+              note.getAttribute('print-object') == 'no' ||
+              identical(rest, note),
+          measure: rest.getAttribute('measure') == 'yes',
+          rest: Source(rest),
+          durationSource: at,
+        )
+        ..fermatas.addAll([
+          for (final mark in _notations(note))
+            if (mark.name.local == 'fermata')
+              fermataOf(mark.getAttribute('type')),
+        ]);
+
+  /// Gives [chord] the graces waiting for it, its beam and its first note.
+  void _readChord(_Lane lane, ChordRecord chord, XmlElement note, int index) {
+    final stops = {
+      for (final mark in _notations(note))
+        if (mark.name.local == 'slur' && mark.getAttribute('type') == 'stop')
+          mark.getAttribute('number') ?? '1',
+    };
+    final ending = <String>{};
+    for (final grace in lane.graces) {
+      for (final emit in grace.marks) {
+        emit(chord);
+      }
+      for (final MapEntry(key: number, value: start) in grace.slurs.entries) {
+        if (stops.contains(number) && ending.add(number)) {
+          grace.record.slurred = true;
+        } else {
+          start(chord);
+        }
+      }
+    }
+    lane.graces.clear();
+    if (part.joins case final joins?) {
+      final beam = note
+          .findElements('beam')
+          .where((beam) => (beam.getAttribute('number') ?? '1') == '1')
+          .firstOrNull
+          ?.innerText
+          .trim();
+      joins[chord.id] = beam == 'continue' || beam == 'end';
+    }
+    _addNote(chord, note, index, ending);
+  }
+
+  /// Closes the tuplets the note's `<tuplet type="stop">` marks end. A note
+  /// that ends nested tuplets may list their stops in any order, so they
+  /// close innermost first.
+  void _stopTuplets(_Lane lane, List<XmlElement> marks) {
     final depths = {
       for (final mark in marks)
         if (mark.name.local == 'tuplet' && mark.getAttribute('type') == 'stop')
@@ -338,6 +400,121 @@ extension on _BarReader {
     }
   }
 
+  /// The lane the note at the cursor goes in: [lane], or a voice beside it
+  /// where it would overlap, once that lane's tuplets are closed or bridged
+  /// up to the cursor. In no tuplet the note starts on the 128th grid.
+  _Lane _placed(
+    _Lane lane,
+    XmlElement note,
+    TupletRatio? ratio,
+    bool starts,
+  ) {
+    var placed = lane;
+    while (true) {
+      if (cursor < placed.record.end) {
+        placed = _overflow(placed, note);
+      }
+      final record = placed.record;
+      if (placed.frames.lastOrNull
+          case _Frame(implicit: true, ratio: final open)
+          when cursor > record.end || ratio != open || starts) {
+        _closeFilled(placed);
+      }
+      while (cursor > record.end && placed.frames.isNotEmpty) {
+        _bridge(placed, cursor);
+      }
+      if (cursor >= record.end) {
+        break;
+      }
+    }
+    if (placed.frames.isEmpty) {
+      final snapped = _onGrid(cursor, Source(note));
+      cursor = snapped < placed.record.end ? placed.record.end : snapped;
+    }
+    return placed;
+  }
+
+  bool _hasTone(XmlElement note) =>
+      note.getElement('pitch') != null || note.getElement('unpitched') != null;
+
+  /// The lane for a note that starts before its voice's last note ends: a
+  /// voice of its own beside it, which takes a free slot.
+  _Lane _overflow(_Lane lane, XmlElement note) {
+    for (var n = 1; ; n++) {
+      final key = -(1000000 + lane.record.voice * 100 + n);
+      final other = lanes[key];
+      if (other == null) {
+        _warn(
+          Source(note),
+          'overlaps the previous note in its voice; drawn as another voice',
+        );
+        return lanes[key] = _Lane(
+          LaneRecord(
+            voice: lane.record.voice,
+            staff: lane.record.staff,
+            voiceSource: Source(note),
+          ),
+        );
+      }
+      if (other.record.staff == lane.record.staff &&
+          cursor >= other.record.end) {
+        return other;
+      }
+    }
+  }
+
+  /// Fills a hole in the innermost tuplet with a hidden rest up to [onset],
+  /// or closes the tuplet when no value writes the hole.
+  void _bridge(_Lane lane, Moment onset) {
+    final frame = lane.frames.last;
+    final hole = Length(lane.record.end.until(onset).wholeNotes / frame.scale);
+    _warn(frame.source, 'a gap inside a tuplet; filled with a hidden rest');
+    if (_valueOf(hole) case final value?) {
+      _rest(lane, frame, value);
+    } else {
+      _closeFilled(lane);
+    }
+  }
+
+  /// A hidden rest of [value] at the end of [frame].
+  void _rest(_Lane lane, _Frame frame, NoteValue value) {
+    final record = lane.record;
+    final onset = record.end;
+    final end = onset + Length(value.length.wholeNotes * frame.scale);
+    frame
+      ..members.add(
+        RestRecord(
+          onset: onset,
+          end: end,
+          id: EventId(part.ids.take()),
+          note: frame.source,
+          lane: record,
+          value: value,
+          typed: true,
+          hidden: true,
+          measure: false,
+          rest: frame.source,
+          durationSource: frame.source,
+        ),
+      )
+      ..written += value.length;
+    record.end = end;
+    if (end > furthest) {
+      furthest = end;
+    }
+  }
+
+  /// The value nearest below [length], or the shortest, for a duration no
+  /// value writes.
+  NoteValue _nearestValue(Length length, Source at) {
+    final below = _values.where((value) => value.length <= length);
+    final value = below.isEmpty
+        ? NoteValue.quarter
+        : below.reduce((a, b) => b.length > a.length ? b : a);
+    _warn(at, 'no note value has this duration; drawn as a $value');
+    return value;
+  }
+
   /// Whether [raw] divisions are less than one division from [exact] whole
   /// notes, which is as close as a file can write a tuplet's length when
   /// its divisions do not divide it.
@@ -351,18 +528,22 @@ extension on _BarReader {
   }
 
   /// The value [type] and [dots] write, or the one with the most dots the
-  /// model holds: at most three, and a whole number of 128th notes.
-  NoteValue _value(XmlElement type, int dots) {
-    final base =
-        baseByTypeName[type.innerText.trim()] ??
-        Source(type).refuse('no such note type');
+  /// model holds: at most three, and a whole number of 128th notes. Null for
+  /// a type the model has no value for.
+  NoteValue? _value(XmlElement type, int dots) {
+    final base = baseByTypeName[type.innerText.trim()];
+    if (base == null) {
+      _warn(Source(type), 'no such note type; read from the duration');
+      return null;
+    }
     var kept = dots > 3 ? 3 : dots;
     while (kept > 0 && valueProblem(NoteValue(base, dots: kept)) != null) {
       kept--;
     }
     final value = NoteValue(base, dots: kept);
     if (valueProblem(value) case final problem?) {
-      Source(type).refuse(problem);
+      _warn(Source(type), '$problem; read from the duration');
+      return null;
     }
     if (kept != dots) {
       part.warnings.add(
@@ -378,11 +559,21 @@ extension on _BarReader {
       return null;
     }
     final type = element.getElement('normal-type');
+    final actual = _term(
+      element.getElement('actual-notes'),
+      element,
+      'actual-notes',
+    );
+    final normal = _term(
+      element.getElement('normal-notes'),
+      element,
+      'normal-notes',
+    );
+    if (actual == null || normal == null) {
+      return null;
+    }
     return (
-      ratio: TupletRatio(
-        _term(element.getElement('actual-notes'), element, 'actual-notes'),
-        _term(element.getElement('normal-notes'), element, 'normal-notes'),
-      ),
+      ratio: TupletRatio(actual, normal),
       unit: type == null
           ? null
           : _value(type, element.findElements('normal-dot').length),
@@ -390,16 +581,14 @@ extension on _BarReader {
     );
   }
 
-  /// One term of a tuplet ratio, from [parent]'s child [element].
-  int _term(XmlElement? element, XmlElement parent, String name) {
-    if (element == null) {
-      Source(parent).missing(name);
-    }
-    final term =
-        integerOf(element.innerText) ??
-        Source(element).refuse('expected an integer');
-    if (ratioTermProblem(term) case final problem?) {
-      Source(element).refuse(problem);
+  /// One term of a tuplet ratio, from [parent]'s child [element], or null
+  /// when it states none.
+  int? _term(XmlElement? element, XmlElement parent, String name) {
+    final term = element == null ? null : integerOf(element.innerText);
+    final problem = term == null ? 'no $name' : ratioTermProblem(term);
+    if (problem != null) {
+      _warn(Source(element ?? parent), '$problem; the tuplet is left out');
+      return null;
     }
     return term;
   }
@@ -410,35 +599,13 @@ extension on _BarReader {
     _Modification? modification,
     Moment onset,
   ) {
-    final at = Source(tuplet);
-    if (tupletDepthProblem(lane.frames.length + 1) case final problem?) {
-      at.refuse(problem);
-    }
-    final actual = tuplet.getElement('tuplet-actual');
-    final normal = tuplet.getElement('tuplet-normal');
-    final TupletRatio ratio;
-    if ((
-          actual?.getElement('tuplet-number'),
-          normal?.getElement('tuplet-number'),
-        )
-        case (final actualNumber?, final normalNumber?)) {
-      ratio = TupletRatio(
-        _term(actualNumber, actual!, 'tuplet-number'),
-        _term(normalNumber, normal!, 'tuplet-number'),
-      );
-    } else if (modification == null) {
-      part.warnings.add(
-        at.warning('a tuplet with no ratio; its notes are read as plain notes'),
-      );
+    final ratio = _openRatio(lane, tuplet, modification);
+    if (ratio == null) {
       lane.ignoredTuplets.add(tuplet.getAttribute('number') ?? '1');
       return;
-    } else {
-      ratio = _within(modification.ratio, lane.frames, at);
     }
     final scale = (lane.frames.lastOrNull?.scale ?? Fraction.one) * ratio.scale;
-    if (!storable(scale)) {
-      at.refuse(unstorable);
-    }
+    final actual = tuplet.getElement('tuplet-actual');
     final type = actual?.getElement('tuplet-type');
     lane.frames.add(
       _Frame(
@@ -453,23 +620,62 @@ extension on _BarReader {
           _ => TupletBracket.auto,
         },
         onset: onset,
-        source: at,
+        source: Source(tuplet),
         number: tuplet.getAttribute('number') ?? '1',
         scale: scale,
       ),
     );
   }
 
+  /// The ratio of the tuplet [tuplet] opens, or null when its notes are read
+  /// as plain notes.
+  TupletRatio? _openRatio(
+    _Lane lane,
+    XmlElement tuplet,
+    _Modification? modification,
+  ) {
+    final at = Source(tuplet);
+    if (tupletDepthProblem(lane.frames.length + 1) case final problem?) {
+      _warn(at, '$problem; its notes are read as plain notes');
+      return null;
+    }
+    final actual = tuplet.getElement('tuplet-actual');
+    final normal = tuplet.getElement('tuplet-normal');
+    TupletRatio? ratio;
+    if ((
+          actual?.getElement('tuplet-number'),
+          normal?.getElement('tuplet-number'),
+        )
+        case (final actualNumber?, final normalNumber?)) {
+      final a = _term(actualNumber, actual!, 'tuplet-number');
+      final n = _term(normalNumber, normal!, 'tuplet-number');
+      ratio = a == null || n == null ? null : TupletRatio(a, n);
+    } else if (modification == null) {
+      _warn(at, 'a tuplet with no ratio; its notes are read as plain notes');
+    } else {
+      ratio = _within(modification.ratio, lane.frames);
+    }
+    if (ratio == null) {
+      return null;
+    }
+    final scale = (lane.frames.lastOrNull?.scale ?? Fraction.one) * ratio.scale;
+    if (!storable(scale)) {
+      _warn(at, '$unstorable; its notes are read as plain notes');
+      return null;
+    }
+    return ratio;
+  }
+
   /// The ratio of a tuplet inside [frames] whose notes carry [whole], the
   /// ratio of every enclosing tuplet multiplied together.
-  TupletRatio _within(TupletRatio whole, List<_Frame> frames, Source at) {
+  TupletRatio? _within(TupletRatio whole, List<_Frame> frames) {
     var actual = 1;
     var normal = 1;
     for (final frame in frames) {
       actual *= frame.ratio.actual;
       normal *= frame.ratio.normal;
       if (!storable(Fraction(actual)) || !storable(Fraction(normal))) {
-        at.refuse(unstorable);
+        return null;
       }
     }
     if (whole.actual % actual == 0 && whole.normal % normal == 0) {
@@ -482,43 +688,77 @@ extension on _BarReader {
   void _stop(_Lane lane, XmlElement stop) {
     final frame = lane.frames.lastOrNull;
     if (frame == null || frame.number != (stop.getAttribute('number') ?? '1')) {
-      Source(stop).refuse('stops a tuplet that is not open');
+      _warn(Source(stop), 'stops a tuplet that is not open');
+      return;
     }
     final filled = Fraction(frame.ratio.actual);
     final stated = frame.unit;
     if (stated != null && stated.length * filled != frame.written) {
-      frame.source.refuse("the tuplet's notes do not fill it");
+      _warn(frame.source, "the tuplet's notes do not fill it");
+    } else if (stated == null && _filling(frame) == null) {
+      _warn(frame.source, 'no note value fits the tuplet');
     }
-    _close(
-      lane,
-      stated ??
-          _values
-              .where((value) => value.length * filled == frame.written)
-              .firstOrNull ??
-          frame.source.refuse('no note value fits the tuplet'),
-    );
+    _closeFilled(lane);
   }
 
-  /// Closes the tuplet the file never marked, taking as its unit the value
-  /// its members add up to a whole number of.
-  void _closeImplicit(_Lane lane) {
+  /// The unit [frame]'s members fill exactly, if one value is it.
+  NoteValue? _filling(_Frame frame) => _values
+      .where(
+        (value) => value.length * Fraction(frame.ratio.actual) == frame.written,
+      )
+      .firstOrNull;
+
+  /// Closes the innermost tuplet. Its unit is the one the file states when
+  /// its members fit it, else the one they fill, else the shortest they fit
+  /// in; a tuplet the file never marks takes the one they fill first, since
+  /// its unit is a guess. What its members leave of it is filled with hidden
+  /// rests.
+  void _closeFilled(_Lane lane) {
     final frame = lane.frames.last;
-    final filled = Fraction(frame.ratio.actual);
-    _close(
-      lane,
-      _values
-              .where((value) => value.length * filled == frame.written)
-              .firstOrNull ??
-          frame.source.refuse('the tuplet never stops in its bar'),
-    );
+    final unit = _unitOf(frame);
+    final count = Fraction(frame.ratio.actual);
+    var left = unit.length * count - frame.written;
+    while (left.isPositive) {
+      final value = _values
+          .where((value) => value.length <= left)
+          .fold<NoteValue?>(
+            null,
+            (best, value) =>
+                best == null || value.length > best.length ? value : best,
+          );
+      if (value == null) {
+        break;
+      }
+      _rest(lane, frame, value);
+      left -= value.length;
+    }
+    _close(lane, unit);
+  }
+
+  NoteValue _unitOf(_Frame frame) {
+    final count = Fraction(frame.ratio.actual);
+    bool fits(NoteValue unit) => unit.length * count >= frame.written;
+    final stated = switch (frame.unit) {
+      final unit? when fits(unit) => unit,
+      _ => null,
+    };
+    final filled = _filling(frame);
+    return (frame.implicit ? filled ?? stated : stated ?? filled) ??
+        _values
+            .where((value) => value.dots == 0 && fits(value))
+            .fold<NoteValue?>(
+              null,
+              (best, value) =>
+                  best == null || value.length < best.length ? value : best,
+            ) ??
+        const NoteValue(DurationBase.breve);
   }
 
   void _close(_Lane lane, NoteValue unit) {
     final frame = lane.frames.removeLast();
-    final span = unit.length * Fraction(frame.ratio.normal);
-    if (!storable(span.wholeNotes)) {
-      frame.source.refuse(unstorable);
-    }
+    final span = Length(
+      storableNear(unit.length.wholeNotes * Fraction(frame.ratio.normal)),
+    );
     final tuplet = TupletRecord(
       onset: frame.onset,
       end: lane.record.end,
@@ -539,7 +779,9 @@ extension on _BarReader {
   }
 
   void _grace(XmlElement note, XmlElement grace, int index) {
-    if (note.getElement('cue') != null || note.getElement('rest') != null) {
+    if (note.getElement('cue') != null ||
+        note.getElement('rest') != null ||
+        !_hasTone(note)) {
       return;
     }
     final marks = _notations(note);
@@ -558,9 +800,11 @@ extension on _BarReader {
           kind: grace.getAttribute('slash') == 'yes'
               ? GraceKind.acciaccatura
               : GraceKind.appoggiatura,
-          value: type == null
-              ? NoteValue.eighth
-              : _value(type, note.findElements('dot').length),
+          value:
+              (type == null
+                  ? null
+                  : _value(type, note.findElements('dot').length)) ??
+              NoteValue.eighth,
         ),
       );
       lane.graces.add(pending);
@@ -599,6 +843,29 @@ extension on _BarReader {
     final marks = _notations(note);
     final head = _tone(note, marks);
     chord.notes.add(head);
+    _ornaments(chord, marks);
+    _chordMarks(chord, marks);
+    if (chord.stem == StemDirection.auto) {
+      chord.stem = switch (note.getElement('stem')?.innerText.trim()) {
+        'up' => StemDirection.up,
+        'down' => StemDirection.down,
+        _ => StemDirection.auto,
+      };
+    }
+    _lyrics(chord, note);
+    final lines = [
+      for (final mark in marks)
+        if (mark.name.local != 'slur' ||
+            mark.getAttribute('type') != 'stop' ||
+            !graceSlurs.contains(mark.getAttribute('number') ?? '1'))
+          mark,
+    ];
+    for (final emit in _lineMarks(lines, index, head)) {
+      emit(chord);
+    }
+  }
+
+  void _ornaments(ChordRecord chord, List<XmlElement> marks) {
     final ornaments = [
       for (final mark in marks)
         if (mark.name.local == 'ornaments') ...mark.childElements,
@@ -626,18 +893,7 @@ extension on _BarReader {
       }
       marked = false;
       if (name == 'tremolo') {
-        if ((ornament.getAttribute('type') ?? 'single') != 'single') {
-          continue;
-        }
-        final strokes =
-            integerOf(ornament.innerText) ??
-            Source(ornament).refuse('expected an integer');
-        if (strokes > 4) {
-          Source(ornament).refuse('more than 4 tremolo strokes');
-        }
-        if (chord.tremolo == 0 && strokes > 0) {
-          chord.tremolo = strokes;
-        }
+        _tremolo(chord, ornament);
       } else if (lined && name == 'trill-mark') {
         chord.lineSign = true;
       } else if (chord.ornament == null && ornamentByName[name] != null) {
@@ -645,6 +901,27 @@ extension on _BarReader {
         marked = true;
       }
     }
+  }
+
+  void _tremolo(ChordRecord chord, XmlElement tremolo) {
+    if ((tremolo.getAttribute('type') ?? 'single') != 'single') {
+      return;
+    }
+    var strokes = integerOf(tremolo.innerText);
+    if (strokes == null) {
+      _warn(Source(tremolo), 'expected an integer; no strokes');
+      return;
+    }
+    if (strokes > 4) {
+      _warn(Source(tremolo), 'more than 4 tremolo strokes; drawn as 4');
+      strokes = 4;
+    }
+    if (chord.tremolo == 0 && strokes > 0) {
+      chord.tremolo = strokes;
+    }
+  }
+
+  void _chordMarks(ChordRecord chord, List<XmlElement> marks) {
     for (final mark in marks) {
       switch (mark.name.local) {
         case 'fermata':
@@ -665,13 +942,9 @@ extension on _BarReader {
           }
       }
     }
-    if (chord.stem == StemDirection.auto) {
-      chord.stem = switch (note.getElement('stem')?.innerText.trim()) {
-        'up' => StemDirection.up,
-        'down' => StemDirection.down,
-        _ => StemDirection.auto,
-      };
-    }
+  }
+
+  void _lyrics(ChordRecord chord, XmlElement note) {
     for (final (i, lyric) in note.findElements('lyric').indexed) {
       final texts = [
         for (final text in lyric.findElements('text')) text.innerText,
@@ -697,31 +970,19 @@ extension on _BarReader {
         ),
       );
     }
-    final lines = [
-      for (final mark in marks)
-        if (mark.name.local != 'slur' ||
-            mark.getAttribute('type') != 'stop' ||
-            !graceSlurs.contains(mark.getAttribute('number') ?? '1'))
-          mark,
-    ];
-    for (final emit in _lineMarks(lines, index, head)) {
-      emit(chord);
-    }
   }
 
-  /// The pitch or drum of [note], with the marks each note of a chord
-  /// holds for itself among its notation [marks].
+  /// The pitch or drum of [note], which has one, with the marks each note of
+  /// a chord holds for itself among its notation [marks].
   NoteRecord _tone(XmlElement note, List<XmlElement> marks) {
     final id = NoteId(part.ids.take());
     final NoteRecord record;
     if (note.getElement('pitch') case final pitch?) {
-      if (part.kit.isNotEmpty) {
-        Source(pitch).refuse('a pitched note in a percussion part');
-      }
-      record = _pitched(id, note, pitch, marks);
+      record = part.kit.isEmpty
+          ? _pitched(id, note, pitch, marks)
+          : DrumRecord(id: id, drum: _pitchedDrum(note, pitch));
     } else {
-      final unpitched =
-          note.getElement('unpitched') ?? Source(note).missing('pitch');
+      final unpitched = note.getElement('unpitched')!;
       record = part.kit.isEmpty
           ? _unpitchedAsPitched(id, note, unpitched)
           : DrumRecord(id: id, drum: _drum(note, unpitched));
@@ -750,7 +1011,7 @@ extension on _BarReader {
   ) {
     final record = PitchedRecord(
       id: id,
-      written: _pitch(pitch),
+      written: _pitch(part.warnings, pitch),
       source: Source(pitch),
       head:
           headByName[note.getElement('notehead')?.innerText.trim()] ??
@@ -804,26 +1065,36 @@ extension on _BarReader {
   Pitch _displayed(XmlElement unpitched, Source at) {
     final step = unpitched.getElement('display-step');
     final octave = unpitched.getElement('display-octave');
-    final position = Pitch(
-      step == null ? Step.b : _step(step),
-      octave == null ? 4 : _octave(octave),
+    return _playable(
+      Pitch(
+        step == null ? Step.b : _step(part.warnings, step),
+        octave == null ? 4 : _octave(part.warnings, octave),
+      ),
+      at,
     );
-    if (pitchProblem(position) case final problem?) {
-      at.refuse(problem);
+  }
+
+  /// [pitch], moved by octaves into the MIDI range when outside it.
+  Pitch _playable(Pitch pitch, Source at) {
+    if (pitchProblem(pitch) case final problem?) {
+      _warn(at, '$problem; moved an octave');
+      return Pitch(pitch.step, pitch.midiKey < 0 ? 0 : 8, pitch.alter);
     }
-    return position;
+    return pitch;
   }
 
   Drum _drum(XmlElement note, XmlElement unpitched) {
     final at = Source(unpitched);
     final instrument = note.getElement('instrument');
-    final drum =
-        (instrument == null
-            ? (part.kit.length == 1 ? part.kit.single : null)
-            : part.kit
-                  .where((drum) => drum.id == instrument.getAttribute('id'))
-                  .firstOrNull) ??
-        at.refuse('the note names no drum of the kit');
+    var drum = instrument == null
+        ? (part.kit.length == 1 ? part.kit.single : null)
+        : part.kit
+              .where((drum) => drum.id == instrument.getAttribute('id'))
+              .firstOrNull;
+    if (drum == null) {
+      _warn(at, 'the note names no drum of the kit; read as its first');
+      drum = part.kit.first;
+    }
     if (drum.position == null) {
       drum
         ..position = _displayed(unpitched, at)
@@ -832,6 +1103,22 @@ extension on _BarReader {
             NoteHead.normal;
     }
     return Drum(drum.name);
+  }
+
+  /// A pitched note in a percussion part, as a drum at the line it is
+  /// written on, added to the kit once.
+  Drum _pitchedDrum(XmlElement note, XmlElement pitch) {
+    final at = Source(pitch);
+    _warn(at, 'a pitched note in a percussion part; read as a drum there');
+    final written = _playable(_pitch(part.warnings, pitch), at);
+    final name = 'Pitched $written';
+    if (!part.kit.any((drum) => drum.name == name)) {
+      part.kit.add(
+        _KitDrum(id: null, name: name, midiKey: written.midiKey)
+          ..position = written,
+      );
+    }
+    return Drum(name);
   }
 
   /// The slur, glissando and trill line ends among a note's notation

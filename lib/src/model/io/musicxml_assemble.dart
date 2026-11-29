@@ -114,7 +114,7 @@ final class _Assembly {
         stated = own;
       } else if (own.meter.unit != stated.meter.unit ||
           own.meter.groups.join('+') != stated.meter.groups.join('+')) {
-        own.source.refuse('parts disagree on the meter');
+        _warn(own.source, 'parts disagree on the meter; the first stands');
       }
     }
     if (stated != null) {
@@ -130,12 +130,7 @@ final class _Assembly {
         longest = part.bars[bar];
       }
     }
-    final length = longest.end.isZero
-        ? meter.length
-        : Moment.zero.until(longest.end);
-    if (barLengthProblem(length) case final problem?) {
-      longest.source.refuse(problem);
-    }
+    final length = _barLength(longest, meter);
     final end = Moment.zero + length;
 
     final tempos = <Moment, TempoMark>{};
@@ -218,6 +213,29 @@ final class _Assembly {
       meterDisplay: meterDisplay,
     );
   }
+
+  /// How long the bar lasts: as long as its longest part, else as its
+  /// meter, rounded up to the 128th grid and capped where the model caps it.
+  Length _barLength(BarRecord longest, Meter meter) {
+    if (longest.end.isZero) {
+      return meter.length;
+    }
+    final length = Moment.zero.until(longest.end);
+    final problem = barLengthProblem(length);
+    if (problem == null) {
+      return length;
+    }
+    final grid = DurationBase.oneTwentyEighth.length;
+    var near = grid * Fraction((length / grid).floor() + 1);
+    while (barLengthProblem(near) != null) {
+      near = Length(Fraction(near.wholeNotes.floor() - 1));
+    }
+    _warn(longest.source, '$problem; written as $near');
+    return near;
+  }
+
+  void _warn(Source at, String message) =>
+      document.warnings.add(at.warning(message));
 
   /// The concert key under the reference part's [written] key.
   KeySignature _concertKey(KeySignature written) {
@@ -316,7 +334,7 @@ final class _Assembly {
 
     final lanes = [
       for (final lane in record.lanes)
-        if (lane.staff == k) lane,
+        if (lane.staff == k) _within(lane, end),
     ]..sort((a, b) => a.slot.index - b.slot.index);
     final own = stableSorted([
       for (final (:staff, :direction) in record.directions)
@@ -339,6 +357,13 @@ final class _Assembly {
       voices: Seq(voices.of(lanes, record.source)),
     );
   }
+}
+
+/// [lane] without what runs past [end], which only a bar cut to the longest
+/// the model holds has.
+LaneRecord _within(LaneRecord lane, Moment end) {
+  lane.items.removeWhere((item) => item.end > end);
+  return lane;
 }
 
 /// Where the last event of [lanes] that starts before the bar's [end]
@@ -421,6 +446,13 @@ final class _Voices {
       if (item case RestRecord(value: null, hidden: true)) {
         continue;
       }
+      if (item case RestRecord(value: null)) {
+        items
+          ..addAll(_fill(filled, item.onset, one: one, at: item.note))
+          ..addAll(_spelled(item));
+        filled = item.end;
+        continue;
+      }
       items
         ..addAll(
           _fill(
@@ -448,17 +480,44 @@ final class _Voices {
     if (to <= from) {
       return const [];
     }
-    final gap = from.until(to);
     if (!one) {
-      return [Gap(storable(gap.wholeNotes) ? gap : at.refuse(unstorable))];
-    }
-    if (startProblem(from) != null || startProblem(to) != null) {
-      at.refuse('no rest value fits the gap');
+      return [Gap(Length(storableNear(from.until(to).wholeNotes)))];
     }
     return [
-      for (final value in assembly.meter.spell(from, gap, rest: true))
+      for (final value in _values(from, to, at))
         RestEvent(id: EventId(ids.take()), value: value, hidden: true),
     ];
+  }
+
+  /// The rests that write a rest no single value does.
+  List<RestEvent> _spelled(RestRecord rest) {
+    assembly._warn(
+      rest.durationSource,
+      'no single value writes this rest; written as several',
+    );
+    return [
+      for (final (i, value) in _values(rest.onset, rest.end, rest.note).indexed)
+        RestEvent(
+          id: i == 0 ? rest.id : EventId(ids.take()),
+          value: value,
+          articulations: i == 0 ? _restMarks(rest) : const {},
+          hidden: rest.hidden,
+        ),
+    ];
+  }
+
+  /// The rest values from [from] to [to], rounded to the 128th grid.
+  List<NoteValue> _values(Moment from, Moment to, Source at) {
+    var start = from;
+    var end = to;
+    if (startProblem(from) != null || startProblem(to) != null) {
+      assembly._warn(at, 'a rest no value writes; rounded');
+      start = onGrid(from);
+      end = onGrid(to);
+    }
+    return end <= start
+        ? const []
+        : assembly.meter.spell(start, start.until(end), rest: true);
   }
 
   Set<Articulation> _restMarks(RestRecord rest) =>
@@ -466,12 +525,9 @@ final class _Voices {
 
   Content _content(LaneItem item, LaneRecord lane) => switch (item) {
     ChordRecord() => _chord(item, lane),
-    RestRecord(value: null, :final typed, :final durationSource) =>
-      durationSource.refuse(
-        typed
-            ? 'the duration does not match the written value'
-            : 'no note value has this duration',
-      ),
+    RestRecord(value: null) => throw StateError(
+      'a rest without a value is spelled before this',
+    ),
     RestRecord(:final value?) => RestEvent(
       id: item.id,
       value: value,
@@ -604,12 +660,14 @@ final class _Voices {
           part.transposition,
           key: assembly.key,
         );
+        var sounding = pitch;
         if (pitchProblem(pitch) case final problem?) {
-          source.refuse(problem);
+          assembly._warn(source, '$problem; moved an octave');
+          sounding = Pitch(pitch.step, pitch.midiKey < 0 ? 0 : 8, pitch.alter);
         }
         return PitchedNote(
           id: id,
-          pitch: pitch,
+          pitch: sounding,
           tie: tie,
           letRing: letRing,
           head: record.head,

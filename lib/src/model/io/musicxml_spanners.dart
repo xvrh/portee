@@ -21,8 +21,13 @@ List<Spanner> spannersOf(Score score, DocumentRecord document) => [
       for (final pair in _pairs(part))
         ?_Placing(score, document, part).place(pair),
     ]))
-      placed.spanner(SpannerId(document.ids.take())),
+      // Only a bar cut to the longest the model holds leaves ends past it.
+      if (_inBar(score, placed.first) && _inBar(score, placed.last))
+        placed.spanner(SpannerId(document.ids.take())),
 ];
+
+bool _inBar(Score score, ScorePoint point) =>
+    point.offset < Moment.zero + score.column(point.measure).length;
 
 /// A start mark and the stop that closes it.
 final class _Pair {

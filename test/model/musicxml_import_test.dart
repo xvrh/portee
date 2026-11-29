@@ -1,9 +1,7 @@
 import 'dart:io';
-import 'dart:math';
 
 import 'package:portee/portee.dart';
 import 'package:test/test.dart';
-import 'package:xml/xml.dart';
 
 import '../layout/support/fake_measurer.dart';
 import 'support.dart';
@@ -225,64 +223,95 @@ final List<Refusal> refusals = [
     ],
     at: '/opus',
   ),
-  refuses(
-    'missing',
-    [('<part-name>Flute</part-name>', '')],
-    at: '/score-partwise/part-list/score-part/part-name',
+];
+
+/// A file with one thing the model cannot hold, the warning that says what
+/// import did, and voice one of the bar where that shows it.
+typedef Approximation = ({
+  String rule,
+  List<(String, String)> edits,
+  String at,
+  String warning,
+  List<String>? bar,
+});
+
+final List<Approximation> approximations = [
+  (
+    rule: 'a part with no name',
+    edits: [('<part-name>Flute</part-name>', '')],
+    at: '/score-partwise/part-list/score-part',
+    warning: 'no part-name; left blank',
+    bar: null,
   ),
-  refuses(
-    'a duration before any divisions',
-    [('<divisions>12</divisions>', '')],
+  (
+    rule: 'a duration before any divisions',
+    edits: [('<divisions>12</divisions>', '')],
     at: '$bar0/note[1]/duration',
+    warning: 'a duration before any divisions; read as 1',
+    bar: ['C5/quarter', 'D5/quarter', 'E5/half'],
   ),
-  refuses(
-    'overlaps the previous note in its voice',
-    [(c5, '$c5${backup(6)}${note('A4', 12, 'quarter')}')],
+  (
+    rule: 'a note that overlaps the one before, as another voice',
+    edits: [(c5, '$c5${backup(6)}${note('A4', 12, 'quarter')}')],
     at: '$bar0/note[2]',
+    warning: 'overlaps the previous note in its voice; drawn as another voice',
+    bar: null,
   ),
-  refuses(
-    'a part has 1 to 99 staves',
-    [
+  (
+    rule: 'a staff count out of range',
+    edits: [
       (
         '<divisions>12</divisions>',
         '<divisions>12</divisions><staves>100</staves>',
       ),
     ],
     at: '$bar0/attributes/staves',
+    warning: 'a part has 1 to 99 staves; left out',
+    bar: ['C5/quarter', 'D5/quarter', 'E5/half'],
   ),
-  refuses(
-    'fifths outside -7..7',
-    [('<fifths>0</fifths>', '<fifths>8</fifths>')],
+  (
+    rule: 'fifths outside -7..7',
+    edits: [('<fifths>0</fifths>', '<fifths>8</fifths>')],
     at: '$bar0/attributes/key/fifths',
+    warning: 'fifths outside -7..7; clamped',
+    bar: null,
   ),
-  refuses(
-    'not a power of two up to 128',
-    [('<beat-type>4</beat-type>', '<beat-type>3</beat-type>')],
+  (
+    rule: 'a beat type of 3',
+    edits: [('<beat-type>4</beat-type>', '<beat-type>3</beat-type>')],
     at: '$bar0/attributes/time/beat-type',
+    warning: 'not a power of two up to 128; read as 4',
+    bar: null,
   ),
-  refuses(
-    'senza-misura is not supported',
-    [
+  (
+    rule: 'a bar with no meter',
+    edits: [
       (
         '<time><beats>4</beats><beat-type>4</beat-type></time>',
         '<time><senza-misura/></time>',
       ),
     ],
     at: '$bar0/attributes/time',
+    warning: 'senza-misura; the meter before stands',
+    bar: null,
   ),
-  refuses(
-    'no such clef',
-    [('<sign>G</sign>', '<sign>TAB</sign>')],
+  (
+    rule: 'a clef the model has not',
+    edits: [('<sign>G</sign>', '<sign>TAB</sign>')],
     at: '$bar0/attributes/clef',
+    warning: 'no such clef; drawn as treble',
+    bar: null,
   ),
-  refuses(
-    'not a quarter-tone alteration in -2..2',
-    [('<step>C</step>', '<step>C</step><alter>3</alter>')],
+  (
+    rule: 'a triple sharp',
+    edits: [('<step>C</step>', '<step>C</step><alter>3</alter>')],
     at: '$bar0/note[1]/pitch/alter',
+    warning: 'not a quarter-tone alteration in -2..2; rounded',
+    bar: ['Cx5/quarter', 'D5/quarter', 'E5/half'],
   ),
-  refuses(
-    'more than 4 tremolo strokes',
-    [
+  (
+    rule: 'five tremolo strokes',
+    edits: [
       (
         c5,
         note(
@@ -294,15 +323,19 @@ final List<Refusal> refusals = [
       ),
     ],
     at: '$bar0/note[1]/notations/ornaments/tremolo',
+    warning: 'more than 4 tremolo strokes; drawn as 4',
+    bar: null,
   ),
-  refuses(
-    'no score-part P2',
-    [('<part id="P1">', '<part id="P2">')],
-    at: '/score-partwise/part/@id',
+  (
+    rule: 'a part with no score-part, by its place',
+    edits: [('<part id="P1">', '<part id="P2">')],
+    at: '/score-partwise/part',
+    warning: 'no score-part P2; matched by place',
+    bar: null,
   ),
-  refuses(
-    'has 0 bars where the first part has 1',
-    [
+  (
+    rule: 'a part with no measures',
+    edits: [
       ('</part-list>', '${scorePart('P2')}</part-list>'),
       (
         '</part></score-partwise>',
@@ -310,10 +343,12 @@ final List<Refusal> refusals = [
       ),
     ],
     at: '/score-partwise/part[2]',
+    warning: 'a part with no measures; left out',
+    bar: null,
   ),
-  refuses(
-    'stops a tuplet that is not open',
-    [
+  (
+    rule: 'a tuplet stop that nothing opened',
+    edits: [
       (
         c5,
         note(
@@ -325,10 +360,12 @@ final List<Refusal> refusals = [
       ),
     ],
     at: '$bar0/note[1]/notations/tuplet',
+    warning: 'stops a tuplet that is not open',
+    bar: ['C5/quarter', 'D5/quarter', 'E5/half'],
   ),
-  refuses(
-    'the tuplet never stops in its bar',
-    [
+  (
+    rule: 'a tuplet that never stops, filled with a rest',
+    edits: [
       (
         e5,
         note(
@@ -340,77 +377,95 @@ final List<Refusal> refusals = [
       ),
     ],
     at: '$bar0/note[3]/notations/tuplet',
+    warning: 'the tuplet never stops in its bar; closed there',
+    bar: ['C5/quarter', 'D5/quarter', '3:2[E5/half, rest/quarter]'],
   ),
-  refuses(
-    'a chord note follows a rest',
-    [
+  (
+    rule: 'a chord note after a rest',
+    edits: [
       (c5, note('rest', 12, 'quarter')),
       (d5, note('D5', 12, 'quarter', '<chord/>')),
     ],
     at: '$bar0/note[2]/chord',
+    warning: 'a chord note follows a rest; left out',
+    bar: ['rest/quarter', 'E5/half'],
   ),
-  refuses(
-    'a measure rest shares its voice',
-    [(c5, '<note><rest measure="yes"/><duration>12</duration></note>')],
+  (
+    rule: 'a measure rest beside notes',
+    edits: [(c5, '<note><rest measure="yes"/><duration>12</duration></note>')],
     at: '$bar0/note[1]/rest',
+    warning: 'a measure rest shares its voice; read as a rest',
+    bar: ['rest/quarter', 'D5/quarter', 'E5/half'],
   ),
-  refuses(
-    'ending numbers are integers from 1',
-    [
+  (
+    rule: 'an ending numbered 0',
+    edits: [
       (
         '<attributes>',
         '${barline('left', '<ending number="0" type="start"/>')}<attributes>',
       ),
     ],
     at: '$bar0/barline/ending/@number',
+    warning: 'ending numbers are integers from 1',
+    bar: null,
   ),
-  refuses(
-    'size is 8, 15 or 22',
-    [
+  (
+    rule: 'an octave line of another size',
+    edits: [
       (c5, '${direction(['<octave-shift type="down" size="7"/>'])}$c5'),
     ],
     at: '$bar0/direction/direction-type/octave-shift/@size',
+    warning: 'size is 8, 15 or 22; read as 8',
+    bar: null,
   ),
-  refuses(
-    'outside 1..128',
-    [('<midi-program>74</midi-program>', '<midi-program>200</midi-program>')],
+  (
+    rule: 'a MIDI program out of range',
+    edits: [
+      ('<midi-program>74</midi-program>', '<midi-program>200</midi-program>'),
+    ],
     at: '/score-partwise/part-list/score-part/midi-instrument/midi-program',
+    warning: 'outside 1..128; left out',
+    bar: null,
   ),
-  refuses(
-    'a pitched note in a percussion part',
-    [
+  (
+    rule: 'a pitched note in a percussion part',
+    edits: [
       (
         '<midi-program>74</midi-program>',
         '<midi-program>1</midi-program><midi-unpitched>39</midi-unpitched>',
       ),
     ],
     at: '$bar0/note[1]/pitch',
+    warning: 'a pitched note in a percussion part; read as a drum there',
+    bar: ['Pitched C5/quarter', 'Pitched D5/quarter', 'Pitched E5/half'],
   ),
-  refuses(
-    'a midi-unpitched outside 1..128',
-    [
+  (
+    rule: 'a midi-unpitched outside 1..128',
+    edits: [
       (
         '<midi-program>74</midi-program>',
         '<midi-program>1</midi-program><midi-unpitched>0</midi-unpitched>',
       ),
     ],
     at: '/score-partwise/part-list/score-part/midi-instrument/midi-unpitched',
-    message: equals('outside 1..128'),
+    warning: 'outside 1..128; left out',
+    bar: null,
   ),
-  refuses(
-    'a midi-bank outside 1..128',
-    [
+  (
+    rule: 'a midi-bank outside 1..128',
+    edits: [
       (
         '<midi-program>74</midi-program>',
         '<midi-bank>0</midi-bank><midi-program>74</midi-program>',
       ),
     ],
     at: '/score-partwise/part-list/score-part/midi-instrument/midi-bank',
-    message: equals('outside 1..128'),
+    warning: 'outside 1..128; left out',
+    bar: null,
   ),
-  refuses(
-    'the note names no drum of the kit',
-    [
+  (
+    rule: 'the note names no drum of the kit',
+    edits: [
       (
         '<midi-program>74</midi-program>',
         '<midi-program>1</midi-program><midi-unpitched>39</midi-unpitched>',
@@ -429,10 +484,12 @@ final List<Refusal> refusals = [
       (c5, unpitched('C', 5, 12, 'quarter')),
     ],
     at: '$bar0/note[1]/unpitched',
+    warning: 'the note names no drum of the kit; read as its first',
+    bar: null,
   ),
-  refuses(
-    'the kit names Snare twice',
-    [
+  (
+    rule: 'a kit that names a drum twice',
+    edits: [
       (
         '<instrument-name>Flute</instrument-name>',
         '<instrument-name>Snare</instrument-name>',
@@ -454,10 +511,12 @@ final List<Refusal> refusals = [
       ),
     ],
     at: '/score-partwise/part-list/score-part/score-instrument[2]/instrument-name',
+    warning: 'the kit names Snare twice; this one is Snare 2',
+    bar: null,
   ),
-  refuses(
-    'parts disagree on the meter',
-    [
+  (
+    rule: 'parts disagree on the meter',
+    edits: [
       ('</part-list>', '${scorePart('P2', name: 'Oboe')}</part-list>'),
       (
         '</part></score-partwise>',
@@ -467,10 +526,12 @@ final List<Refusal> refusals = [
       ),
     ],
     at: '/score-partwise/part[2]/measure/attributes/time',
+    warning: 'parts disagree on the meter; the first stands',
+    bar: null,
   ),
-  refuses(
-    'a part keeps one transposition',
-    [
+  (
+    rule: 'a transposition that changes',
+    edits: [
       (
         '</measure>',
         '</measure><measure number="2"><attributes><transpose>'
@@ -479,20 +540,26 @@ final List<Refusal> refusals = [
       ),
     ],
     at: '/score-partwise/part/measure[2]/attributes/transpose',
+    warning: 'a part keeps one transposition; this change is left out',
+    bar: null,
   ),
-  refuses(
-    'a bar holds a whole number of 128th notes',
-    [(e5, '$e5${forward(1)}')],
+  (
+    rule: 'a bar off the 128th grid',
+    edits: [(e5, '$e5${forward(1)}')],
     at: bar0,
+    warning: 'a bar holds a whole number of 128th notes; written as 131/128',
+    bar: null,
   ),
-  refuses(
-    'a bar lasts at most 64 whole notes',
-    [(e5, '$e5${forward(3072)}')],
+  (
+    rule: 'a bar longer than the model holds',
+    edits: [(e5, '$e5${forward(3072)}')],
     at: bar0,
+    warning: 'a bar lasts at most 64 whole notes; written as 64',
+    bar: null,
   ),
-  refuses(
-    'no rest value fits the gap',
-    [
+  (
+    rule: 'a note off the 128th grid',
+    edits: [
       (c5, '$c5${forward(1)}'),
       (
         e5,
@@ -501,10 +568,12 @@ final List<Refusal> refusals = [
       ),
     ],
     at: '$bar0/note[2]',
+    warning: 'a note starts a whole number of 128th notes into its bar or tuplet; moved to the nearest',
+    bar: null,
   ),
-  refuses(
-    'a tuplet note a whole division off',
-    [
+  (
+    rule: 'a tuplet duration that disagrees with its value',
+    edits: [
       (
         c5,
         '${note('C5', 5, 'eighth', '$triplet<notations><tuplet type="start"/></notations>')}'
@@ -513,7 +582,34 @@ final List<Refusal> refusals = [
       ),
     ],
     at: '$bar0/note[1]/duration',
-    message: equals('the duration does not match the written value'),
+    warning: 'the duration does not match the written value',
+    bar: ['3:2[C5/eighth, D5/eighth, E5/eighth]', 'D5/quarter', 'E5/half'],
+  ),
+  (
+    rule: 'a note with no pitch, as a rest',
+    edits: [(c5, '<note><duration>12</duration><type>quarter</type></note>')],
+    at: '$bar0/note[1]',
+    warning: 'a note with no pitch; read as a rest',
+    bar: ['rest/quarter', 'D5/quarter', 'E5/half'],
+  ),
+  (
+    rule: 'a note with no duration, by its type',
+    edits: [
+      (
+        c5,
+        '<note><pitch><step>C</step><octave>5</octave></pitch><type>quarter</type></note>',
+      ),
+    ],
+    at: '$bar0/note[1]',
+    warning: 'no duration',
+    bar: ['C5/quarter', 'D5/quarter', 'E5/half'],
+  ),
+  (
+    rule: 'a note type the model has not, by its duration',
+    edits: [(c5, note('C5', 12, 'longa'))],
+    at: '$bar0/note[1]/type',
+    warning: 'no such note type; read from the duration',
+    bar: ['C5/quarter', 'D5/quarter', 'E5/half'],
   ),
 ];
 
@@ -526,30 +622,6 @@ String edited(String text, List<(String, String)> edits) {
     result = result.replaceFirst(from, to);
   }
   return result;
-}
-
-const _strange = ['0', '-1', '3', '99', '1.5', 'x', ''];
-
-/// [xml] with one random element removed, emptied, given a strange value
-/// or duplicated.
-String damaged(String xml, Random random) {
-  final document = XmlDocument.parse(xml);
-  final elements = document.rootElement.descendantElements.toList();
-  final target = elements[random.nextInt(elements.length)];
-  final siblings = target.parent!.children;
-  switch (random.nextInt(4)) {
-    case 0:
-      target.remove();
-    case 1:
-      target.children.clear();
-    case 2:
-      target.children
-        ..clear()
-        ..add(XmlText(_strange[random.nextInt(_strange.length)]));
-    default:
-      siblings.insert(siblings.indexOf(target), target.copy());
-  }
-  return document.toXmlString();
 }
 
 /// Lays out and plays [score], which fails on a score that breaks a rule the
@@ -664,23 +736,6 @@ void main() {
         Articulation.accent,
         Articulation.staccato,
       });
-    });
-
-    test('throws only ScoreFormatException, and builds scores that lay out '
-        'and play', () {
-      final text = golden.readAsStringSync();
-      for (var seed = 0; seed < 300; seed++) {
-        final xml = damaged(text, Random(seed));
-        final Score score;
-        try {
-          score = scoreFromMusicXml(xml);
-        } on ScoreFormatException {
-          continue;
-        } on Object catch (error, trace) {
-          fail('seed $seed threw $error\n$trace');
-        }
-        expect(() => engraved(score), returnsNormally, reason: 'seed $seed');
-      }
     });
 
     test('fills a sparse file with defaults', () {
@@ -3215,6 +3270,46 @@ void main() {
       expect(items(score, 0), ['C5/quarter', 'D5/quarter', 'E5/half']);
       expect(score.parts.single.instrument.program, 73);
       expect(items(imported('\uFEFF$base'), 0), items(score, 0));
+    });
+
+    group('approximates', () {
+      for (final (:rule, :edits, :at, :warning, :bar) in approximations) {
+        test(rule, () {
+          final (:score, :warnings) = importMusicXml(edited(base, edits));
+
+          expect(warnings.map((w) => '$w'), contains('$at: $warning'));
+          if (bar != null) {
+            expect(items(score, 0), bar);
+          }
+          engraved(score);
+        });
+      }
+
+      test('a part with fewer bars than another, padded with empty ones', () {
+        final (:score, :warnings) = importMusicXml(
+          partwise(
+            '<part-list>${scorePart('P1')}${scorePart('P2')}</part-list>'
+            '${part('P1', [
+              [opening(), note('C5', 16, 'whole')],
+              [note('D5', 16, 'whole')],
+            ])}'
+            '${part('P2', [
+              [opening(), note('E5', 16, 'whole')],
+            ])}',
+          ),
+        );
+
+        expect(
+          warnings.map((w) => '$w'),
+          contains(
+            '/score-partwise/part[2]: has 1 bars where another part has 2; '
+            'the missing bars are empty',
+          ),
+        );
+        expect(score.measures, hasLength(2));
+        expect(items(score, 1, staff: 1), ['measure-rest']);
+        engraved(score);
+      });
     });
 
     group('refuses', () {

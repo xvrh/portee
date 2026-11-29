@@ -39,7 +39,7 @@ the layout (`test/layering_test.dart`).
 
 ```sh
 fvm dart pub get                          # the workspace
-fvm dart test                             # about 1 min (random walks)
+fvm dart test                             # about 1 min (random scores)
 # after a change that moves the snapshots, then read the diff:
 UPDATE_SNAPSHOTS=1 fvm dart test test/snapshot_test.dart
 fvm dart analyze

@@ -418,13 +418,13 @@ final class RestRecord extends EventRecord {
   /// The `<note>` is marked `print-object="no"`.
   final bool hidden;
 
-  /// The file marks it `measure="yes"`.
-  final bool measure;
+  /// The file marks it `measure="yes"`, and it is alone in its voice.
+  bool measure;
 
   /// The `<rest>`.
   final Source rest;
 
-  /// The `<duration>`, where a rest whose value cannot be written is refused.
+  /// The `<duration>`, named when no value writes the rest.
   final Source durationSource;
 
   /// The fermatas the rest's `<fermata>` elements state.
@@ -617,13 +617,31 @@ final class LineMark {
 
 const _limit = 1000000000;
 
-/// What a time that is not [storable] is refused with.
+/// Why a time that is not [storable] is approximated.
 const unstorable = 'a time too fine or too long to store';
 
 /// Whether both terms of [value] stay under a billion, so that one more
 /// operation on it cannot overflow.
 bool storable(Fraction value) =>
     value.numerator.abs() < _limit && value.denominator < _limit;
+
+/// [value] when it is [storable], else rounded to 1/26880 of a whole note,
+/// which holds 128ths and tuplets of 3, 5 and 7, and capped at 64 bars of
+/// 4/4.
+Fraction storableNear(Fraction value) {
+  if (storable(value)) {
+    return value;
+  }
+  const units = 26880;
+  return Fraction(
+    (value.toDouble() * units).round().clamp(-64 * units, 64 * units),
+    units,
+  );
+}
+
+/// The time on the 128th grid nearest [time].
+Moment onGrid(Moment time) =>
+    Moment(Fraction((time.wholeNotes.toDouble() * 128).round(), 128));
 
 final _integer = RegExp(r'^-?[0-9]+$');
 final _decimal = RegExp(r'^(-?)([0-9]+)(?:\.([0-9]+))?$');
