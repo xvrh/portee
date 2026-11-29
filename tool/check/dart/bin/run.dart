@@ -15,17 +15,17 @@ final golden = File(Platform.script.toFilePath()).parent.parent.parent.path;
 const fonts = '/System/Library/Fonts/Supplemental';
 const timeout = Duration(seconds: 90);
 
-Engine engineNamed(String name, String assets) {
+Engine engineNamed(String name, String bravura) {
   final faces = TextFaces(fonts);
   return switch (name) {
-    'portee' => PorteeEngine(assets, faces),
+    'portee' => PorteeEngine(bravura, faces),
     _ => throw ArgumentError('unknown engine $name'),
   };
 }
 
 void _job((SendPort, String, String, String) args) {
-  final (port, engineName, assets, path) = args;
-  final engine = engineNamed(engineName, assets);
+  final (port, engineName, bravura, path) = args;
+  final engine = engineNamed(engineName, bravura);
   final xml = File(path).readAsStringSync();
   final sw = Stopwatch()..start();
   final result = engine.run(xml);
@@ -36,14 +36,14 @@ void _job((SendPort, String, String, String) args) {
 
 Future<List<Object?>?> runIsolated(
   String engine,
-  String assets,
+  String bravura,
   String path,
 ) async {
   final port = ReceivePort();
   final errors = ReceivePort();
   final isolate = await Isolate.spawn(
     _job,
-    (port.sendPort, engine, assets, path),
+    (port.sendPort, engine, bravura, path),
     onError: errors.sendPort,
     paused: false,
   );
@@ -76,7 +76,7 @@ Future<void> main(List<String> args) async {
   final engines = (opt('engines') ?? 'portee').split(',');
   final only = opt('only');
   final jobs = int.parse(opt('jobs') ?? '4');
-  final assets = '$golden/assets';
+  final bravura = '${Directory(golden).parent.parent.path}/fonts/Bravura.otf';
   final outRoot =
       '${Platform.environment['CHECK_OUT'] ?? '$golden/../../out/check'}/data';
   final pieces = <(String, String, String)>[];
@@ -106,7 +106,7 @@ Future<void> main(List<String> args) async {
       final ((set, name, path), engine) = tasks[next++];
       final dir = Directory('$outRoot/$set/$name')..createSync(recursive: true);
       final t0 = sw.elapsedMilliseconds;
-      final r = await runIsolated(engine, assets, path);
+      final r = await runIsolated(engine, bravura, path);
       final jsonFile = File('${dir.path}/$engine.json');
       final svgFile = File('${dir.path}/$engine.svg');
       if (svgFile.existsSync()) svgFile.deleteSync();

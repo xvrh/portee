@@ -159,7 +159,11 @@ sealed class _Pace {
   bool get steady;
 
   /// Seconds that [length] after the point lasts.
-  double secondsFor(Length length);
+  double secondsFor(Length length) =>
+      secondsForWholes(length.wholeNotes.toDouble());
+
+  /// Seconds that [wholes] whole notes after the point last.
+  double secondsForWholes(double wholes);
 
   /// Whole notes that pass in [seconds] after the point.
   double wholesIn(double seconds);
@@ -178,6 +182,9 @@ final class _Steady extends _Pace {
   double secondsFor(Length length) => tempo.secondsFor(length);
 
   @override
+  double secondsForWholes(double wholes) => wholes / _rate(tempo);
+
+  @override
   double wholesIn(double seconds) => seconds * _rate(tempo);
 }
 
@@ -192,12 +199,8 @@ final class _Moving extends _Pace {
   bool get steady => slope == 0;
 
   @override
-  double secondsFor(Length length) {
-    final wholes = length.wholeNotes.toDouble();
-    return slope == 0
-        ? wholes / rate
-        : log((rate + slope * wholes) / rate) / slope;
-  }
+  double secondsForWholes(double wholes) =>
+      slope == 0 ? wholes / rate : log((rate + slope * wholes) / rate) / slope;
 
   @override
   double wholesIn(double seconds) =>
@@ -243,6 +246,12 @@ final class _Clock {
       _steps[_partition(_steps.length, (i) => _steps[i].from > offset) - 1]
           .secondsAt(offset);
 
+  /// Seconds from the downbeat to [offset] whole notes after it.
+  double atWholes(double offset) {
+    final at = _partition(_steps.length, (i) => _steps[i].fromWholes > offset);
+    return _steps[max(at - 1, 0)].secondsAtWholes(offset);
+  }
+
   /// Whole notes from the downbeat that [seconds] after it reach.
   double wholesAt(double seconds) =>
       _steps[_partition(_steps.length, (i) => _steps[i].seconds > seconds) - 1]
@@ -259,10 +268,14 @@ final class _ClockStep {
   final _Pace pace;
   final int stretch;
 
+  double get fromWholes => from.wholeNotes.toDouble();
+
   double secondsAt(Moment offset) =>
       seconds + pace.secondsFor(from.until(offset)) * stretch;
 
+  double secondsAtWholes(double offset) =>
+      seconds + pace.secondsForWholes(offset - fromWholes) * stretch;
+
   double wholesAt(double seconds) =>
-      from.wholeNotes.toDouble() +
-      pace.wholesIn((seconds - this.seconds) / stretch);
+      fromWholes + pace.wholesIn((seconds - this.seconds) / stretch);
 }

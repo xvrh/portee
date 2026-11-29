@@ -863,20 +863,24 @@ extension LeadPartName on LeadPart {
 /// The lead of [score]. Reused while `score.parts` is the same object.
 ///
 /// An indent is the widest name and a gap after it, when any part has a name,
-/// and [braceWidth] when any part has two staves or more.
+/// and [braceWidth] when any part has two staves or more. Without
+/// `style.partNames`, every part's names are empty.
 SystemLead systemLead(Score score, EngravingStyle style, TextMeasurer text) {
   final spec = style.specOf(TextRole.partName);
+  String shown(String name) => style.partNames ? name : '';
   final parts = <LeadPart>[];
   var staff = 0;
   for (final part in score.parts) {
     if (part.hidden) {
       continue;
     }
+    final name = shown(part.name);
+    final shortName = shown(part.shortName);
     parts.add((
-      name: part.name,
-      nameExtent: text.measure(part.name, spec),
-      shortName: part.shortName,
-      shortExtent: text.measure(part.shortName, spec),
+      name: name,
+      nameExtent: text.measure(name, spec),
+      shortName: shortName,
+      shortExtent: text.measure(shortName, spec),
       firstStaff: staff,
       lastStaff: staff + part.staves.length - 1,
     ));

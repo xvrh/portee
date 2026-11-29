@@ -11,6 +11,7 @@ import 'geometry.dart';
 import 'hit.dart';
 import 'ink.dart';
 import 'pinned_head.dart';
+import 'played_axis.dart';
 import 'signatures.dart';
 import 'style.dart';
 import 'system_layout.dart';
@@ -460,7 +461,8 @@ final class SheetLayout {
   /// is on another system. When the bar that plays next is the one drawn
   /// next on this system, the playhead runs on from the bar's last onset to
   /// that bar's downbeat instead of to the barline, so it meets each
-  /// downbeat as it sounds rather than jumping across the barline.
+  /// downbeat as it sounds rather than jumping across the barline. On a
+  /// one-line layout, `LineTrack` gives it for every moment and back.
   double? playheadIn(int index, PlaybackPoint point) {
     if (systemOf(point.bar.measure) != index) {
       return null;
@@ -470,16 +472,11 @@ final class SheetLayout {
     if (at < 0) {
       return null;
     }
-    final time = bars[at].time;
-    final following = at + 1 < bars.length ? bars[at + 1] : null;
-    if (following == null || following.measure != point.next?.measure) {
-      return time.xAtWholeNotes(point.offset);
-    }
-    final (end, _) = time.stops.last;
-    return TimeAxis([
-      ...time.stops.take(time.stops.length - 1),
-      (end, following.time.xAtWholeNotes(0)),
-    ]).xAtWholeNotes(point.offset);
+    return playedAxis(
+      bars,
+      at,
+      point.next?.measure,
+    ).xAtWholeNotes(point.offset);
   }
 
   static List<Drawable> _header(
