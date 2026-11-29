@@ -44,13 +44,18 @@ model or layout follows it:
    diff, and commit it with the change. A refactor moves none.
 3. `tool/check/run.sh` after. Its gate fails when any number of
    `tool/check/baseline.json` went up (import failures, written and played
-   mismatches, dropped and extra markings, collision spots, per corpus set);
+   mismatches, dropped and extra markings, collision spots, and engraving
+   quality, per corpus set; quality is how far spacing, stem lengths, beam
+   slants and slur heights are from Verovio's, the stems and slurs on its
+   other side, the stems, beams and slurs only one of the two draws, and the
+   pieces left unmeasured);
    on `ours`, `beginner` and `omr` the first four stay at zero. A number that
    must go up for a good reason is raised in `baseline.json` in the same
    commit, the reason in its message; one that went down is locked in with
    `tool/check/.venv/bin/python tool/check/py/gate.py out/check --update`.
-4. Look at the pieces that moved in `out/check/index.html`, next to Verovio.
-   The check catches wrong and colliding; only eyes catch ugly.
+4. Look at the pieces that moved in `out/check/index.html`, next to Verovio;
+   its table of engraving differences sorts them. The check catches wrong,
+   colliding and unlike Verovio; only eyes catch ugly.
 
 Verovio is the reference, not the truth: where it is wrong (it is, on some
 repeats and long slurs), say so in the commit and keep ours right.

@@ -4,8 +4,10 @@
 
 Reads, per piece folder: source.json (raw-XML counts, music21 notes),
 verovio.json + verovio.ink.json (Verovio), <engine>.json (each Dart engine).
-Writes OUT_DIR/results.json and, per piece and engine, lint.<engine>.json
-(the collision hits, for the contact sheet's outlines).
+Writes OUT_DIR/results.json, OUT_DIR/crops/{spots,list}.json (the spots where
+the engraving differs most, and what js/shoot.js crops of them) and, per
+piece and engine, lint.<engine>.json (the collision hits, for the contact
+sheet's outlines).
 """
 
 import json
@@ -13,6 +15,9 @@ import sys
 from collections import Counter, defaultdict
 from fractions import Fraction
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+import quality  # noqa: E402
 
 data, outdir = Path(sys.argv[1]), Path(sys.argv[2])
 opts = dict(a[2:].split("=", 1) for a in sys.argv[3:] if a.startswith("--"))
@@ -519,6 +524,22 @@ def spots(hits):
 
 # ------------------------------------------------------------------ main
 
+def write_crops(results):
+    """Where ENGINES[0] differs most from Verovio, for the sheet to show."""
+    measured = [(p["set"], p["piece"], p["engines"][ENGINES[0]]["quality"])
+                for p in results["pieces"] if "quality" in p["engines"].get(ENGINES[0], {})]
+    spots = quality.worst(measured)
+    folder = (outdir / "crops").resolve()
+    folder.mkdir(exist_ok=True)
+    for old in folder.glob("*.png"):
+        old.unlink()
+    crops = quality.crops(spots, ENGINES[0])
+    for c in crops:
+        c["out"] = str(folder / c["file"])
+    (folder / "list.json").write_text(json.dumps(crops))
+    (folder / "spots.json").write_text(json.dumps(spots))
+
+
 def main():
     results = {"engines": ENGINES, "rules": RULES, "pieces": []}
     for piece_dir in sorted(p for p in data.glob("*/*") if p.is_dir()):
@@ -560,6 +581,8 @@ def main():
             r["notes"] = len(notes)
             if name != "verovio" and imp.get("ok"):
                 r["written"] = compare_written(notes, m_notes, v_notes)
+                if lay.get("ok") and vink.get("ink"):
+                    r["quality"] = quality.measure(e, vr, vink)
                 r["played"] = compare_played(e.get("played"), {"music21": src.get("played"), "verovio": vr.get("played")})
             elif name == "verovio" and imp.get("ok"):
                 pairs, le, lr = pair(v_notes, m_notes)
@@ -583,6 +606,7 @@ def main():
         results["pieces"].append(row)
     outdir.mkdir(parents=True, exist_ok=True)
     (outdir / "results.json").write_text(json.dumps(results, indent=1, default=str))
+    write_crops(results)
     print(f"compared {len(results['pieces'])} pieces")
 
 

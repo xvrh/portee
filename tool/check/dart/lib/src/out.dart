@@ -57,6 +57,7 @@ class Ink {
     this.points,
     this.width,
     this.text,
+    this.note,
     this.grace = false,
   });
 
@@ -72,6 +73,9 @@ class Ink {
   final List<List<double>>? points;
   final double? width;
   final String? text;
+
+  /// The note a notehead is, by the id in [EngineResult.notes].
+  final String? note;
   final bool grace;
 
   Map<String, Object?> toJson() => {
@@ -87,6 +91,7 @@ class Ink {
       ],
     if (width != null) 'w': _r(width!),
     if (text != null) 't': text,
+    if (note != null) 'nid': note,
     if (grace) 'grace': true,
   };
 }
@@ -249,6 +254,10 @@ class EngineResult {
   final notes = <Map<String, Object?>>[];
   Map<String, Object?>? played;
   final ink = <Ink>[];
+
+  /// Each slur with the notes of the chords it starts and ends on, by their
+  /// ids in [notes]; its ink's mark is its id.
+  final slurs = <Map<String, Object?>>[];
   final warnings = <String>[];
   String? svg;
   List<double>? origin, size;
@@ -260,6 +269,7 @@ class EngineResult {
     'layout': layout,
     'staves': staves,
     'notes': notes,
+    'slurs': slurs,
     'played': played,
     'warnings': warnings,
     'origin': origin,

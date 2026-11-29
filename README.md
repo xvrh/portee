@@ -22,7 +22,7 @@ One package, `portee`, imported as `package:portee/portee.dart`.
 | `lib/src/layout/` | The layout: systems, glyphs, spacing, collisions, hit tests |
 | `test/` | The tests, and the snapshots of every corpus piece |
 | `harness/` | An SVG writer over the layout's drawables, and probes |
-| `tool/check/` | The check against Verovio: 95 pieces, notes, timing, markings, collisions |
+| `tool/check/` | The check against Verovio: 95 pieces, notes, timing, markings, collisions, engraving quality |
 | `tool/bench/` | The benchmark against Verovio: Mac, web and Linux; method and numbers |
 | `tool/bravura/` | The generator of the glyph table from Bravura's metadata |
 | `specs/` | Plans for unfinished work |

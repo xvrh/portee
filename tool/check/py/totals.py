@@ -1,7 +1,11 @@
 """Per corpus set and engine, the numbers of the summary and the gate:
-import failures, written and played mismatches, markings, collision spots."""
+import failures, written and played mismatches, markings, collision spots,
+and the compared spots of the engraving quality, with the pieces that have
+none."""
 
 from collections import Counter, defaultdict
+
+import quality
 
 
 def written_total(e):
@@ -76,4 +80,8 @@ def summarize(res, engines):
                 r["drop"][k] += v["dropped"]
                 r["extra"][k] += v["extra"]
             r["lint"].update(e.get("lint") or {})
+            if "quality" in e:
+                r["quality"] = quality.merge(([r["quality"]] if "quality" in r else []) + [e["quality"]])
+            elif name != "verovio":
+                r["unmeasured"] += 1
     return rows

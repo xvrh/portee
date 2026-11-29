@@ -99,7 +99,22 @@ class PorteeEngine implements Engine {
       system: system,
       staffIndex: staffIndex,
     );
+    _slurs(out, score);
     return out;
+  }
+
+  static void _slurs(EngineResult out, Score score) {
+    for (final spanner in score.spanners) {
+      if (spanner.kind is! Slur) continue;
+      final from = score.anchorOf(spanner, last: false)?.event;
+      final to = score.anchorOf(spanner, last: true)?.event;
+      if (from is! ChordEvent || to is! ChordEvent) continue;
+      out.slurs.add({
+        'id': 'sp${spanner.id.value}',
+        'from': [for (final note in from.notes) '${note.id.value}'],
+        'to': [for (final note in to.notes) '${note.id.value}'],
+      });
+    }
   }
 
   static String? _owner(Owner? o) => switch (o) {
@@ -240,6 +255,11 @@ class PorteeEngine implements Engine {
             owner: owner,
             staff: staff,
             mark: mark,
+            note: switch (d.owner) {
+              ElementOwner(:final NoteRef ref) when kind == 'notehead' =>
+                '${ref.note.value}',
+              _ => null,
+            },
             grace: grace,
           ),
         );

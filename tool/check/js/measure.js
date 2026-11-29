@@ -116,6 +116,22 @@ function pageMeasure(glyphNames) {
     const w = parseFloat(el.getAttribute('stroke-width') || '0') * scaleOf(el);
     push(kind, el, rectRoot(el), { p: npts(pts), w: w / spu, ...extra });
   };
+  // A slur is drawn as one cubic out along one edge and one back along the
+  // other; its centreline is their mean. A dashed one is the centreline.
+  const centreOf = (el) => {
+    const v = (el.getAttribute('d').match(/-?[\d.]+/g) || []).map(Number);
+    const at = (i) => [v[2 * i], v[2 * i + 1]];
+    if (v.length < 8) return null;
+    const mean = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const c = v.length >= 14 ? [at(0), mean(at(1), at(5)), mean(at(2), at(4)), at(3)] : [at(0), at(1), at(2), at(3)];
+    const pts = [];
+    for (let i = 0; i <= 32; i++) {
+      const t = i / 32, u = 1 - t;
+      const w = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
+      pts.push([0, 1].map((axis) => w.reduce((sum, k, j) => sum + k * c[j][axis], 0)));
+    }
+    return npts(ptsRoot(el, pts));
+  };
   const polyOf = (el, kind, extra = {}) => {
     const pts = [...el.points].map((p) => [p.x, p.y]);
     push(kind, el, rectRoot(el), { p: npts(ptsRoot(el, pts)), ...extra });
@@ -149,7 +165,7 @@ function pageMeasure(glyphNames) {
   for (const e of document.querySelectorAll('g.dots ellipse')) push('dot', e, rectRoot(e));
   uses('g.rest use, g.mRest use, g.multiRest use', 'rest');
   for (const p of document.querySelectorAll('g.ledgerLines path')) lineOf(p, 'ledger');
-  for (const p of document.querySelectorAll('g.beam polygon')) polyOf(p, 'beam');
+  for (const p of document.querySelectorAll('g.beam polygon, g.beamSpan polygon')) polyOf(p, 'beam');
   for (const st of document.querySelectorAll('g.staff')) {
     for (const p of st.children) if (p.tagName === 'path') lineOf(p, 'staffLine');
   }
@@ -182,7 +198,7 @@ function pageMeasure(glyphNames) {
   }
   for (const kind of ['slur', 'tie']) {
     for (const g of document.querySelectorAll(`g.${kind}`)) {
-      for (const p of g.querySelectorAll('path')) curveOf(p, kind, { m: g.id });
+      for (const p of g.querySelectorAll('path')) curveOf(p, kind, { m: g.id, cl: centreOf(p) });
     }
   }
   for (const g of document.querySelectorAll('g.syl')) {
