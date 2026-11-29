@@ -118,7 +118,7 @@ final class MeasureColumn {
   /// Tempo marks inside this bar, ascending by offset.
   final Seq<TempoMark> tempos;
 
-  /// Where playback goes back to a tempo marked before, ascending by offset.
+  /// Where playback goes back to an earlier tempo, ascending by offset.
   final Seq<TempoReturn> tempoReturns;
 
   /// One per staff of the score, in system order.
@@ -775,9 +775,9 @@ enum Dynamic {
   rfz,
 }
 
-/// "a tempo" or "Tempo I": from [offset] on, playback goes back to a tempo
-/// marked before, whatever tempo lines did since. A [TempoMark] at the same
-/// [offset] states that tempo itself. It prints nothing: the words do.
+/// "a tempo" or "Tempo I": from [offset] on, playback goes back to an earlier
+/// tempo, whatever tempo lines did since. A [TempoMark] at the same [offset]
+/// states that tempo itself. It prints nothing: the words do.
 final class TempoReturn {
   /// A return at [offset] to the tempo [target] names.
   const TempoReturn({required this.offset, required this.target});
@@ -801,6 +801,6 @@ enum TempoReturnTarget {
   /// The last tempo marked, which "a tempo" asks for.
   lastMarked,
 
-  /// The first tempo mark of the score, "Tempo I".
+  /// The tempo the score opens with, "Tempo I".
   first,
 }

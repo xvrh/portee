@@ -77,6 +77,11 @@ List<({int index, int pass})> _playOrder(Seq<MeasureColumn> measures) {
 int _targetOf(Jump jump, int segno) =>
     jump.target == JumpTarget.segno && segno >= 0 ? segno : 0;
 
+/// Whether [a] and [b] list the same passes, however their brackets are
+/// drawn.
+bool _samePasses(Volta? a, Volta? b) =>
+    a == null || b == null ? a == b : Volta(a.endings) == Volta(b.endings);
+
 /// A run of ending brackets that one repeated section plays through.
 final class _Run {
   _Run(this.first) : last = first;
@@ -94,13 +99,16 @@ final class _Run {
 
 /// The ending brackets of a score and the end repeats that go with them.
 ///
-/// A bracket that stops short of its end repeat, with a later ending right
-/// after that repeat, holds the bars up to it. Brackets that follow each
-/// other make a run, until one that lists pass 1 opens another. An end repeat
-/// goes with the run over its bar, else with a run that starts after it at a
-/// later pass than the first (a third ending after a repeat played three
-/// times), else with the last run before it that has none, back to the last
-/// start repeat. A jump back over a run repeats it as well.
+/// A bracket that stops short of its end repeat, with the next ending right
+/// after that repeat, holds the bars up to it, when it lists pass 1 or
+/// follows a bracket that closes with an end repeat. Brackets that follow
+/// each other make a run, until one that lists pass 1 follows one that does
+/// not, or one that closes with an end repeat. An end repeat goes with the
+/// run over its bar, else with a run that starts after it no earlier than the
+/// repeat's last pass (a third ending after a repeat played three times),
+/// else with the last run before it that has none. It goes back over every
+/// run since the last start repeat, and a jump back over a run repeats it as
+/// well.
 final class _Endings {
   _Endings(this._measures, int segno)
     : _voltas = _reaches(_measures),
@@ -131,7 +139,7 @@ final class _Endings {
   /// last.
   bool skipsAfterJump(int index) {
     final run = _runs[index];
-    return run != null && _voltas[index] != _voltas[run.last];
+    return run != null && !_samePasses(_voltas[index], _voltas[run.last]);
   }
 
   /// How many passes the end repeat of the bar at [index] asks for.
@@ -145,15 +153,24 @@ final class _Endings {
 
   static List<Volta?> _reaches(Seq<MeasureColumn> measures) {
     final voltas = [for (final column in measures) column.volta];
+    var start = 0;
     for (var i = 0; i < measures.length; i++) {
       final volta = measures[i].volta;
+      if (i > 0 && !_samePasses(volta, measures[i - 1].volta)) {
+        start = i;
+      }
       if (volta == null || measures[i].repeatEnd != null) {
         continue;
       }
-      final close = _closingRepeat(measures, i + 1);
-      final first = volta.endings.firstOrNull ?? 0;
+      final reached =
+          volta.endings.contains(1) ||
+          start > 0 &&
+              voltas[start - 1] != null &&
+              measures[start - 1].repeatEnd != null;
+      final close = reached ? _closingRepeat(measures, i + 1) : null;
       if (close != null &&
-          (measures[close + 1].volta?.endings.firstOrNull ?? 0) > first) {
+          measures[close + 1].volta?.endings.firstOrNull ==
+              (volta.endings.lastOrNull ?? 0) + 1) {
         voltas.fillRange(i + 1, close + 1, volta);
       }
     }
@@ -182,9 +199,7 @@ final class _Endings {
         run = null;
         continue;
       }
-      if (run == null ||
-          _measures[i].repeatStart ||
-          volta.endings.contains(1) && volta != _voltas[i - 1]) {
+      if (run == null || _measures[i].repeatStart || _opensAnew(i)) {
         run = _Run(i);
       }
       run
@@ -194,32 +209,49 @@ final class _Endings {
     }
   }
 
+  /// Whether the bracket at [index], right after another, opens endings of
+  /// its own. Two brackets that both list pass 1 are one first ending drawn in
+  /// two, unless an end repeat closes the first.
+  bool _opensAnew(int index) {
+    final volta = _voltas[index]!;
+    final before = _voltas[index - 1]!;
+    return volta != before &&
+        volta.endings.contains(1) &&
+        (!before.endings.contains(1) || _measures[index - 1].repeatEnd != null);
+  }
+
   void _matchRepeats() {
-    _Run? waiting;
+    // Since the last start repeat, the runs no end repeat has gone back over.
+    final waiting = <_Run>[];
     for (var i = 0; i < _measures.length; i++) {
       if (_measures[i].repeatStart) {
-        waiting = null;
+        waiting.clear();
       }
       final over = _runs[i];
-      if (over != null && !over.repeated) {
-        waiting = over;
+      if (over != null &&
+          !over.repeated &&
+          !identical(over, waiting.lastOrNull)) {
+        waiting.add(over);
       }
       if (_measures[i].repeatEnd == null) {
         continue;
       }
-      final run = over ?? _goingOnAfter(i) ?? waiting;
+      final run = over ?? _goingOnAfter(i) ?? waiting.lastOrNull;
       run?.repeated = true;
       _repeats[i] = run;
-      if (identical(run, waiting)) {
-        waiting = null;
+      for (final passed in waiting) {
+        passed.repeated = true;
       }
+      waiting.clear();
     }
   }
 
+  /// A jump under an ending for a later pass is not one the first time
+  /// through reaches, so it repeats nothing.
   void _matchJumps(int segno) {
     for (var i = 0; i < _measures.length; i++) {
       final jump = _measures[i].navigation.whereType<Jump>().firstOrNull;
-      if (jump == null) {
+      if (jump == null || !(_voltas[i]?.endings.contains(1) ?? true)) {
         continue;
       }
       for (var under = _targetOf(jump, segno); under <= i; under++) {
@@ -228,13 +260,14 @@ final class _Endings {
     }
   }
 
-  /// The run that starts right after the bar at [index] at a later pass than
-  /// the first.
+  /// The run that starts right after the end repeat at [index] and lists no
+  /// pass before the repeat's last.
   _Run? _goingOnAfter(int index) {
     final next = index + 1;
     return next < _measures.length &&
             _runs[next] != null &&
-            !_voltas[next]!.endings.contains(1)
+            (_voltas[next]!.endings.firstOrNull ?? 0) >=
+                _measures[index].repeatEnd!.times
         ? _runs[next]
         : null;
   }

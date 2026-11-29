@@ -545,6 +545,91 @@ void main() {
       );
     });
 
+    test('plays a first ending drawn as two brackets on the first pass '
+        'alone', () {
+      expect(
+        played(
+          marked(4, {
+            1: repeatStart(),
+            2: (c) => c.copyWith(volta: () => const Volta([1], open: true)),
+            3: ending([1], repeat: true),
+            4: ending([2]),
+          }),
+        ),
+        ['1', '2', '3', '1#2', '4'],
+      );
+    });
+
+    test('skips a first ending that a later repeat goes back over', () {
+      expect(
+        played(
+          marked(5, {
+            2: ending([1]),
+            4: ending([1], repeat: true),
+            5: ending([2]),
+          }),
+        ),
+        ['1', '2', '3', '4', '1#2', '3#2', '5'],
+      );
+    });
+
+    test("keeps a section's second ending out of the next section", () {
+      expect(
+        played(
+          marked(5, {
+            1: repeatEnd(),
+            2: ending([2]),
+            4: repeatEnd(3),
+            5: ending([3]),
+          }),
+        ),
+        ['1', '1#2', '2', '3', '4', '3#2', '4#2', '3#3', '4#3', '5'],
+      );
+    });
+
+    test('leaves a second ending after a repeat played three times to the '
+        'repeat that follows', () {
+      expect(
+        played(
+          marked(3, {
+            1: repeatEnd(3),
+            2: ending([2]),
+            3: repeatEnd(),
+          }),
+        ),
+        ['1', '1#2', '1#3', '3', '2', '3#2'],
+      );
+    });
+
+    test('plays endings as written up to a jump under the second', () {
+      expect(
+        played(
+          marked(3, {
+            2: ending([1]),
+            3: (c) => ending([2])(c).copyWith(
+              navigation: Seq(const [Jump(JumpTarget.start)]),
+            ),
+          }),
+        ),
+        ['1', '2', '3', '1#2', '3#2'],
+      );
+    });
+
+    test('after a jump, plays a last ending drawn as two brackets whole', () {
+      expect(
+        played(
+          marked(4, {
+            2: ending([1], repeat: true),
+            3: (c) => c.copyWith(volta: () => const Volta([2], open: true)),
+            4: (c) => ending([2])(c).copyWith(
+              navigation: Seq(const [Jump(JumpTarget.start)]),
+            ),
+          }),
+        ),
+        ['1', '2', '1#2', '3', '4', '1#3', '3#2', '4#2'],
+      );
+    });
+
     test('stops a runaway repeat at 64 times the bar count', () {
       expect(
         compiled(marked(1, {1: repeatEnd(1000)})).bars,
@@ -1391,6 +1476,44 @@ void main() {
       expect(
         first
             .contextAt(first.staves.first.id, pointAt(first, 2, Moment.zero))
+            .tempo,
+        const Tempo(60),
+      );
+    });
+
+    /// [beats] with no tempo marked but 60 at the start of the bar at
+    /// [marked], and Tempo I at the start of the bar at [back].
+    Score openingUnmarked(
+      Score score, {
+      required int marked,
+      required int back,
+    }) {
+      var built = changeBar(score, 0, tempos(const []));
+      built = changeBar(
+        built,
+        marked,
+        tempos([const TempoMark(offset: Moment.zero, tempo: Tempo(60))]),
+      );
+      return changeBar(built, back, returning(TempoReturnTarget.first));
+    }
+
+    test('take Tempo I from the opening, not from a later section', () {
+      final score = openingUnmarked(beats(3), marked: 2, back: 1);
+
+      expect(timings(score), [(0.0, 2.4), (2.4, 4.8), (4.8, 8.8)]);
+    });
+
+    test('take Tempo I from the bar that follows a pickup', () {
+      final blank = beats(3);
+      final pickup = SetBarLength(
+        blank.measures.first.id,
+        len(1, 4),
+      ).apply(blank);
+      final score = openingUnmarked(pickup, marked: 1, back: 2);
+
+      expect(
+        score
+            .contextAt(score.staves.first.id, pointAt(score, 2, Moment.zero))
             .tempo,
         const Tempo(60),
       );
