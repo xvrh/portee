@@ -54,6 +54,7 @@ jobs:
             out/check/results.json
             out/check/index.html
             out/check/png/
+            out/check/crops/
           retention-days: 14
 
   # The benchmark of tool/bench/README.md, quickly: that it runs on every

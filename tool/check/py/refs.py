@@ -39,6 +39,19 @@ def local(tag):
 
 # --------------------------------------------------------------- Verovio
 
+def slurs_of(root):
+    """Each slur of the MEI with the notes it starts and ends on, a chord's
+    end standing for all of its notes."""
+    chords = {c.get(XMLID): [n.get(XMLID) for n in c.iter(MEI + "note")] for c in root.iter(MEI + "chord")}
+
+    def notes(ref):
+        ref = (ref or "").lstrip("#")
+        return chords.get(ref, [ref])
+
+    return [{"id": s.get(XMLID), "from": notes(s.get("startid")), "to": notes(s.get("endid"))}
+            for s in root.iter(MEI + "slur")]
+
+
 def verovio_ref(path, out):
     import verovio
     res = {"engine": "verovio", "version": None, "import": {"ok": False}, "layout": {"ok": False},
@@ -156,6 +169,7 @@ def verovio_ref(path, out):
                     emit(g, bar, Fraction(0), 0, st.get("n"), True)
     for n in res["notes"]:
         n["drawn"] = f'id="{n["id"]}"' in svg
+    res["slurs"] = slurs_of(root)
 
     tk2 = verovio.toolkit()
     tk2.setOptions({**VRV_OPTIONS, "expandAlways": True})
