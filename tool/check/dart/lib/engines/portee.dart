@@ -23,9 +23,9 @@ final class _Measurer implements TextMeasurer {
 /// (breaks cleared, no justification), read back from its drawables, which
 /// carry a role ([InkRole]) and an owner.
 class PorteeEngine implements Engine {
-  PorteeEngine(this.assets, this.faces);
+  PorteeEngine(this.bravura, this.faces);
 
-  final String assets;
+  final String bravura;
   final TextFaces faces;
 
   @override
@@ -80,7 +80,7 @@ class PorteeEngine implements Engine {
       for (final (i, s) in system.staves.indexed) s.staff: i,
     };
     final top0 = system.staves.first.top;
-    final svg = SvgOut('file://$assets/Bravura.otf');
+    final svg = SvgOut('file://$bravura');
     final heads = <NoteId, (double, double)>{};
     final graceHeads = <EventId, int>{};
     final signs = _signMarks(system.drawables);
