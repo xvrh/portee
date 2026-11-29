@@ -15,8 +15,8 @@ from totals import summarize  # noqa: E402
 
 ENGINE = "portee"
 METRICS = ("failures", "written", "played", "timing", "barsWrong", "dropped", "extra", "collisions",
-           "spacingOff", "stemOff", "stemsFlipped", "beamOff", "slurOff", "slursFlipped",
-           "beamsUnmatched", "slursUnmatched")
+           "unmeasured", "spacingOff", "stemOff", "stemsFlipped", "beamOff", "slurOff", "slursFlipped",
+           "stemsUnmatched", "beamsUnmatched", "slursUnmatched")
 
 out = Path(sys.argv[1])
 baseline_path = Path(__file__).parent.parent / "baseline.json"
@@ -35,6 +35,7 @@ for (s, name), r in sorted(summarize(res, res["engines"] + ["verovio"]).items())
         "dropped": sum(r["drop"].values()),
         "extra": sum(r["extra"].values()),
         "collisions": sum(r["lint"].values()),
+        "unmeasured": r["unmeasured"],
         **(gated(r["quality"]) if "quality" in r else {}),
     }
 

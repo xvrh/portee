@@ -4,9 +4,10 @@
 
 Reads, per piece folder: source.json (raw-XML counts, music21 notes),
 verovio.json + verovio.ink.json (Verovio), <engine>.json (each Dart engine).
-Writes OUT_DIR/results.json, OUT_DIR/crops/list.json (the spots where the
-engraving differs most, for js/shoot.js) and, per piece and engine,
-lint.<engine>.json (the collision hits, for the contact sheet's outlines).
+Writes OUT_DIR/results.json, OUT_DIR/crops/{spots,list}.json (the spots where
+the engraving differs most, and what js/shoot.js crops of them) and, per
+piece and engine, lint.<engine>.json (the collision hits, for the contact
+sheet's outlines).
 """
 
 import json
@@ -530,6 +531,8 @@ def write_crops(results):
     spots = quality.worst(measured)
     folder = (outdir / "crops").resolve()
     folder.mkdir(exist_ok=True)
+    for old in folder.glob("*.png"):
+        old.unlink()
     crops = quality.crops(spots, ENGINES[0])
     for c in crops:
         c["out"] = str(folder / c["file"])

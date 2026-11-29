@@ -152,15 +152,18 @@ class Drawn:
         beams = [Beam(i) for i in ink if i["k"] == "beam" and len(i.get("p") or ()) >= 4]
         self.stems = stems_of(ink, heads, beams)
         self.beams = beam_groups(beams, self.stems)
+        # A note whose head another voice's covers is drawn by its stem alone.
+        drawn = {n: s["box"] for s in self.stems for n in s["notes"]}
+        drawn.update({n: h["b"] for n, h in self.heads.items()})
         curves = {i.get("m"): i for i in ink if i["k"] == "slur"}
         self.slurs = []
         for s in slurs:
             item = curves.get(s["id"])
-            if item and set(s["from"]) <= self.heads.keys() and set(s["to"]) <= self.heads.keys():
+            start, end = set(s["from"]) & drawn.keys(), set(s["to"]) & drawn.keys()
+            if item and start and end:
                 height, above = arch(item.get("cl") or item["p"])
-                ends = [self.heads[n]["b"] for n in s["from"] + s["to"]]
-                self.slurs.append({"from": set(s["from"]), "to": set(s["to"]), "height": height,
-                                   "above": above, "box": union(ends + [item["b"]])})
+                self.slurs.append({"from": set(s["from"]), "to": set(s["to"]), "height": height, "above": above,
+                                   "box": union([drawn[n] for n in start | end] + [item["b"]])})
 
 
 # ------------------------------------------------------------------ matching
@@ -235,12 +238,13 @@ def compared(bar_of, a, b, key, **extra):
 
 
 def stems(ours, vrv, matched, bar_of):
+    """The stems on the same notes in both, and how many of each engine's have
+    no such counterpart."""
     out = []
     for i, j in matched.items():
         a, b = ours.stems[i], vrv.stems[j]
-        out.append(compared(bar_of(a["notes"]), a, b, "length",
-                            beamed=bool(a["beams"]), flipped=a["up"] != b["up"]))
-    return out
+        out.append(compared(bar_of(a["notes"]), a, b, "length", up=a["up"], flipped=a["up"] != b["up"]))
+    return out, [len(ours.stems) - len(out), len(vrv.stems) - len(set(matched.values()))]
 
 
 def beams(ours, vrv, matched, bar_of):
@@ -263,7 +267,8 @@ def slurs(ours, vrv, back, bar_of):
     for a in ours.slurs:
         for k, (b, start, end) in enumerate(left):
             if a["from"] & start and a["to"] & end:
-                out.append(compared(bar_of(a["from"]), a, b, "height", flipped=a["above"] != b["above"]))
+                out.append(compared(bar_of(a["from"]), a, b, "height", up=a["above"],
+                                    flipped=a["above"] != b["above"]))
                 del left[k]
                 break
     return out, [len(ours.slurs) - len(out), len(left)]
@@ -283,11 +288,12 @@ def measure(engine, verovio, verovio_ink):
         return min((bars[i] for i in ids if i in bars), default=0)
 
     matched = match_stems(ours, vrv, back)
+    stem_rows, stems_alone = stems(ours, vrv, matched, bar_of)
     beam_rows, beams_alone = beams(ours, vrv, matched, bar_of)
     slur_rows, slurs_alone = slurs(ours, vrv, back, bar_of)
-    return {"spacing": spacing(notes, pairs, ours, vrv), "stems": stems(ours, vrv, matched, bar_of),
-            "beams": beam_rows, "slurs": slur_rows,
-            "beamsUnmatched": beams_alone, "slursUnmatched": slurs_alone}
+    return {"spacing": spacing(notes, pairs, ours, vrv), "stems": stem_rows, "beams": beam_rows,
+            "slurs": slur_rows, "stemsUnmatched": stems_alone, "beamsUnmatched": beams_alone,
+            "slursUnmatched": slurs_alone}
 
 
 # ------------------------------------------------------------------ numbers
@@ -295,7 +301,7 @@ def measure(engine, verovio, verovio_ink):
 def merge(pieces):
     """The compared spots of several pieces as one."""
     out = {k: [r for p in pieces for r in p[k]] for k in ("spacing", "stems", "beams", "slurs")}
-    for k in ("beamsUnmatched", "slursUnmatched"):
+    for k in ("stemsUnmatched", "beamsUnmatched", "slursUnmatched"):
         out[k] = [sum(p[k][i] for p in pieces) for i in (0, 1)]
     return out
 
@@ -330,6 +336,7 @@ def numbers(q):
     stems["seen"] = sum(abs(r["ours"] - r["vrv"]) > STEM_SEEN for r in q["stems"] if not r["flipped"])
     stems["flipped"] = sum(r["flipped"] for r in q["stems"])
     stems["n"] = len(q["stems"])
+    stems["unmatched"] = q["stemsUnmatched"]
     beams = side_by_side(q["beams"])
     beams["otherWay"] = sum(direction(r["ours"]) != direction(r["vrv"]) for r in q["beams"])
     beams["unmatched"] = q["beamsUnmatched"]
@@ -354,8 +361,9 @@ def per_duration(q):
 
 def gated(q):
     """The gate's numbers, whole and lower is better: spacing in percent,
-    lengths in hundredths of a staff space, the rest counts. A beam or slur
-    only one engine draws is counted, so that none leaves the means unseen."""
+    lengths in hundredths of a staff space, the rest counts. A stem, beam or
+    slur only one engine draws is counted, so that none leaves the means
+    unseen."""
     n = numbers(q)
 
     def whole(value, scale=1):
@@ -368,6 +376,7 @@ def gated(q):
         "beamOff": whole(n["beams"]["off"], 100),
         "slurOff": whole(n["slurs"]["off"], 100),
         "slursFlipped": n["slurs"]["flipped"],
+        "stemsUnmatched": sum(n["stems"]["unmatched"]),
         "beamsUnmatched": sum(n["beams"]["unmatched"]),
         "slursUnmatched": sum(n["slurs"]["unmatched"]),
     }
@@ -405,6 +414,10 @@ def worst(pieces, n=6):
     return out
 
 
+def crop_file(kind, index, engine):
+    return f"{kind.replace(' ', '-')}-{index}-{engine}.png"
+
+
 def crops(spots, name):
     """The crop list of js/shoot.js for those spots, [name]'s and Verovio's,
     with each crop's file name."""
@@ -416,5 +429,5 @@ def crops(spots, name):
                 cx, half = (box[0] + box[2]) / 2, max(7, (box[2] - box[0]) / 2 + 3)
                 out.append({"set": s["set"], "piece": s["piece"], "engine": engine, "px": 10,
                             "box": [cx - half, box[1] - 3, cx + half, box[3] + 3],
-                            "file": f"{kind.replace(' ', '-')}-{i}-{engine}.png"})
+                            "file": crop_file(kind, i, engine)})
     return out

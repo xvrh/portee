@@ -78,7 +78,7 @@ def quality_tables(name, q):
         "|---|---|---|---|---|",
         f"| spacing per duration | {sp['n']} gaps | {num(sp['ratio'])} × Verovio's room | {num(sp['off'], '{:.0f} %')} | room per duration below |",
         f"| stem length | {st['n']} stems | {sizes(st)} | {num(st['off'])} sp | {st['flipped']} point the other way, "
-        f"{st['seen']} differ by over {quality.STEM_SEEN} sp |",
+        f"{st['seen']} differ by over {quality.STEM_SEEN} sp, {only_one(st, name)} |",
         f"| beam slant (rise end to end) | {be['n']} beams | {sizes(be)} | {num(be['off'])} sp | "
         f"{be['otherWay']} lean otherwise, {only_one(be, name)} |",
         f"| slur height (arch) | {sl['n']} slurs | {sizes(sl)} | {num(sl['off'])} sp | "
@@ -102,6 +102,7 @@ COLUMNS = (
     ("room after a note, % off", lambda n: n["spacing"]["off"], "{:.0f}"),
     ("stem length, sp off", lambda n: n["stems"]["off"], "{:.2f}"),
     ("stems flipped", lambda n: n["stems"]["flipped"], "{}"),
+    ("stems in one only", lambda n: sum(n["stems"]["unmatched"]), "{}"),
     ("beam slant, sp off", lambda n: n["beams"]["off"], "{:.2f}"),
     ("beams in one only", lambda n: sum(n["beams"]["unmatched"]), "{}"),
     ("slur height, sp off", lambda n: n["slurs"]["off"], "{:.2f}"),
@@ -132,6 +133,17 @@ def differences(pieces):
             f"<table id='diff'><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table>")
 
 
+def caption(kind, row, name):
+    """What differs at one spot."""
+    if row.get("flipped"):
+        up, down = ("up", "down") if kind == "stem direction" else ("above", "below")
+        ours, vrv = (up, down) if row["up"] else (down, up)
+    else:
+        ours = row["ours"]
+        vrv = f"{row['vrv']} sp" + (f" after a note of {row['dur']} quarters" if "dur" in row else "")
+    return f"bar {row['bar']}: {name} {ours}, Verovio {vrv}"
+
+
 def worst_spots():
     """The crops js/shoot.js took of the spots that differ most."""
     path = out / "crops/spots.json"
@@ -142,12 +154,9 @@ def worst_spots():
         items = []
         for i, s in enumerate(spots):
             key = f"{s['set']}/{s['piece']}"
-            row = s["row"]
-            what = f"bar {row['bar']}: {res['engines'][0]} {row['ours']}, Verovio {row['vrv']}"
-            if "dur" in row:
-                what += f" sp after a note of {row['dur']} quarters"
+            what = caption(kind, s["row"], res["engines"][0])
             imgs = "".join(
-                f"<figure><img loading='lazy' src='crops/{kind.replace(' ', '-')}-{i}-{e}.png'><figcaption>{e}</figcaption></figure>"
+                f"<figure><img loading='lazy' src='crops/{quality.crop_file(kind, i, e)}'><figcaption>{e}</figcaption></figure>"
                 for e in (res["engines"][0], "verovio"))
             items.append(f"<div class='spot'><a href='#{html.escape(key)}'>{html.escape(key)}</a> {html.escape(what)}<div class='pair'>{imgs}</div></div>")
         parts.append(f"<details><summary>{html.escape(kind)} ({len(spots)} pieces)</summary>{''.join(items)}</details>")
