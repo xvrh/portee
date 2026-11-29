@@ -98,7 +98,7 @@ SystemLayout assembleSystem(
         singles.add((bar: bar, frame: frame));
         for (final item in bar.items) {
           final placed = frame.place(item);
-          final down = aligned.dynamicShift(item);
+          final down = aligned.dynamicShift(index, item);
           final drawable = down == 0 ? placed : placed.shift(0, down);
           drawables.add(drawable);
           final at = bar.slices[item.slice].at;

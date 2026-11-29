@@ -1229,6 +1229,43 @@ void main() {
         dynamicOf(before, Glyph.dynamicMF).origin,
       );
     });
+
+    test('a hairpin moves the dynamic beside it and leaves an equal dynamic '
+        'of another bar where it is', () {
+      // Both p's are under a G4 on their bar's first beat. Only the second
+      // bar with one has a hairpin, which passes under ledger lines.
+      final notes = scoreOf([
+        quartersOf(1, 'G4'),
+        quartersOf(5, 'G4'),
+        [chordOf(9, 'G4'), for (var id = 10; id < 13; id++) chordOf(id, 'A3')],
+      ]);
+      var marked = withDynamic(notes, 0, Moment.zero, Dynamic.p);
+      marked = withDynamic(marked, 2, Moment.zero, Dynamic.p);
+      final score = withSpanner(
+        marked,
+        const Hairpin(crescendo: true),
+        pointAt(marked, 2, Moment.zero),
+        pointAt(marked, 2, at(3, 4)),
+      );
+      List<GlyphDraw> pianosOf(SystemLayout system) => [
+        for (final draw in system.drawables.whereType<GlyphDraw>())
+          if (draw.glyph == Glyph.dynamicPiano) draw,
+      ];
+      SystemLayout lineOf(Score score) =>
+          SheetLayout.oneLine(score, text: text).systemAt(0);
+
+      final [farBefore, nearBefore] = pianosOf(lineOf(marked));
+      final system = lineOf(score);
+      final [far, near] = pianosOf(system);
+      final hairpin = linesOf(system, owner: spanner).toList();
+
+      expect(far.origin.y, closeTo(farBefore.origin.y, 1e-9));
+      expect(near.origin.y, greaterThan(nearBefore.origin.y));
+      expect(
+        middleOf(hairpin, start: true),
+        closeTo(near.origin.y + middle, 1e-9),
+      );
+    });
   });
 
   group('voltas', () {
