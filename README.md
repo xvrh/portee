@@ -18,7 +18,7 @@ One package, `portee`, imported as `package:portee/portee.dart`.
 
 | Path | What |
 |---|---|
-| `lib/src/model/` | The score model, the MusicXML import and playback |
+| `lib/src/model/` | The score model, the MusicXML import and the timeline |
 | `lib/src/layout/` | The layout: systems, glyphs, spacing, collisions, hit tests |
 | `test/` | The tests, and the snapshots of every corpus piece |
 | `harness/` | An SVG writer over the layout's drawables, and probes |

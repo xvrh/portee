@@ -108,7 +108,7 @@ void _engrave(Score score, Random random) {
   for (var i = 0; i < layout.systemCount; i++) {
     layout.systemAt(i);
   }
-  PlaybackCompiler().compile(score);
+  Timeline(score);
 }
 
 void main() {

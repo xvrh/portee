@@ -631,7 +631,7 @@ void engraved(Score score) {
   for (var i = 0; i < layout.systemCount; i++) {
     layout.systemAt(i);
   }
-  PlaybackCompiler().compile(score);
+  Timeline(score);
 }
 
 void main() {
@@ -1937,52 +1937,38 @@ void main() {
           [opening(), from, to, note('rest', 8, 'half')],
         ]),
       );
-      List<int> keysOfFirstChord(Score score) {
-        final first = chordsIn(score, 0).first.id;
-        final notes = PlaybackCompiler()
-            .compile(score)
-            .notesBetween(
-              0,
-              double.infinity,
-            );
-        return [
-          for (final note in notes)
-            if (note.source.id == first) note.key,
-        ]..sort();
-      }
+      List<(String, String)> joined(Score score) => [
+        for (final spanner in score.spanners)
+          switch (score.glissandoNotes(spanner)) {
+            (:final from, :final to) => ('${from?.tone}', '${to?.tone}'),
+          },
+      ];
 
-      test('glides that note alone, toward the note the line ends on', () {
+      test('joins that note alone to the note the line ends on', () {
         final score = read(
           chord([('C4', ''), ('E4', ''), ('G4', line('start'))]),
           chord([('D4', ''), ('F4', ''), ('C5', line('stop'))]),
         );
 
-        expect(keysOfFirstChord(score), [60, 64, 67, 68, 69, 70, 71]);
+        expect(joined(score), [('G4', 'C5')]);
       });
 
-      test('falls to a lower note of the next chord when its line ends '
-          'there', () {
+      test('joins a lower note of the next chord when its line ends there', () {
         final score = read(
           chord([('C4', ''), ('G4', line('start'))]),
           chord([('D4', line('stop')), ('C5', '')]),
         );
 
-        expect(keysOfFirstChord(score), [60, 63, 64, 65, 66, 67]);
+        expect(joined(score), [('G4', 'D4')]);
       });
 
-      test('glides each note of a chord with two lines along its own', () {
+      test('joins each note of a chord with two lines to its own', () {
         final score = read(
           chord([('C4', line('start')), ('G4', line('start', 2))]),
           chord([('D4', line('stop', 2)), ('C5', line('stop'))]),
         );
 
-        expect(
-          keysOfFirstChord(score),
-          [
-            ...[for (var key = 60; key < 72; key++) key],
-            ...[63, 64, 65, 66, 67],
-          ]..sort(),
-        );
+        expect(joined(score), [('C4', 'C5'), ('G4', 'D4')]);
       });
 
       test('keeps a line into one note of a chord apart from a line out of '
@@ -1998,13 +1984,6 @@ void main() {
             ],
           ]),
         );
-        List<(String, String)> joined(Score score) => [
-          for (final spanner in score.spanners)
-            switch (score.glissandoNotes(spanner)) {
-              (:final from, :final to) => ('${from?.tone}', '${to?.tone}'),
-            },
-        ];
-
         expect(joined(score), [('C4', 'C5'), ('D4', 'E4')]);
       });
 
@@ -2880,22 +2859,15 @@ void main() {
 
     group('a tie from voice one into voice two of its staff', () {
       test('plays the two notes as one', () {
-        final [c, d] = PlaybackCompiler()
-            .compile(imported(tieIntoVoiceTwo))
-            .notesBetween(0, double.infinity)
-            .toList();
+        final [c, d] = Timeline(imported(tieIntoVoiceTwo)).attacks;
 
-        expect((c.start, c.key, d.key), (0, 72, 74));
+        expect((c.onset, c.key, d.key), (Fraction.zero, 72, 74));
         expect(
           c.duration,
-          closeTo(2 * d.duration, 2e-3),
+          d.duration * Fraction(2),
           reason: 'the C5 lasts the whole bar',
         );
-        expect(
-          d.start,
-          closeTo(d.duration, 12.5e-3),
-          reason: 'the D5 starts halfway',
-        );
+        expect(d.onset, d.duration, reason: 'the D5 starts halfway');
       });
     });
 
@@ -2916,11 +2888,8 @@ void main() {
         ];
       }
 
-      int struck(Score score, int key) => PlaybackCompiler()
-          .compile(score)
-          .notesBetween(0, double.infinity)
-          .where((note) => note.key == key)
-          .length;
+      int struck(Score score, int key) =>
+          Timeline(score).attacks.where((note) => note.key == key).length;
 
       test('rings and does not tie to it', () {
         final score = imported(
@@ -2990,10 +2959,7 @@ void main() {
         return (voice.events.last.event as ChordEvent).notes.single;
       }
 
-      int struck(Score score) => PlaybackCompiler()
-          .compile(score)
-          .notesBetween(0, double.infinity)
-          .length;
+      int struck(Score score) => Timeline(score).attacks.length;
 
       for (final (writer, encoding) in [
         ('a file of this library that declares the mark', '$library$marked'),

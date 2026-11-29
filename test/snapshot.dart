@@ -9,7 +9,7 @@ import 'layout/support/fake_measurer.dart';
 String snapshotOf(String xml) {
   final (:score, :warnings) = importMusicXml(xml);
   final system = _oneLine(score).systemAt(0);
-  final script = PlaybackCompiler().compile(score);
+  final timeline = Timeline(score);
   final sections = <String, List<Object>>{
     'warnings': [for (final warning in warnings) '$warning'],
     'size': [1, _n(system.width), _n(system.height)],
@@ -20,19 +20,17 @@ String snapshotOf(String xml) {
     'signatures': [for (final placed in system.signatures) _signature(placed)],
     'items': [for (final drawable in system.drawables) _item(drawable)],
     'playedBars': [
-      for (final bar in script.bars)
-        [bar.measure.value, bar.pass, _t(bar.start), _t(bar.end)],
-    ],
-    'attacks': [
-      for (final note in script.notesBetween(-1, script.totalSeconds + 1))
+      for (final bar in timeline.bars)
         [
-          _t(note.start),
-          note.key,
-          note.cents,
-          note.source.staff.value,
-          note.source.id.value,
+          bar.measure.value,
+          bar.pass,
+          '${bar.onset}',
+          '${bar.length}',
+          _t(bar.start),
+          _t(bar.end),
         ],
     ],
+    'attacks': [for (final attack in timeline.attacks) _attack(attack)],
   };
   return '{\n${sections.entries.map(_section).join(',\n')}\n}\n';
 }
@@ -70,6 +68,22 @@ num _rounded(double value, int scale) {
 num _n(double value) => _rounded(value, 1000);
 
 num _t(double seconds) => _rounded(seconds, 10000);
+
+/// Onset and duration in quarters, start and end in seconds, the played
+/// bar, key, cents, staff, event and note, then the notes tied on.
+List<Object> _attack(Attack attack) => [
+  '${attack.onset}',
+  '${attack.duration}',
+  _t(attack.start),
+  _t(attack.end),
+  attack.bar.index,
+  attack.key,
+  attack.cents,
+  attack.note.event.staff.value,
+  attack.note.event.id.value,
+  attack.note.note.value,
+  for (final ref in attack.tied) ref.note.value,
+];
 
 List<num> _p(SpPoint point) => [_n(point.x), _n(point.y)];
 

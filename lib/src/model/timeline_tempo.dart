@@ -1,4 +1,35 @@
-part of 'playback.dart';
+part of 'timeline.dart';
+
+/// Where each bar of a score starts in notated time, and the points and
+/// extents that the folds over the score place on that line. Positions count
+/// from the start of the score.
+final class _BarStarts {
+  _BarStarts(this._score) {
+    var elapsed = Length.zero;
+    for (final column in _score.measures) {
+      _starts.add(elapsed);
+      elapsed += column.length;
+    }
+  }
+
+  final Score _score;
+
+  /// By bar index.
+  final List<Length> _starts = [];
+
+  /// How far into the score the bar at [index] starts.
+  Length startOf(int index) => _starts[index];
+
+  /// The point [offset] into [measure].
+  Moment of(MeasureId measure, Moment offset) =>
+      offset + _starts[_score.indexOf(measure)];
+
+  /// Where [spanner] starts and where it reaches to, in time.
+  (Moment, Moment) extentOf(Spanner spanner) => (
+    of(spanner.first.measure, spanner.first.offset),
+    of(spanner.last.measure, _score.endOf(spanner)),
+  );
+}
 
 /// The tempo through the score in notated order, like loudness. It is
 /// steady from each tempo mark and moves straight under a tempo line: from
@@ -8,7 +39,7 @@ part of 'playback.dart';
 /// starts under another takes over from it. Positions count from the start
 /// of the score.
 final class _TempoMap {
-  factory _TempoMap(Score score, _Timeline time) {
+  factory _TempoMap(Score score, _BarStarts time) {
     final marks = [
       for (final column in score.measures)
         for (final TempoMark(:offset, :tempo) in column.tempos)

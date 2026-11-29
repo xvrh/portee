@@ -1,4 +1,4 @@
-part of 'playback.dart';
+part of 'timeline.dart';
 
 /// Unrolls repeats, voltas and navigation into (bar index, pass) pairs,
 /// where pass counts the times the bar has played, this one included.
@@ -85,30 +85,4 @@ int _endingsEnd(Seq<MeasureColumn> measures, int i) {
     end++;
   }
   return end;
-}
-
-/// The bars of `[from, to)` in notated order, once, each with the part of
-/// it that plays.
-List<_Window> _range(
-  Score score,
-  ScorePoint? from,
-  ScorePoint? to,
-) {
-  final first = from == null ? 0 : score.indexOf(from.measure);
-  final last = to == null
-      ? score.measures.length - 1
-      : score.indexOf(to.measure);
-  return [
-    for (var i = first; i <= last; i++)
-      if ((
-            index: i,
-            pass: 1,
-            from: i == first && from != null ? from.offset : Moment.zero,
-            to: i == last && to != null
-                ? to.offset
-                : Moment.zero + score.measures[i].length,
-          )
-          case final window when window.from < window.to)
-        window,
-  ];
 }

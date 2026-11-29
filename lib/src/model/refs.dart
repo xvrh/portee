@@ -60,9 +60,7 @@ enum VoiceSlot {
 /// it.
 ///
 /// `0 <= offset < length` of its bar, so the end of a bar is spelled as
-/// offset 0 of the next bar. The one exception is an exclusive range end
-/// (`PlaybackOptions.to`), which may equal the bar length so a range can end
-/// at the end of the score.
+/// offset 0 of the next bar.
 final class ScorePoint {
   /// The point [offset] whole notes into bar [measure].
   const ScorePoint(this.measure, this.offset);

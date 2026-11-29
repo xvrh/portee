@@ -55,7 +55,15 @@ void main() {
         expect(
           layout.playheadAt(
             const PlaybackPoint(
-              bar: PlayedBar(measure: gone, pass: 1, start: 0, end: 1),
+              bar: PlayedBar(
+                index: 0,
+                measure: gone,
+                pass: 1,
+                onset: Fraction.zero,
+                length: Fraction.one,
+                start: 0,
+                end: 1,
+              ),
               offset: 0,
             ),
           ),
@@ -233,12 +241,12 @@ void main() {
         const SetBreak(MeasureId(3003), LayoutBreak.system),
       ]);
       final layout = sheetOf(score);
-      final script = PlaybackCompiler().compile(score);
+      final timeline = Timeline(score);
 
       var glides = 0;
       var stops = 0;
-      for (final bar in script.bars) {
-        final point = script.pointAt(bar.end - 1e-9)!;
+      for (final bar in timeline.bars) {
+        final point = timeline.pointAt(bar.end - 1e-9)!;
         expect(point.bar.measure, bar.measure);
         final index = layout.systemOf(bar.measure)!;
         final bars = layout.systemAt(index).bars;
@@ -272,13 +280,13 @@ void main() {
       ]);
       final layout = sheetOf(score);
       expect(layout.systemCount, 2);
-      final script = PlaybackCompiler().compile(score);
+      final timeline = Timeline(score);
 
       var leftward = 0;
       final visited = <int>{};
       (int, double)? previous;
-      for (var ms = 0; ms < script.totalSeconds * 1000; ms += 10) {
-        final point = script.pointAt(ms / 1000)!;
+      for (var ms = 0; ms < timeline.totalSeconds * 1000; ms += 10) {
+        final point = timeline.pointAt(ms / 1000)!;
         final box = layout.playheadAt(point)!;
         final index = layout.systemOf(point.bar.measure)!;
         visited.add(index);
@@ -298,12 +306,12 @@ void main() {
       expect(visited, {0, 1});
       expect(leftward, 1);
 
-      final notes = script.notesBetween(0, script.totalSeconds).toList();
+      final notes = timeline.attacks;
       expect(notes, hasLength(36));
       for (final note in notes) {
-        final timed = score.lookup(note.source)!;
+        final timed = score.lookup(note.note.event)!;
         final index = layout.systemOf(timed.ref.measure)!;
-        final box = layout.playheadAt(script.pointAt(note.start)!)!;
+        final box = layout.playheadAt(timeline.pointAt(note.start)!)!;
         expect(
           box.left,
           closeTo(

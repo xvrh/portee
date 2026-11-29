@@ -402,13 +402,10 @@ class PorteeEngine implements Engine {
     SystemLayout? system,
     Map<StaffId, int>? staffIndex,
   }) {
-    final graceIds = <EventId>{};
+    final graceNotes = <NoteId>{};
     final indexOf = <MeasureId, int>{};
-    final lengthOf = <MeasureId, Fraction>{};
     for (final (i, column) in score.measures.indexed) {
       indexOf[column.id] = i;
-      lengthOf[column.id] =
-          (column.irregularLength ?? column.meter.length).wholeNotes;
       final MeasureView view;
       try {
         view = score.measureView(column.id);
@@ -447,8 +444,8 @@ class PorteeEngine implements Engine {
             }
             var drawnGraces = graceHeads?[event.id] ?? 0;
             for (final g in event.graces) {
-              graceIds.add(g.id);
               for (final note in g.notes) {
+                graceNotes.add(note.id);
                 final pitch = switch (note) {
                   PitchedNote(:final pitch) => pitch,
                   DrumNote() => sv.writtenPitches[note.id],
@@ -473,32 +470,22 @@ class PorteeEngine implements Engine {
       }
     }
     try {
-      final script = PlaybackCompiler().compile(score);
-      String keyOf(PlayedBar b) => '${b.measure.value}:${b.pass}:${b.start}';
-      final starts = <String, Fraction>{};
-      var at = Fraction.zero;
-      for (final bar in script.bars) {
-        starts[keyOf(bar)] = at;
-        at = at + (lengthOf[bar.measure] ?? Fraction.zero);
-      }
+      final timeline = Timeline(score);
       final attacks = <List<Object>>[];
       final inBar = <List<Object>>[];
-      final ordinalOf = {
-        for (final (i, b) in script.bars.indexed) keyOf(b): i,
-      };
-      for (final n in script.notesBetween(-1, script.totalSeconds + 1)) {
-        if (graceIds.contains(n.source.id)) continue;
-        final point = script.pointAt(n.start + 1e-9);
-        if (point == null) continue;
-        final start = starts[keyOf(point.bar)];
-        if (start == null) continue;
-        final (on, od) = rational(point.offset);
-        final onset = start + Fraction(on, od);
-        attacks.add([q(onset.numerator * 4, onset.denominator), n.key]);
-        inBar.add([ordinalOf[keyOf(point.bar)]!, q(on * 4, od), n.key]);
+      for (final n in timeline.attacks) {
+        if (graceNotes.contains(n.note.note)) continue;
+        final onset = n.onset;
+        attacks.add([q(onset.numerator, onset.denominator), n.key]);
+        final within = onset - n.bar.onset;
+        inBar.add([
+          n.bar.index,
+          q(within.numerator, within.denominator),
+          n.key,
+        ]);
       }
       out.played = {
-        'bars': [for (final b in script.bars) indexOf[b.measure]],
+        'bars': [for (final b in timeline.bars) indexOf[b.measure]],
         'attacks': attacks,
         'inBar': inBar,
       };

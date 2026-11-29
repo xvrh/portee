@@ -320,7 +320,7 @@ final class SheetLayout {
   /// The column over the playing [events] in the space of system [index],
   /// or null when none of them is drawn here.
   ///
-  /// [events] are of one bar, as `PlaybackScript.playingAt` gives them, so
+  /// [events] are of one bar, as `Timeline.playingAt` gives them, so
   /// their onsets compare. The column reaches across the chords and rests
   /// of the events that started last, on every staff, and down the whole
   /// system as the playhead does. So it keeps one height from note to rest
