@@ -145,8 +145,7 @@ extension on _BarReader {
     final marks = _notations(note);
     final starts = [
       for (final mark in marks)
-        if (mark.name.local == 'tuplet' && mark.getAttribute('type') == 'start')
-          mark,
+        if (mark.name == 'tuplet' && mark.getAttribute('type') == 'start') mark,
     ];
     lane = _placed(lane, note, modification?.ratio, starts.isNotEmpty);
     final record = lane.record;
@@ -336,15 +335,14 @@ extension on _BarReader {
         )
         ..fermatas.addAll([
           for (final mark in _notations(note))
-            if (mark.name.local == 'fermata')
-              fermataOf(mark.getAttribute('type')),
+            if (mark.name == 'fermata') fermataOf(mark.getAttribute('type')),
         ]);
 
   /// Gives [chord] the graces waiting for it, its beam and its first note.
   void _readChord(_Lane lane, ChordRecord chord, XmlElement note, int index) {
     final stops = {
       for (final mark in _notations(note))
-        if (mark.name.local == 'slur' && mark.getAttribute('type') == 'stop')
+        if (mark.name == 'slur' && mark.getAttribute('type') == 'stop')
           mark.getAttribute('number') ?? '1',
     };
     final ending = <String>{};
@@ -379,7 +377,7 @@ extension on _BarReader {
   void _stopTuplets(_Lane lane, List<XmlElement> marks) {
     final depths = {
       for (final mark in marks)
-        if (mark.name.local == 'tuplet' && mark.getAttribute('type') == 'stop')
+        if (mark.name == 'tuplet' && mark.getAttribute('type') == 'stop')
           mark: lane.frames.lastIndexWhere(
             (frame) => frame.number == (mark.getAttribute('number') ?? '1'),
           ),
@@ -812,7 +810,7 @@ extension on _BarReader {
     }
     pending.record.notes.add(_tone(note, marks));
     for (final mark in marks) {
-      if (mark.name.local == 'slur' && mark.getAttribute('type') == 'start') {
+      if (mark.name == 'slur' && mark.getAttribute('type') == 'start') {
         if (_lineMark(mark, index, null) case final start?) {
           pending.slurs[mark.getAttribute('number') ?? '1'] = start;
         }
@@ -821,8 +819,7 @@ extension on _BarReader {
     pending.marks.addAll(
       _lineMarks([
         for (final mark in marks)
-          if (mark.name.local != 'slur' || mark.getAttribute('type') != 'start')
-            mark,
+          if (mark.name != 'slur' || mark.getAttribute('type') != 'start') mark,
       ], index),
     );
   }
@@ -855,7 +852,7 @@ extension on _BarReader {
     _lyrics(chord, note);
     final lines = [
       for (final mark in marks)
-        if (mark.name.local != 'slur' ||
+        if (mark.name != 'slur' ||
             mark.getAttribute('type') != 'stop' ||
             !graceSlurs.contains(mark.getAttribute('number') ?? '1'))
           mark,
@@ -868,18 +865,18 @@ extension on _BarReader {
   void _ornaments(ChordRecord chord, List<XmlElement> marks) {
     final ornaments = [
       for (final mark in marks)
-        if (mark.name.local == 'ornaments') ...mark.childElements,
+        if (mark.name == 'ornaments') ...mark.childElements,
     ];
     // A trill-mark beside the start of a wavy line is that line's sign.
     final lined = ornaments.any(
       (ornament) =>
-          ornament.name.local == 'wavy-line' &&
+          ornament.name == 'wavy-line' &&
           ornament.getAttribute('type') == 'start',
     );
     // Accidental marks after a sign belong to it.
     var marked = false;
     for (final ornament in ornaments) {
-      final name = ornament.name.local;
+      final name = ornament.name;
       if (name == 'accidental-mark') {
         final alter = marked
             ? accidentalByName[ornament.innerText.trim()]
@@ -923,20 +920,20 @@ extension on _BarReader {
 
   void _chordMarks(ChordRecord chord, List<XmlElement> marks) {
     for (final mark in marks) {
-      switch (mark.name.local) {
+      switch (mark.name) {
         case 'fermata':
           chord.articulations.add(fermataOf(mark.getAttribute('type')));
         case 'articulations':
           chord.articulations.addAll(
             mark.childElements
-                .map((child) => articulationByName[child.name.local])
+                .map((child) => articulationByName[child.name])
                 .nonNulls,
           );
         case 'technical':
           for (final child in mark.childElements) {
-            if (bowingByName[child.name.local] case final bowing?) {
+            if (bowingByName[child.name] case final bowing?) {
               chord.bowing ??= bowing;
-            } else if (child.name.local == 'harmonic') {
+            } else if (child.name == 'harmonic') {
               chord.articulations.add(Articulation.harmonic);
             }
           }
@@ -989,13 +986,12 @@ extension on _BarReader {
     }
     for (final tie in [
       ...note.findElements('tie'),
-      ...marks.where((mark) => mark.name.local == 'tied'),
+      ...marks.where((mark) => mark.name == 'tied'),
     ]) {
       switch (tie.getAttribute('type')) {
         case 'start':
           record.tieStart = true;
-          record.tieElementStart =
-              record.tieElementStart || tie.name.local == 'tie';
+          record.tieElementStart = record.tieElementStart || tie.name == 'tie';
         case 'let-ring':
           record.letRing = true;
       }
@@ -1023,7 +1019,7 @@ extension on _BarReader {
           accidental.getAttribute('cautionary') == 'yes';
     }
     for (final mark in marks) {
-      if (mark.name.local != 'technical') {
+      if (mark.name != 'technical') {
         continue;
       }
       for (final child in mark.childElements) {
@@ -1031,7 +1027,7 @@ extension on _BarReader {
         if (number == null) {
           continue;
         }
-        switch (child.name.local) {
+        switch (child.name) {
           case 'fingering' when fingerProblem(number) == null:
             record.fingering ??= number;
           case 'string' when number >= 1 && number <= part.strings.length:
@@ -1132,9 +1128,7 @@ extension on _BarReader {
   ]) => [
     for (final mark in marks)
       for (final line
-          in mark.name.local == 'ornaments'
-              ? mark.findElements('wavy-line')
-              : [mark])
+          in mark.name == 'ornaments' ? mark.findElements('wavy-line') : [mark])
         ?_lineMark(line, index, head),
   ];
 
@@ -1143,7 +1137,7 @@ extension on _BarReader {
     int index,
     NoteRecord? head,
   ) {
-    final name = line.name.local;
+    final name = line.name;
     final number = line.getAttribute('number') ?? '1';
     final kind = switch (name) {
       'slur' => Slur(dashed: line.getAttribute('line-type') == 'dashed'),

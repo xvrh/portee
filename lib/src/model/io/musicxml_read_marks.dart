@@ -28,7 +28,7 @@ extension on _BarReader {
     ];
     final written = [
       for (final type in types)
-        if (type.name.local == 'words') type.innerText,
+        if (type.name == 'words') type.innerText,
     ];
     var words = written.isEmpty ? null : written.join();
     if (_marks(
@@ -42,7 +42,7 @@ extension on _BarReader {
     final anchor = TimeAnchor(bar, staff, at);
     final unmoved = TimeAnchor(bar, staff, cursor);
     for (final type in types) {
-      final name = type.name.local;
+      final name = type.name;
       final number = type.getAttribute('number') ?? '1';
       final kind = type.getAttribute('type');
       switch (name) {
@@ -80,7 +80,7 @@ extension on _BarReader {
         case 'dynamics':
           final levels = Dynamic.values.asNameMap();
           final level = type.childElements
-              .map((child) => levels[child.name.local])
+              .map((child) => levels[child.name])
               .nonNulls
               .firstOrNull;
           if (level != null) {
@@ -242,7 +242,7 @@ extension on _BarReader {
 
   void _barline(XmlElement barline) {
     for (final child in barline.childElements) {
-      switch (child.name.local) {
+      switch (child.name) {
         case 'bar-style'
             when (barline.getAttribute('location') ?? 'right') == 'right':
           style = child.innerText.trim();
@@ -323,7 +323,7 @@ NavigationMark? _navigation(
     return const Coda();
   }
   for (final type in types) {
-    switch (type.name.local) {
+    switch (type.name) {
       case 'segno':
         return const Segno();
       case 'coda':
@@ -339,7 +339,7 @@ NavigationMark? _navigation(
 Jump _jump(JumpTarget target, List<XmlElement> types, String? words) {
   final beside = {
     for (final type in types)
-      if (type.name.local == 'other-direction') type.innerText.trim(),
+      if (type.name == 'other-direction') type.innerText.trim(),
   };
   final plain =
       JumpThen.values
@@ -356,7 +356,7 @@ Jump _jump(JumpTarget target, List<XmlElement> types, String? words) {
 /// [sound], and whether the metronome prints.
 ({Tempo tempo, bool shown})? _tempo(List<XmlElement> types, XmlElement? sound) {
   for (final metronome in types) {
-    if (metronome.name.local != 'metronome') {
+    if (metronome.name != 'metronome') {
       continue;
     }
     final base =

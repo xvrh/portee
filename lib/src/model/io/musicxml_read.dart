@@ -5,8 +5,6 @@ library;
 
 import 'dart:math';
 
-import 'package:xml/xml.dart';
-
 import '../events.dart';
 import '../measure.dart';
 import '../pitch.dart';
@@ -19,6 +17,7 @@ import 'import_messages.dart';
 import 'musicxml_names.dart';
 import 'musicxml_records.dart';
 import 'musicxml_spanners.dart';
+import 'xml.dart';
 
 part 'musicxml_read_marks.dart';
 part 'musicxml_read_notes.dart';
@@ -51,7 +50,7 @@ DocumentRecord readDocument(XmlElement root) {
   final printed = <NoteId, bool>{};
   final statesBeams =
       supports('beam') ||
-      root.descendantElements.any((element) => element.name.local == 'beam');
+      root.descendantElements.any((element) => element.name == 'beam');
   final joins = statesBeams ? <EventId, bool>{} : null;
   final readers = _headers(
     playing,
@@ -130,7 +129,7 @@ List<_PartReader> _headers(
         [
           ...measures,
           for (var bar = measures.length; bar < bars; bar++)
-            XmlElement(const XmlName.parts('measure')),
+            XmlElement('measure'),
         ],
         ids: ids,
         printed: printed,
@@ -414,10 +413,10 @@ _PartReader _header(
 
   Interval? transposition;
   for (final child in measures.first.childElements) {
-    if (const {'note', 'backup', 'forward'}.contains(child.name.local)) {
+    if (const {'note', 'backup', 'forward'}.contains(child.name)) {
       break;
     }
-    if (child.name.local == 'attributes') {
+    if (child.name == 'attributes') {
       transposition ??= child
           .findElements('transpose')
           .map((transpose) => _interval(warnings, transpose))
@@ -545,7 +544,7 @@ int _staffNumber(List<ImportWarning> warnings, XmlNode? number, int staves) {
   }
   final value = integerOf(switch (number) {
     XmlAttribute(:final value) => value,
-    _ => number.innerText,
+    XmlElement(:final innerText) => innerText,
   });
   if (value == null || value < 1 || value > staves) {
     final staff = (value ?? 1).clamp(1, staves);
@@ -748,7 +747,7 @@ final class _BarReader {
   BarRecord read(XmlElement measure) {
     _findHomes(measure);
     for (final child in measure.childElements) {
-      switch (child.name.local) {
+      switch (child.name) {
         case 'note':
           _note(child);
         case 'backup':
@@ -1023,7 +1022,7 @@ final class _BarReader {
 
   void _attributes(XmlElement attributes) {
     for (final child in attributes.childElements) {
-      switch (child.name.local) {
+      switch (child.name) {
         case 'divisions':
           _divisions(child);
         case 'key' when key == null:

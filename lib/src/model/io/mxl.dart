@@ -5,11 +5,11 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
-import 'package:xml/xml.dart';
 
 import '../score.dart';
 import 'import_messages.dart';
 import 'musicxml_import.dart';
+import 'xml.dart';
 
 const _container = 'META-INF/container.xml';
 
@@ -138,14 +138,17 @@ bool _isScoreName(String name) {
 }
 
 String _rootPath(Uint8List container) {
-  final XmlDocument document;
+  final XmlElement? root;
   try {
-    document = XmlDocument.parse(_text(container, path: _container));
-  } on XmlException catch (e) {
-    throw ScoreFormatException(_container, 'not well-formed XML: $e');
+    root = readXml(_text(container, path: _container));
+  } on FormatException catch (e) {
+    throw ScoreFormatException(
+      _container,
+      'not well-formed XML: ${e.message}',
+    );
   }
-  final path = document
-      .findAllElements('rootfile')
+  final path = root
+      ?.findAllElements('rootfile')
       .firstOrNull
       ?.getAttribute('full-path');
   if (path == null || path.isEmpty) {

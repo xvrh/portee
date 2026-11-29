@@ -3,8 +3,6 @@
 /// name it. Internal to the package.
 library;
 
-import 'package:xml/xml.dart';
-
 import '../events.dart';
 import '../measure.dart';
 import '../pitch.dart';
@@ -13,6 +11,7 @@ import '../score.dart';
 import '../time.dart';
 import 'import_messages.dart';
 import 'musicxml_names.dart';
+import 'xml.dart';
 
 /// The element or attribute a record came from. Its path is built only
 /// when a refusal names it.
@@ -31,21 +30,15 @@ extension type const Source(XmlNode node) {
 }
 
 String _path(XmlNode node) => switch (node) {
-  XmlAttribute(:final parent?, :final name) =>
-    '${_path(parent)}/@${name.local}',
+  XmlAttribute(:final parent, :final name) => '${_path(parent)}/@$name',
   XmlElement(:final parent?, :final name) =>
-    '${parent is XmlElement ? _path(parent) : ''}/${name.local}'
-        '${_index(node, parent)}',
-  _ => '/',
+    '${_path(parent)}/$name${_index(node, parent)}',
+  XmlElement(:final name) => '/$name',
 };
 
 /// `[n]` when [element] has siblings of its name, counted from 1.
-String _index(XmlElement element, XmlNode parent) {
-  final named = [
-    for (final sibling in parent.children)
-      if (sibling is XmlElement && sibling.name.local == element.name.local)
-        sibling,
-  ];
+String _index(XmlElement element, XmlElement parent) {
+  final named = [...parent.findElements(element.name)];
   return named.length > 1 ? '[${named.indexOf(element) + 1}]' : '';
 }
 

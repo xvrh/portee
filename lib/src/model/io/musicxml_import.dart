@@ -1,13 +1,12 @@
 /// MusicXML import.
 library;
 
-import 'package:xml/xml.dart';
-
 import '../score.dart';
 import 'import_messages.dart';
 import 'musicxml_assemble.dart';
 import 'musicxml_overrides.dart';
 import 'musicxml_read.dart';
+import 'xml.dart';
 
 /// A score read from MusicXML, and what reading it approximated.
 typedef MusicXmlImport = ({Score score, List<ImportWarning> warnings});
@@ -25,16 +24,13 @@ Score scoreFromMusicXml(String xml) => importMusicXml(xml).score;
 /// Throws [ScoreFormatException] when [xml] is not well-formed or is not a
 /// `score-partwise` document with at least one part.
 MusicXmlImport importMusicXml(String xml) {
-  final XmlDocument document;
+  final XmlElement? root;
   try {
-    document = XmlDocument.parse(
-      xml.startsWith('﻿') ? xml.substring(1) : xml,
-    );
-  } on XmlException catch (e) {
+    root = readXml(xml.startsWith('﻿') ? xml.substring(1) : xml);
+  } on FormatException catch (e) {
     throw ScoreFormatException('/', 'not well-formed XML: ${e.message}');
   }
-  final root = document.childElements.firstOrNull;
-  final name = root?.name.local;
+  final name = root?.name;
   if (root == null || name != 'score-partwise') {
     throw ScoreFormatException(
       root == null ? '/' : '/$name',
