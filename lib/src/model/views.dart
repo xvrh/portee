@@ -1,9 +1,10 @@
 /// Derived, read-only views for layout and editing.
 ///
-/// Nothing here is stored or synchronized. Every value is a pure function of
-/// a `Score`, computed on demand. Views hold the source objects they were
-/// derived from ([MeasureView.column], [StaffView.source]) so a consumer can
-/// read raw facts without a second lookup.
+/// Nothing here is synchronized. Every value is a pure function of a `Score`,
+/// computed on demand, and a score keeps the view of each bar it has built.
+/// Views hold the source objects they were derived from
+/// ([MeasureView.column], [StaffView.source]) so a consumer can read raw
+/// facts without a second lookup.
 library;
 
 import 'events.dart';

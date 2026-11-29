@@ -386,14 +386,23 @@ final class Score {
     return Tempo.unmarked;
   }
 
-  /// Everything layout needs to draw bar [id]. Cost is proportional to the
-  /// bar's content plus the spanner count; it reads the previous column for
-  /// printed changes and tie arrivals, and the next column for outgoing tie
-  /// targets. For a slur, glissando or trill line that ends in the bar it
-  /// may also read every bar from the one before the line's first, to find
-  /// the events the line starts and ends on ([anchorOf]), at a cost
-  /// proportional to the ties it follows back. No other measure is touched.
-  MeasureView measureView(MeasureId id) => buildMeasureView(this, indexOf(id));
+  /// Everything layout needs to draw bar [id]. It is built on the first ask
+  /// and kept: a later ask gives the same object, so laying the score out
+  /// again under another style builds no view.
+  ///
+  /// Building costs in proportion to the bar's content plus the spanner
+  /// count. It reads the previous column for printed changes and tie
+  /// arrivals, and the next column for outgoing tie targets. For a slur,
+  /// glissando or trill line that ends in the bar it may also read every bar
+  /// from the one before the line's first, to find the events the line starts
+  /// and ends on ([anchorOf]), at a cost proportional to the ties it follows
+  /// back. No other measure is touched.
+  MeasureView measureView(MeasureId id) {
+    final index = indexOf(id);
+    return _views[index] ??= buildMeasureView(this, index);
+  }
+
+  late final List<MeasureView?> _views = List.filled(measures.length, null);
 
   /// The spanners touching each bar, by the bar's index, in the order of
   /// [spanners]. Null for a bar that none touches. Built on first use, so a

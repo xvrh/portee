@@ -117,9 +117,9 @@ SystemLayout assembleSystem(
       case SingleBar(:final bar):
         singles.add((bar: bar, frame: frame));
         for (final item in bar.items) {
-          final drawable = frame
-              .place(item)
-              .shift(0, aligned.dynamics[item] ?? 0);
+          final placed = frame.place(item);
+          final down = aligned.dynamicShift(item);
+          final drawable = down == 0 ? placed : placed.shift(0, down);
           drawables.add(drawable);
           addSignature(
             drawable,

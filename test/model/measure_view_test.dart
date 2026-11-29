@@ -124,6 +124,21 @@ List<String> segmentsIn(Score score, int bar) => [
 ];
 
 void main() {
+  test(
+    'a score keeps the view of a bar, and a changed copy builds its own',
+    () {
+      final score = blankScore();
+      final id = score.measures[0].id;
+      final changed = fill(score, 0, [
+        chordOf(100, 'F4', value: NoteValue.whole),
+      ]);
+
+      expect(identical(score.measureView(id), score.measureView(id)), isTrue);
+      expect(changed.measureView(id).column, changed.measures[0]);
+      expect(score.measureView(id).column, score.measures[0]);
+    },
+  );
+
   group('Meter.beamBreaks', () {
     test('breaks a long even simple bar at the half', () {
       expect(Meter.fourFour.beamBreaks, [Moment.zero, at(1, 2)]);
