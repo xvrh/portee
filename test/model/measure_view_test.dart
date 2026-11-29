@@ -1,6 +1,7 @@
 import 'package:portee/portee.dart';
 import 'package:test/test.dart';
 
+import '../layout/support/bars.dart' show graceOf;
 import 'support.dart';
 
 MeasureView viewOf(Score score, int bar) =>
@@ -587,25 +588,171 @@ void main() {
       expect(tiesOf(staffOf(score, 0)), ['1000 -> none', '1020 -> none']);
     });
 
-    test('does not tie across a gap', () {
-      var score = blankScore(bars: 3);
-      for (final (bar, items) in [
-        [
-          chordOf(100, 'F4', tie: true),
-          Gap(len(1, 4)),
-          chordOf(101, 'F4', tie: true),
-          Gap(len(1, 4)),
-        ],
-        [chordOf(110, 'F4'), Gap(len(1, 2)), chordOf(111, 'F4', tie: true)],
-        [Gap(len(1, 4)), chordOf(120, 'F4'), Gap(len(1, 2))],
-      ].indexed) {
-        score = fill(score, bar, items, slot: VoiceSlot.two);
-      }
+    test('holds a note over a gap to the next head of its pitch', () {
+      var score = fill(blankScore(), 0, [
+        chordOf(100, 'F4', tie: true),
+        Gap(len(1, 4)),
+        chordOf(101, 'F4', tie: true),
+        Gap(len(1, 4)),
+      ], slot: VoiceSlot.two);
+      score = fill(score, 1, [
+        Gap(len(1, 2)),
+        chordOf(110, 'F4'),
+        Gap(len(1, 4)),
+      ], slot: VoiceSlot.two);
 
-      expect(tiesOf(staffOf(score, 0)), ['1000 -> none', '1010 -> none']);
-      expect(staffOf(score, 1).tiedIn, isEmpty);
-      expect(tiesOf(staffOf(score, 1)), ['1110 -> none']);
+      expect(tiesOf(staffOf(score, 0)), [
+        '1000 -> 1010',
+        '1010 -> 1100 across',
+      ]);
+      expect(staffOf(score, 1).tiedIn, [const NoteId(1100)]);
+    });
+
+    test('holds a broken chord into its chord in the next bar, over the notes '
+        'between', () {
+      var score = fill(blankScore(), 0, [
+        rest(100, NoteValue.half),
+        chordOf(101, 'E4', tie: true),
+        chordOf(102, 'G4', tie: true),
+      ]);
+      score = fill(score, 1, [chordOf(110, 'E4 G4', value: NoteValue.whole)]);
+
+      expect(tiesOf(staffOf(score, 0)), [
+        '1010 -> 1100 across',
+        '1020 -> 1101 across',
+      ]);
+      expect(staffOf(score, 1).tiedIn, const [NoteId(1100), NoteId(1101)]);
+    });
+
+    test('gives a head one tie, one of its own bar before one from the bar '
+        'before', () {
+      var score = fill(blankScore(), 0, [
+        chordOf(100, 'C5', value: NoteValue.whole, tie: true),
+      ]);
+      score = fill(score, 0, [
+        chordOf(101, 'C5', value: NoteValue.whole, tie: true),
+      ], slot: VoiceSlot.two);
+      score = fill(score, 1, [
+        chordOf(110, 'C5', value: NoteValue.half, tie: true),
+        chordOf(111, 'C5', value: NoteValue.half),
+      ]);
+
+      expect(tiesOf(staffOf(score, 0)), [
+        '1000 -> 1100 across',
+        '1010 -> none',
+      ]);
+      expect(tiesOf(staffOf(score, 1)), ['1100 -> 1110']);
+    });
+
+    test('gives a head to the tie that ends where it starts before a tie held '
+        'over to it', () {
+      var score = fill(blankScore(bars: 1), 0, [
+        chordOf(100, 'C4', tie: true),
+        rest(101, NoteValue.quarter),
+        rest(102, NoteValue.half),
+      ]);
+      score = fill(score, 0, [
+        Gap(len(1, 2)),
+        chordOf(110, 'C4', value: NoteValue.half),
+      ], slot: VoiceSlot.two);
+      score = fill(score, 0, [
+        chordOf(120, 'C4', value: NoteValue.half, tie: true),
+        Gap(len(1, 2)),
+      ], slot: VoiceSlot.three);
+
+      expect(tiesOf(staffOf(score, 0)), ['1000 -> none', '1200 -> 1100']);
+    });
+
+    test(
+      'ties into a grace note that ties on, before the chord it leads to',
+      () {
+        final score = fill(blankScore(bars: 1), 0, [
+          chordOf(100, 'C4', value: NoteValue.half, tie: true),
+          chordOf(
+            101,
+            'C4',
+            value: NoteValue.half,
+            graces: [graceOf(90, 'C4', tie: true)],
+          ),
+        ]);
+
+        expect(tiesOf(staffOf(score, 0)), ['1000 -> 900', '900 -> 1010']);
+      },
+    );
+
+    test('does not hold past the bar after', () {
+      var score = fill(blankScore(bars: 3), 0, [
+        chordOf(100, 'F4', value: NoteValue.whole, tie: true),
+      ]);
+      score = fill(score, 2, [chordOf(120, 'F4', value: NoteValue.whole)]);
+
+      expect(tiesOf(staffOf(score, 0)), ['1000 -> none']);
       expect(staffOf(score, 2).tiedIn, isEmpty);
+    });
+
+    test('lands on another staff of its part where its note ends, when its own '
+        'has no head of its pitch', () {
+      var score = fill(
+        blankScore(parts: const [piano, clarinet], bars: 1),
+        0,
+        [
+          chordOf(100, 'C4', value: NoteValue.half, tie: true),
+          rest(101, NoteValue.half),
+        ],
+      );
+      score = fill(score, 0, [
+        rest(102, NoteValue.half),
+        chordOf(103, 'C4', value: NoteValue.half),
+      ], staff: 1);
+      score = fill(score, 0, [
+        chordOf(104, 'D5', value: NoteValue.half, tie: true),
+        rest(105, NoteValue.half),
+      ], slot: VoiceSlot.two);
+      score = fill(score, 0, [
+        rest(106, NoteValue.half),
+        chordOf(107, 'D5', value: NoteValue.half),
+      ], staff: 2);
+
+      expect(tiesOf(staffOf(score, 0)), ['1000 -> 1030', '1040 -> none']);
+      expect(
+        staffOf(score, 0).ties.first.to!.event.staff,
+        score.staves[1].id,
+      );
+    });
+
+    test('lands on a head that sounds the same under another spelling, which '
+        'prints its accidental', () {
+      var score = fill(blankScore(), 0, [
+        rest(100, NoteValue.half),
+        chordOf(101, 'F#4', value: NoteValue.half, tie: true),
+      ]);
+      score = fill(score, 1, [chordOf(110, 'Gb4', value: NoteValue.whole)]);
+
+      expect(tiesOf(staffOf(score, 0)), ['1010 -> 1100 across']);
+      expect(staffOf(score, 1).respelledIn, {const NoteId(1100)});
+      expect(printed(staffOf(score, 1)), ['Gb4 b']);
+    });
+
+    test('ties a grace head to a later grace of its principal, or to the '
+        'principal', () {
+      final score = fill(blankScore(), 0, [
+        chordOf(
+          100,
+          'C4 E4',
+          value: NoteValue.whole,
+          graces: [
+            graceOf(90, 'E4', tie: true),
+            graceOf(91, 'E4', tie: true),
+            graceOf(92, 'C4', tie: true),
+          ],
+        ),
+      ]);
+
+      expect(tiesOf(staffOf(score, 0)), [
+        '900 -> 910',
+        '910 -> 1001',
+        '920 -> 1000',
+      ]);
     });
   });
 

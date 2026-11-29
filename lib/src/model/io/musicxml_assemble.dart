@@ -11,10 +11,10 @@ import '../score.dart';
 import '../seq.dart';
 import '../stable_sort.dart';
 import '../time.dart';
-import '../voice_walk.dart';
 import 'musicxml_names.dart';
 import 'musicxml_records.dart';
 import 'musicxml_spanners.dart';
+import 'musicxml_ties.dart';
 
 /// The score [document] describes, with every accidental and beam left to
 /// the model's own rules.
@@ -25,7 +25,7 @@ Score assemble(DocumentRecord document) {
       assembly.column(bar),
   ];
   final everyHidden = document.parts.every((part) => part.hidden);
-  final score = Score(
+  final read = Score(
     meta: document.meta,
     parts: Seq([
       for (final (p, part) in document.parts.indexed)
@@ -51,6 +51,12 @@ Score assemble(DocumentRecord document) {
     ]),
     measures: Seq(measures),
   );
+  final score = withSoundTies(
+    read,
+    starts: assembly.tieStarts,
+    stops: assembly.tieStops,
+    warnings: document.warnings,
+  );
   return score.copyWith(spanners: Seq(spannersOf(score, document)));
 }
 
@@ -64,6 +70,10 @@ final class _Assembly {
       movedDirections = [for (final _ in document.parts) []];
 
   final DocumentRecord document;
+
+  /// Where the file starts each tie, and the notes it stops one on.
+  final tieStarts = <NoteId, Source>{};
+  final tieStops = <NoteId>{};
 
   List<PartRecord> get parts => document.parts;
 
@@ -498,7 +508,7 @@ final class _Voices {
             at: eventsIn([item]).first.note,
           ),
         )
-        ..add(_content(item, lane));
+        ..add(_content(item));
       filled = item.end;
     }
     return items
@@ -559,8 +569,8 @@ final class _Voices {
   Set<Articulation> _restMarks(RestRecord rest) =>
       Set.unmodifiable(rest.fermatas);
 
-  Content _content(LaneItem item, LaneRecord lane) => switch (item) {
-    ChordRecord() => _chord(item, lane),
+  Content _content(LaneItem item) => switch (item) {
+    ChordRecord() => _chord(item),
     RestRecord(value: null) => throw StateError(
       'a rest without a value is spelled before this',
     ),
@@ -574,15 +584,15 @@ final class _Voices {
       id: item.id,
       ratio: item.ratio,
       unit: item.unit,
-      members: Seq([for (final member in item.members) _content(member, lane)]),
+      members: Seq([for (final member in item.members) _content(member)]),
       bracket: item.bracket,
     ),
   };
 
-  ChordEvent _chord(ChordRecord chord, LaneRecord lane) => ChordEvent(
+  ChordEvent _chord(ChordRecord chord) => ChordEvent(
     id: chord.id,
     value: chord.value,
-    notes: Seq(_notes(chord.notes, lands: _landsAfter(chord, lane))),
+    notes: Seq(_notes(chord.notes)),
     articulations: chord.articulations,
     ornament: chord.ornament,
     ornamentAbove: chord.ornamentAbove,
@@ -594,7 +604,7 @@ final class _Voices {
           id: grace.id,
           kind: grace.kind,
           value: grace.value,
-          notes: Seq(_notes(grace.notes, lands: (_) => false)),
+          notes: Seq(_notes(grace.notes)),
           slurred: grace.slurred,
         ),
     ]),
@@ -605,64 +615,11 @@ final class _Voices {
     ),
   );
 
-  /// Whether a tie from a note of [chord] would land on a head where the
-  /// chord ends, by the model's rule ([tieLanding]): in the chord's voice,
-  /// or else in another voice of its staff, inside the bar or at the start
-  /// of the next when the chord ends its bar.
-  bool Function(NoteRecord record) _landsAfter(
-    ChordRecord chord,
-    LaneRecord lane,
-  ) {
-    final bars = part.bars;
-    final crosses = chord.end == end;
-    if (crosses && bar + 1 >= bars.length) {
-      return (_) => false;
-    }
-    final at = crosses ? Moment.zero : chord.end;
-    final staff = [
-      for (final other in bars[crosses ? bar + 1 : bar].lanes)
-        if (other.staff == lane.staff) other,
-    ];
-    final here = [
-      for (final other in bars[bar].lanes)
-        if (other.staff == lane.staff) other,
-    ];
-    bool tiedInVoice(VoiceSlot slot, NoteRecord record) => here.any(
-      (other) =>
-          other.slot == slot &&
-          eventsIn(other.items).any(
-            (event) =>
-                event is ChordRecord &&
-                event.end == chord.end &&
-                event.notes.any(
-                  (note) =>
-                      sameTone(note, record) &&
-                      _tieMarks(note, lands: true).tie,
-                ),
-          ),
-    );
-    return (record) =>
-        tieLanding(lane.slot, [
-          for (final other in staff)
-            if (other.startingAt[at] case final ChordRecord starting)
-              if (starting.notes.any((note) => sameTone(note, record)))
-                (
-                  slot: other.slot,
-                  head: other,
-                  tiedInVoice: tiedInVoice(other.slot, record),
-                ),
-        ]) !=
-        null;
-  }
-
   /// [records] as notes in the order the model keeps a chord's, each tone
-  /// once. A tie that starts is kept when it [lands] on a head.
-  List<Note> _notes(
-    List<NoteRecord> records, {
-    required bool Function(NoteRecord record) lands,
-  }) {
+  /// once.
+  List<Note> _notes(List<NoteRecord> records) {
     final notes = stableSorted([
-      for (final record in records) _note(record, lands: lands(record)),
+      for (final record in records) _note(record),
     ], (a, b) => a.tone.compareTo(b.tone));
     final kept = <Note>[];
     for (final note in notes) {
@@ -673,21 +630,17 @@ final class _Voices {
     return kept;
   }
 
-  ({bool tie, bool letRing}) _tieMarks(
-    NoteRecord record, {
-    required bool lands,
-  }) {
-    const plainTie = (tie: true, letRing: false);
-    const letRingTie = (tie: false, letRing: true);
-    const untied = (tie: false, letRing: false);
-    if (record.letRing) {
-      return record.tieElementStart && !lands ? plainTie : letRingTie;
+  /// [record] as a note, with every tie the file starts: those that end
+  /// nowhere are left out once the score stands ([withSoundTies]).
+  Note _note(NoteRecord record) {
+    final letRing = record.letRing;
+    final tie = !letRing && record.tieStart != null;
+    if (tie) {
+      assembly.tieStarts[record.id] = record.tieStart!;
     }
-    return record.tieStart && lands ? plainTie : untied;
-  }
-
-  Note _note(NoteRecord record, {required bool lands}) {
-    final (:tie, :letRing) = _tieMarks(record, lands: lands);
+    if (record.tieStop) {
+      assembly.tieStops.add(record.id);
+    }
     switch (record) {
       case DrumRecord(:final id, :final drum):
         return DrumNote(id: id, drum: drum, tie: tie, letRing: letRing);

@@ -64,8 +64,8 @@ String? _shapeProblem(
 /// - [spanners]: marks that cross barlines (slurs, hairpins, 8va lines,
 ///   pedal, trill lines), anchored to [ScorePoint]s.
 ///
-/// Ties are not spanners: a tie always joins adjacent events of one voice, so
-/// it is a flag on the starting [Note] and its end is derived.
+/// Ties are not spanners: where a tie ends follows from the notes after it, so
+/// it is a flag on the starting [Note] and its end is derived ([Note.tie]).
 ///
 /// Equality is identity. Two scores are "the same" only if they are the same
 /// object.

@@ -95,6 +95,46 @@ Iterable<double> ysOf(CurveDraw curve) => [
   for (var i = 0; i <= 20; i++) curve.pointAt(i / 20).y,
 ];
 
+/// Six bars of a piano whose two staves hold the same few pitches, reaching
+/// far toward each other, many of them tied.
+String tiedPiano(Random random) {
+  bool chance(int percent) => random.nextInt(100) < percent;
+  String note(int staff) {
+    final voice = staff == 1 ? 1 : 5;
+    const end = '<type>quarter</type>';
+    if (chance(20)) {
+      return '<note><rest/><duration>1</duration><voice>$voice</voice>'
+          '$end<staff>$staff</staff></note>';
+    }
+    final pool = staff == 1
+        ? const ['A3', 'C4', 'E4', 'A5']
+        : const ['C2', 'A3', 'C4', 'E4'];
+    final pitch = pool[random.nextInt(pool.length)];
+    final start = chance(60) ? '<tie type="start"/>' : '';
+    return '<note><pitch><step>${pitch[0]}</step><octave>${pitch[1]}</octave>'
+        '</pitch><duration>1</duration><tie type="stop"/>$start'
+        '<voice>$voice</voice>$end<staff>$staff</staff></note>';
+  }
+
+  const attributes =
+      '<attributes><divisions>1</divisions><time><beats>4</beats>'
+      '<beat-type>4</beat-type></time><staves>2</staves>'
+      '<clef number="1"><sign>G</sign><line>2</line></clef>'
+      '<clef number="2"><sign>F</sign><line>4</line></clef></attributes>';
+  String bar(int number) => [
+    '<measure number="$number">',
+    if (number == 1) attributes,
+    for (var beat = 0; beat < 4; beat++) note(1),
+    '<backup><duration>4</duration></backup>',
+    for (var beat = 0; beat < 4; beat++) note(2),
+    '</measure>',
+  ].join();
+
+  return '<score-partwise version="4.0"><part-list><score-part id="P1">'
+      '<part-name>Piano</part-name></score-part></part-list><part id="P1">'
+      '${[for (var n = 1; n <= 6; n++) bar(n)].join()}</part></score-partwise>';
+}
+
 void main() {
   group('ties', () {
     test('a tie within a bar is one curve from the first head to the second, '
@@ -157,6 +197,180 @@ void main() {
         [for (var note = 0; note < 3; note++) curvesDown(1, 3, note)],
         [true, false, false],
       );
+    });
+
+    test('a tie held over other notes is one curve from its head to the head '
+        'it holds into', () {
+      final score = scoreOf([
+        [
+          chordOf(1, 'C5', tie: true),
+          chordOf(2, 'E5'),
+          chordOf(3, 'C5'),
+          chordOf(4, 'E5'),
+        ],
+      ]);
+      final system = sheetOf(score).systemAt(0);
+      final tie = curvesOf(system).single;
+
+      expect(
+        tie.start.x,
+        greaterThanOrEqualTo(headOf(system, noteRef(score, 0, 1)).right),
+      );
+      expect(
+        tie.end.x,
+        lessThanOrEqualTo(headOf(system, noteRef(score, 0, 3)).left),
+      );
+      expect(
+        tie.end.x,
+        greaterThan(headOf(system, noteRef(score, 0, 2)).right),
+      );
+    });
+
+    test('a tie to another staff is a let-ring length of tie at each of its '
+        'two heads', () {
+      var score = blankScore(parts: const [piano], bars: 1);
+      score = fill(score, 0, [
+        chordOf(1, 'C4', value: NoteValue.half, tie: true),
+        restOf(2, NoteValue.half),
+      ]);
+      score = fill(score, 0, [
+        restOf(3, NoteValue.half),
+        chordOf(4, 'C4', value: NoteValue.half),
+      ], staff: 1);
+      final system = sheetOf(score).systemAt(0);
+      final [from, to] = curvesOf(system).toList();
+      final landing = NoteRef(
+        EventRef(
+          measure: score.measures[0].id,
+          staff: score.staves[1].id,
+          id: const EventId(4),
+        ),
+        const NoteId(40),
+      );
+      final source = headOf(system, noteRef(score, 0, 1));
+      final target = headOf(system, landing);
+
+      expect(from.start.x, greaterThanOrEqualTo(source.right));
+      expect(from.end.x - from.start.x, closeTo(letRingLength, 1e-9));
+      expect(from.start.y, closeTo((source.top + source.bottom) / 2, 1e-9));
+      expect(to.end.x, lessThanOrEqualTo(target.left));
+      expect(to.end.x - to.start.x, closeTo(letRingLength, 1e-9));
+      expect(to.end.y, closeTo((target.top + target.bottom) / 2, 1e-9));
+      expect(from.owner, ElementOwner(noteRef(score, 0, 1)));
+      expect(from.staff, score.staves[0].id);
+      expect(to.owner, ElementOwner(landing));
+      expect(to.staff, score.staves[1].id);
+    });
+
+    test('a tie keeps clear of the other staff, whether it stays on its own, '
+        'reaches across or crosses a barline', () {
+      var crossing = 0;
+      for (var seed = 0; seed < 40; seed++) {
+        final score = scoreFromMusicXml(tiedPiano(Random(seed)));
+        final system = SheetLayout.oneLine(score, text: text).systemAt(0);
+        final ties = curvesOf(system).where((c) => c.ink == InkRole.tie);
+        for (final tie in ties) {
+          final middle = [for (var i = 0; i <= 200; i++) tie.pointAt(i / 200)];
+          final touched = system.drawables.where(
+            (other) =>
+                other.staff != null &&
+                other.staff != tie.staff &&
+                middle.any(
+                  (p) =>
+                      p.x > other.bounds.left &&
+                      p.x < other.bounds.right &&
+                      p.y > other.bounds.top &&
+                      p.y < other.bounds.bottom,
+                ),
+          );
+
+          expect(touched, isEmpty, reason: 'seed $seed: ${tie.owner}');
+        }
+        crossing += [
+          for (final column in score.measures)
+            for (final staff in score.measureView(column.id).staves)
+              ...staff.ties.where(
+                (t) => t.to != null && t.to!.event.staff != staff.source.staff,
+              ),
+        ].length;
+      }
+
+      expect(crossing, greaterThan(0));
+    });
+
+    test('a tie into the next note, which prints an accidental, is long enough '
+        'to see', () {
+      final score = scoreOf([
+        [
+          chordOf(1, 'F#4', value: NoteValue.eighth, tie: true),
+          chordOf(
+            2,
+            'F#4',
+            value: NoteValue.eighth,
+            accidental: AccidentalRequest.always,
+          ),
+          restOf(3, NoteValue.quarter),
+          restOf(4, NoteValue.half),
+        ],
+      ]);
+      final system = sheetOf(score).systemAt(0);
+      final tie = curvesOf(system).single;
+      final accidental = glyphsOf(
+        system,
+        owner: ElementOwner(noteRef(score, 0, 2)),
+      ).singleWhere((glyph) => glyph.ink == InkRole.accidental);
+
+      expect(tie.end.x - tie.start.x, greaterThanOrEqualTo(1));
+      expect(tie.end.x, lessThan(accidental.bounds.left));
+    });
+
+    test('a tie into a grace note that ties on is a curve to the grace head, '
+        'and the grace\'s another to its principal', () {
+      final score = scoreOf([
+        [
+          chordOf(1, 'C5', value: NoteValue.half, tie: true),
+          chordOf(
+            2,
+            'C5',
+            value: NoteValue.half,
+            graces: [graceOf(90, 'C5', tie: true)],
+          ),
+        ],
+      ]);
+      final system = sheetOf(score).systemAt(0);
+      final [into, onward] = curvesOf(system).toList()
+        ..sort((a, b) => a.start.x.compareTo(b.start.x));
+      final grace = headOf(
+        system,
+        NoteRef(eventRef(score, 0, 2), const NoteId(900)),
+      );
+
+      expect(into.owner, ElementOwner(noteRef(score, 0, 1)));
+      expect(into.end.x, lessThanOrEqualTo(grace.left));
+      expect(onward.start.x, greaterThanOrEqualTo(grace.right));
+      expect(
+        onward.end.x,
+        lessThanOrEqualTo(headOf(system, noteRef(score, 0, 2)).left),
+      );
+    });
+
+    test('a tie into a head that prints an accidental stops before it', () {
+      final score = scoreOf([
+        [
+          restOf(1, NoteValue.half),
+          chordOf(2, 'C#5', value: NoteValue.half, tie: true),
+        ],
+        [chordOf(3, 'Db5', value: NoteValue.whole)],
+      ]);
+      final system = sheetOf(score).systemAt(0);
+      final tie = curvesOf(system).single;
+      final target = noteRef(score, 1, 3);
+      final accidental = glyphsOf(
+        system,
+        owner: ElementOwner(target),
+      ).singleWhere((glyph) => glyph.ink == InkRole.accidental);
+
+      expect(tie.end.x, lessThan(accidental.bounds.left));
     });
 
     test('a tie over a barline on one system joins the two heads', () {

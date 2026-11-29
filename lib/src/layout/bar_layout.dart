@@ -294,11 +294,7 @@ BarLayout layoutBar(
       }
     }
   }
-  for (final staffView in view.staves) {
-    for (final (:slice, :right) in letRingReach(staffView, chords)) {
-      reach[slice] = widest(reach[slice], (left: 0, right: right));
-    }
-  }
+  holdTieRoom(view, chords, reach);
   final lyrics = lyricsOf(view, chords, style, text);
   for (final syllable in lyrics.syllables) {
     reach[syllable.slice] = widest(reach[syllable.slice], syllable.reach);
@@ -419,6 +415,7 @@ BarLayout layoutBar(
                 placed.plan,
                 slice: placed.slice,
                 staff: staff,
+                ties: staffView.ties,
                 style: style,
               ),
             );
@@ -439,17 +436,14 @@ BarLayout layoutBar(
   }
 
   final skylines = _skylines(view.staves.length, items, beams, xs);
-  final ties = [
-    for (final (staff, staffView) in view.staves.indexed)
-      ...tieEnds(
-        staffView,
-        chords,
-        skylines[staff],
-        staff: staff,
-        xs: xs,
-        left: -lead,
-      ),
-  ];
+  final ties = barTieEnds(
+    view,
+    chords,
+    skylines,
+    xs: xs,
+    left: -lead,
+    style: style,
+  );
   final tuplets = <TupletStub>[];
   for (final (staff, staffView) in view.staves.indexed) {
     final skyline = skylines[staff];
@@ -694,7 +688,7 @@ List<SliceReach> _tieReach(List<TieEnd> ties, int count) {
         hold(to);
       case TieLeaving(:final from) || TieOpen(:final from):
         hold(from);
-      case TieArriving(:final to):
+      case TieArriving(:final to) || TieInto(:final to):
         hold(to);
     }
   }
