@@ -38,6 +38,9 @@ const double slurRise = 2;
 /// The length of a let-ring tie, which has no head to land on.
 const double letRingLength = 1.5;
 
+/// The least length spacing leaves a tie that stops before an accidental.
+const double _shortestTie = 1;
+
 /// Clear space between a head's edge and the end of a tie or a glissando.
 const double _tieGap = 0.2;
 
@@ -200,6 +203,27 @@ final class TieOpen extends TieEnd {
   int get hashCode => Object.hash(from, owner, side);
 }
 
+/// The tie ends of every staff of a bar, each staff's reserving its room.
+List<TieEnd> barTieEnds(
+  MeasureView view,
+  Map<EventId, PlacedChord> chords,
+  List<Skyline> skylines, {
+  required List<double> xs,
+  required double left,
+  required EngravingStyle style,
+}) => [
+  for (final (staff, staffView) in view.staves.indexed)
+    ..._tieEnds(
+      staffView,
+      chords,
+      skylines,
+      staff: staff,
+      xs: xs,
+      left: left,
+      style: style,
+    ),
+];
+
 /// The tie ends of one staff of a bar, from `StaffView.ties` and
 /// `StaffView.tiedIn`. Each anchor is at the head's vertical middle, a little
 /// outside the head, or outside the accidental of a head a tie lands on. A
@@ -211,7 +235,7 @@ final class TieOpen extends TieEnd {
 ///
 /// The ties of grace notes that stay at their principal are drawn with them
 /// (`graceItems`).
-List<TieEnd> tieEnds(
+List<TieEnd> _tieEnds(
   StaffView view,
   Map<EventId, PlacedChord> chords,
   List<Skyline> skylines, {
@@ -238,14 +262,7 @@ List<TieEnd> tieEnds(
 
   final ends = <TieEnd>[];
   for (final tie in view.ties) {
-    final start = _tieStart(
-      tie,
-      holders,
-      view,
-      chords,
-      staff: staff,
-      style: style,
-    );
+    final start = _tieStart(tie, holders[tie.from]!, style: style);
     if (start == null) {
       continue;
     }
@@ -304,75 +321,84 @@ List<TieEnd> tieEnds(
   return ends;
 }
 
-/// Where [tie] leaves its head, the side it curves to and its owner, or null
-/// for the tie of a grace note that its principal draws.
+/// Where [tie], from a head of [placed], leaves it, the side it curves to and
+/// its owner, or null for the tie of a grace note that its principal draws.
 ({BarAnchor from, Side side, Owner owner})? _tieStart(
   TieView tie,
-  Map<NoteId, PlacedChord> holders,
-  StaffView view,
-  Map<EventId, PlacedChord> chords, {
-  required int staff,
+  PlacedChord placed, {
   required EngravingStyle style,
 }) {
-  if (holders[tie.from] case final placed?) {
-    return (
-      from: _tieAnchor(placed, tie.from, staff: staff, leaving: true),
-      side: _tieSide(placed.plan, tie.from),
-      owner: ElementOwner(NoteRef(placed.plan.timed.ref, tie.from)),
-    );
+  final owner = ElementOwner(NoteRef(placed.plan.timed.ref, tie.from));
+  final grace = !placed.plan.headBoxes.containsKey(tie.from);
+  if (grace && (tie.to == null || tie.to!.event == placed.plan.timed.ref)) {
+    return null;
   }
-  for (final voice in view.voices) {
-    for (final timed in voice.events) {
-      final placed = chords[timed.event.id];
-      for (final grace in placed?.plan.graces ?? const <GracePlan>[]) {
-        final head = grace.headBoxes[tie.from];
-        if (head == null) {
-          continue;
-        }
-        final to = tie.to;
-        if (to == null || to.event == timed.ref) {
-          return null;
-        }
-        return (
-          from: (
-            slice: placed!.slice,
-            dx: grace.x + head.right + _tieGap * style.graceScale,
-            staff: staff,
-            dy: _middle(head),
-          ),
-          side: Side.below,
-          owner: ElementOwner(NoteRef(timed.ref, tie.from)),
-        );
-      }
-    }
-  }
-  return null;
+  final head = _headBox(placed, tie.from)!;
+  final gap = grace ? _tieGap * style.graceScale : _tieGap;
+  return (
+    from: (
+      slice: placed.slice,
+      dx: head.right + gap,
+      staff: placed.staff,
+      dy: _middle(head),
+    ),
+    side: _tieSide(placed.plan, tie.from),
+    owner: owner,
+  );
 }
 
-/// The slice and right reach of every tie of [view] that is a stub after its
-/// head: a let-ring tie, and a tie to another staff in this bar. The stub is
-/// content to the right of its chord, like a dot or a flag, so spacing makes
-/// room for it before the next slice.
-List<({int slice, double right})> letRingReach(
-  StaffView view,
+/// Widens [reach] for what a bar's ties need between its slices. A tie that
+/// is a stub after its head, a let-ring tie or one to another staff, is
+/// content to the right of its chord, like a dot or a flag. A tie into the
+/// next slice's head that prints an accidental ends before the accidental,
+/// and needs room to be seen.
+void holdTieRoom(
+  MeasureView view,
+  Map<EventId, PlacedChord> chords,
+  List<SliceReach> reach,
+) {
+  for (final staff in view.staves) {
+    if (staff.ties.isEmpty) {
+      continue;
+    }
+    final holders = _holders(staff, chords);
+    for (final tie in staff.ties) {
+      final placed = holders[tie.from];
+      final head = placed?.plan.headBoxes[tie.from];
+      if (placed == null || head == null) {
+        continue;
+      }
+      final double room;
+      if (_letsRing(tie, chords) || _crossesStaff(tie, placed, chords)) {
+        room = _tieGap + letRingLength;
+      } else if (_meetsAccidental(tie, placed, chords)) {
+        room = 2 * _tieGap + _shortestTie;
+      } else {
+        continue;
+      }
+      reach[placed.slice] = widest(reach[placed.slice], (
+        left: 0,
+        right: head.right + room,
+      ));
+    }
+  }
+}
+
+/// Whether [tie], from [placed], ends in the next slice on a head that prints
+/// an accidental.
+bool _meetsAccidental(
+  TieView tie,
+  PlacedChord placed,
   Map<EventId, PlacedChord> chords,
 ) {
-  if (view.ties.isEmpty) {
-    return const [];
+  final target = tie.to;
+  if (target == null || tie.crossesBarline) {
+    return false;
   }
-  final holders = _holders(view, chords);
-  return [
-    for (final tie in view.ties)
-      if (holders[tie.from] case final placed?)
-        if (_letsRing(tie, chords) || _crossesStaff(tie, placed, chords))
-          (
-            slice: placed.slice,
-            right:
-                placed.plan.headBoxes[tie.from]!.right +
-                _tieGap +
-                letRingLength,
-          ),
-  ];
+  final to = chords[target.event.id];
+  return to != null &&
+      to.slice == placed.slice + 1 &&
+      to.plan.accidentalLeftOf(target.note) != null;
 }
 
 /// The slice and right reach of what every line starting in [view] starts
@@ -484,7 +510,7 @@ bool _crossesStaff(
   _ => false,
 };
 
-/// The chord of [view] holding each note.
+/// The chord of [view] holding each note, its graces' notes too.
 Map<NoteId, PlacedChord> _holders(
   StaffView view,
   Map<EventId, PlacedChord> chords,
@@ -492,9 +518,14 @@ Map<NoteId, PlacedChord> _holders(
   final holders = <NoteId, PlacedChord>{};
   for (final voice in view.voices) {
     for (final timed in voice.events) {
-      if (timed.event case ChordEvent(:final id, :final notes)) {
+      if (timed.event case ChordEvent(:final id, :final notes, :final graces)) {
         final placed = chords[id];
         if (placed != null) {
+          for (final grace in graces) {
+            for (final note in grace.notes) {
+              holders[note.id] = placed;
+            }
+          }
           for (final note in notes) {
             holders[note.id] = placed;
           }
@@ -505,9 +536,25 @@ Map<NoteId, PlacedChord> _holders(
   return holders;
 }
 
+/// The box, against the slice line of [placed], of the head of [note], one of
+/// its own or of its graces', or null when it has no such head.
+Box? _headBox(PlacedChord placed, NoteId note) {
+  if (placed.plan.headBoxes[note] case final box?) {
+    return box;
+  }
+  for (final grace in placed.plan.graces) {
+    if (grace.headBoxes[note] case final box?) {
+      return box.shift(grace.x, 0);
+    }
+  }
+  return null;
+}
+
 /// Whether the chord of [target] is in this bar and has its head.
-bool _holds(Map<EventId, PlacedChord> chords, NoteRef target) =>
-    chords[target.event.id]?.plan.headBoxes.containsKey(target.note) ?? false;
+bool _holds(Map<EventId, PlacedChord> chords, NoteRef target) {
+  final placed = chords[target.event.id];
+  return placed != null && _headBox(placed, target.note) != null;
+}
 
 BarAnchor _tieAnchor(
   PlacedChord placed,
@@ -515,7 +562,7 @@ BarAnchor _tieAnchor(
   required int staff,
   required bool leaving,
 }) {
-  final head = placed.plan.headBoxes[note]!;
+  final head = _headBox(placed, note)!;
   return (
     slice: placed.slice,
     dx: leaving
@@ -528,11 +575,12 @@ BarAnchor _tieAnchor(
 
 /// The side a tie from [note] curves to. A single note curves away from its
 /// stem. In a chord the lower half of the heads curve down, the upper half
-/// up, and an odd middle head away from the stem.
+/// up, and an odd middle head away from the stem. A grace note's tie curves
+/// down, since its stem is up.
 Side _tieSide(ChordPlan plan, NoteId note) {
   final count = plan.heads.length;
   final index = plan.heads.indexWhere((head) => head.id == note);
-  if (index < count ~/ 2) {
+  if (index < 0 || index < count ~/ 2) {
     return Side.below;
   }
   if (index > (count - 1) ~/ 2) {

@@ -305,7 +305,7 @@ final class _Unrolling {
   void _strike(_Bar bar, _Bar? next) {
     final k = bar.played.index;
     final struck = <NoteId, _Sounding>{};
-    final at = <NoteId, Moment>{};
+    final fresh = <NoteId>{};
     for (final chord in bar.chords) {
       final instrument = parts[chord.timed.ref.staff]!.instrument;
       for (final strike in _strikes(chord, bar.column)) {
@@ -316,27 +316,46 @@ final class _Unrolling {
           final (key, cents) = _key(note, instrument);
           holding = _Sounding(ref, bar, onset, end, key, cents);
           sounding.add(holding);
+          fresh.add(note.id);
         } else {
           holding.holdOn(ref, bar, end);
         }
         struck[note.id] = holding;
-        at[note.id] = onset;
       }
     }
-    // A chain of ties is joined from its first note on.
+    _join(_links(bar, next), struck, fresh, k);
+  }
+
+  /// Joins the notes [struck] in the bar played [k]th that [links] tie: those
+  /// [fresh] in the bar into one attack, the others onto the next bar's.
+  void _join(
+    List<TieLink> links,
+    Map<NoteId, _Sounding> struck,
+    Set<NoteId> fresh,
+    int k,
+  ) {
+    // In the order the tied notes sound, which their attack names them in.
     for (final link in stableSorted(
-      _links(bar, next),
-      (a, b) => at[a.from.note]!.compareTo(at[b.from.note]!),
+      [
+        for (final link in links)
+          if (link.to != null && !link.crosses) link,
+      ],
+      (a, b) => struck[a.to!.note]!.onset.compareTo(struck[b.to!.note]!.onset),
     )) {
-      final from = struck[link.from.note]!;
-      if (link.to case final to?) {
-        if (link.crosses) {
-          held[(k + 1, to.note)] = from;
-        } else if (struck[to.note] case final target?
-            when target != from && target.note.note == to.note) {
-          from.absorb(target);
-          struck[to.note] = from;
-        }
+      if (!fresh.contains(link.to!.note)) {
+        continue;
+      }
+      final from = struck[link.from.note]!.chain;
+      final to = struck[link.to!.note]!.chain;
+      if (from != to) {
+        // A grace note may tie into a note of another voice that already
+        // sounds, which then holds the grace.
+        to.onset < from.onset ? to.absorb(from) : from.absorb(to);
+      }
+    }
+    for (final link in links) {
+      if (link.to case final to? when link.crosses) {
+        held[(k + 1, to.note)] = struck[link.from.note]!.chain;
       }
     }
   }
@@ -346,10 +365,16 @@ final class _Unrolling {
     bar.column.length,
     next: next == null ? const [] : next.chords.map((chord) => chord.timed),
     samePart: (a, b) => parts[a] == parts[b],
-    jumps:
-        next != null &&
-        score.indexOf(next.column.id) != score.indexOf(bar.column.id) + 1,
+    jumps: (staff) => next != null && !_follows(bar, next, staff),
   );
+
+  /// Whether [staff] plays in [next] what is written after what it plays in
+  /// [bar].
+  bool _follows(_Bar bar, _Bar next, StaffId staff) {
+    final k = score.staves.indexWhere((other) => other.id == staff);
+    int written(_Bar of) => signs.played(score.indexOf(of.column.id), k);
+    return written(next) == written(bar) + 1;
+  }
 }
 
 final Fraction _quartersPerWhole = Fraction(4);

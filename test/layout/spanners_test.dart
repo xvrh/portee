@@ -222,6 +222,62 @@ void main() {
       expect(to.staff, score.staves[1].id);
     });
 
+    test('a tie into the next note, which prints an accidental, is long enough '
+        'to see', () {
+      final score = scoreOf([
+        [
+          chordOf(1, 'F#4', value: NoteValue.eighth, tie: true),
+          chordOf(
+            2,
+            'F#4',
+            value: NoteValue.eighth,
+            accidental: AccidentalRequest.always,
+          ),
+          restOf(3, NoteValue.quarter),
+          restOf(4, NoteValue.half),
+        ],
+      ]);
+      final system = sheetOf(score).systemAt(0);
+      final tie = curvesOf(system).single;
+      final accidental = glyphsOf(
+        system,
+        owner: ElementOwner(noteRef(score, 0, 2)),
+      ).singleWhere((glyph) => glyph.ink == InkRole.accidental);
+
+      expect(tie.end.x - tie.start.x, greaterThanOrEqualTo(1));
+      expect(tie.end.x, lessThan(accidental.bounds.left));
+    });
+
+    test('a tie into a grace note that ties on is a curve to the grace head, '
+        'and the grace\'s another to its principal', () {
+      final score = scoreOf([
+        [
+          chordOf(1, 'C5', value: NoteValue.half, tie: true),
+          chordOf(
+            2,
+            'C5',
+            value: NoteValue.half,
+            graces: [graceOf(90, 'C5', tie: true)],
+          ),
+        ],
+      ]);
+      final system = sheetOf(score).systemAt(0);
+      final [into, onward] = curvesOf(system).toList()
+        ..sort((a, b) => a.start.x.compareTo(b.start.x));
+      final grace = headOf(
+        system,
+        NoteRef(eventRef(score, 0, 2), const NoteId(900)),
+      );
+
+      expect(into.owner, ElementOwner(noteRef(score, 0, 1)));
+      expect(into.end.x, lessThanOrEqualTo(grace.left));
+      expect(onward.start.x, greaterThanOrEqualTo(grace.right));
+      expect(
+        onward.end.x,
+        lessThanOrEqualTo(headOf(system, noteRef(score, 0, 2)).left),
+      );
+    });
+
     test('a tie into a head that prints an accidental stops before it', () {
       final score = scoreOf([
         [

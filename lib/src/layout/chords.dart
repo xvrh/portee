@@ -332,7 +332,7 @@ List<BarItem> placeChord(
 /// (`StaffView.ties`), when that is a later grace or the principal. With no
 /// head to land on the tie is a short let-ring tie. Either curve lies inside
 /// the principal's slice, so it is a bar item and never crosses a barline. A
-/// tie that lands elsewhere is drawn with the other ties (`tieEnds`).
+/// tie that lands elsewhere is drawn with the other ties (`barTieEnds`).
 /// A slurred grace joins the principal below their lowest heads.
 ///
 /// A grace chord has no reference of its own, so its notes are named

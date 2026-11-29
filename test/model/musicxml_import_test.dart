@@ -3055,6 +3055,24 @@ void main() {
         reads(xml, [(64, 4), (69, 1)]);
       });
 
+      test('gives a note that two voices tie into one tie, and warns of the '
+          'other', () {
+        final xml = flute([
+          [
+            opening(),
+            note('C5', 16, 'whole', start),
+            backup(16),
+            note('C5', 16, 'whole', '$start<voice>2</voice>'),
+          ],
+          [
+            note('C5', 8, 'half', '$stop$start'),
+            note('C5', 8, 'half', stop),
+          ],
+        ]);
+
+        reads(xml, [(72, 8), (72, 4)], warnings: [lost]);
+      });
+
       test('leaves out a tie that ends on no note, and says so', () {
         final xml = flute([
           [

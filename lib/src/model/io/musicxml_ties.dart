@@ -28,17 +28,18 @@ Score withSoundTies(
   }
   final columns = [...score.measures];
   bool samePart(StaffId a, StaffId b) => score.partOf(a) == score.partOf(b);
-  var dropped = false;
-  for (var bar = 0; bar < columns.length; bar++) {
+  final left = <Source>[];
+  // From the last bar on, as a bar's ties take heads from the bar before's.
+  for (var bar = columns.length - 1; bar >= 0; bar--) {
+    final next = bar + 1 < columns.length ? columns[bar + 1] : null;
+    final here = <Source>[];
     // A tie left out may free the head another one is then given.
     while (startsTies(columns[bar])) {
       final lost = {
         for (final link in tieLinks(
           chordsOf(columns[bar]),
           columns[bar].length,
-          next: bar + 1 < columns.length
-              ? chordsOf(columns[bar + 1])
-              : const [],
+          next: next == null ? const [] : chordsOf(next),
           samePart: samePart,
         ))
           if (starts.containsKey(link.from.note) &&
@@ -49,12 +50,7 @@ Score withSoundTies(
       if (lost.isEmpty) {
         break;
       }
-      dropped = true;
-      for (final note in lost) {
-        warnings.add(
-          starts.remove(note)!.warning('a tie ends on no note; left out'),
-        );
-      }
+      here.addAll([for (final note in lost) starts.remove(note)!]);
       Note untied(Note note) =>
           lost.contains(note.id) ? note.copyWith(tie: false) : note;
       columns[bar] = withChords(
@@ -62,6 +58,11 @@ Score withSoundTies(
         (chord) => withNotes(chord, untied),
       );
     }
+    left.insertAll(0, here);
   }
-  return dropped ? score.copyWith(measures: Seq(columns)) : score;
+  warnings.addAll([
+    for (final source in left)
+      source.warning('a tie ends on no note; left out'),
+  ]);
+  return left.isEmpty ? score : score.copyWith(measures: Seq(columns));
 }

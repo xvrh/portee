@@ -624,6 +624,62 @@ void main() {
       expect(staffOf(score, 1).tiedIn, const [NoteId(1100), NoteId(1101)]);
     });
 
+    test('gives a head one tie, one of its own bar before one from the bar '
+        'before', () {
+      var score = fill(blankScore(), 0, [
+        chordOf(100, 'C5', value: NoteValue.whole, tie: true),
+      ]);
+      score = fill(score, 0, [
+        chordOf(101, 'C5', value: NoteValue.whole, tie: true),
+      ], slot: VoiceSlot.two);
+      score = fill(score, 1, [
+        chordOf(110, 'C5', value: NoteValue.half, tie: true),
+        chordOf(111, 'C5', value: NoteValue.half),
+      ]);
+
+      expect(tiesOf(staffOf(score, 0)), [
+        '1000 -> 1100 across',
+        '1010 -> none',
+      ]);
+      expect(tiesOf(staffOf(score, 1)), ['1100 -> 1110']);
+    });
+
+    test('gives a head to the tie that ends where it starts before a tie held '
+        'over to it', () {
+      var score = fill(blankScore(bars: 1), 0, [
+        chordOf(100, 'C4', tie: true),
+        rest(101, NoteValue.quarter),
+        rest(102, NoteValue.half),
+      ]);
+      score = fill(score, 0, [
+        Gap(len(1, 2)),
+        chordOf(110, 'C4', value: NoteValue.half),
+      ], slot: VoiceSlot.two);
+      score = fill(score, 0, [
+        chordOf(120, 'C4', value: NoteValue.half, tie: true),
+        Gap(len(1, 2)),
+      ], slot: VoiceSlot.three);
+
+      expect(tiesOf(staffOf(score, 0)), ['1000 -> none', '1200 -> 1100']);
+    });
+
+    test(
+      'ties into a grace note that ties on, before the chord it leads to',
+      () {
+        final score = fill(blankScore(bars: 1), 0, [
+          chordOf(100, 'C4', value: NoteValue.half, tie: true),
+          chordOf(
+            101,
+            'C4',
+            value: NoteValue.half,
+            graces: [graceOf(90, 'C4', tie: true)],
+          ),
+        ]);
+
+        expect(tiesOf(staffOf(score, 0)), ['1000 -> 900', '900 -> 1010']);
+      },
+    );
+
     test('does not hold past the bar after', () {
       var score = fill(blankScore(bars: 3), 0, [
         chordOf(100, 'F4', value: NoteValue.whole, tie: true),

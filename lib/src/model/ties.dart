@@ -65,62 +65,89 @@ Iterable<TimedEvent> chordsOf(MeasureColumn column) sync* {
 
 /// Where every tie of [here], the chords of a bar [length] long, ends: on a
 /// head of [here], or of [next], the chords of the bar played after it, which
-/// are read only when a head of [here] has a tie. [jumps] says that bar is
-/// not the one written after, so that a tie reaches only what opens it. The
-/// links come in the order of [here] and of each chord's heads.
+/// are read only when a head of [here] has a tie. The links come in the order
+/// of [here] and of each chord's heads.
+///
+/// [jumps] says of a staff that what it plays next is not what is written
+/// after these chords, as after a repeat or under a measure-repeat sign. A
+/// tie from it then crosses only from a note that ends the bar, to what opens
+/// the next.
 ///
 /// This is the one rule of where a tie ends, which the view, playback and the
 /// MusicXML import read. A tie ends on a head of its pitch:
 ///
 /// - on its staff where its note ends, in its voice, else in the lowest other
-///   voice that no tie of its own lands on, as MusicXML lets a tie end in
-///   another voice;
+///   voice, as MusicXML lets a tie end in another voice;
 /// - else on its staff on the next head after that, in this bar or the one
 ///   after, as a note held over others into its chord;
 /// - else where its note ends on another staff of its part ([samePart]).
 ///
 /// A head that sounds the same under another spelling is one of its pitch,
-/// after one spelled alike. A grace note's tie first takes the next grace of
-/// its principal, or the principal, that has its pitch, and otherwise ends as
-/// a note that stops where the principal starts. A head takes one tie.
+/// after one spelled alike. A grace note that ties on is a head like any
+/// other, before the chord it leads to. A grace note's own tie first takes
+/// the next grace of its principal, or the principal, that has its pitch, and
+/// otherwise ends as a note that stops where the principal starts.
+///
+/// A head takes one tie. A tie inside its bar has its head before a tie from
+/// the bar before, and a tie that ends where its note does before one held
+/// over other notes.
 List<TieLink> tieLinks(
   Iterable<TimedEvent> here,
   Length length, {
   required Iterable<TimedEvent> next,
   required bool Function(StaffId a, StaffId b) samePart,
-  bool jumps = false,
+  bool Function(StaffId staff) jumps = _never,
 }) {
   final chords = [...here];
   final sources = _sources(chords);
-  final open = [
-    for (final source in sources)
-      if (source.to == null && source.note.tie) source,
-  ];
+  final open = _open(sources);
   if (open.isNotEmpty) {
-    _land(
-      open,
-      [
-        ..._heads(chords, bar: 0),
-        ..._heads(
-          jumps ? next.where((timed) => timed.onset.isZero) : next,
-          bar: 1,
-        ),
-      ],
-      length,
-      samePart,
-    );
+    final after = [...next];
+    final heads = [..._heads(chords, bar: 0), ..._heads(after, bar: 1)];
+    _Landing(heads, open, Moment.zero + length, samePart, jumps)
+      ..takeAll(sources, bar: 0)
+      ..takeAll(_within(after, samePart), bar: 1)
+      ..land(open);
   }
   return [for (final source in sources) source.link];
 }
 
+bool _never(StaffId staff) => false;
+
+/// The tied heads of [chords] with the ends they have inside their bar.
+List<_Source> _within(
+  List<TimedEvent> chords,
+  bool Function(StaffId, StaffId) samePart,
+) {
+  final sources = _sources(chords);
+  final open = _open(sources);
+  if (open.isNotEmpty) {
+    _Landing(_heads(chords, bar: 0), open, null, samePart, _never)
+      ..takeAll(sources, bar: 0)
+      ..land(open);
+  }
+  return sources;
+}
+
+/// Those of [sources] whose end is still to be found.
+List<_Source> _open(List<_Source> sources) => [
+  for (final source in sources)
+    if (source.to == null && source.note.tie) source,
+];
+
 /// A head a tie can end on.
 final class _Head {
-  _Head(this.bar, this.timed, this.note);
+  _Head(this.bar, this.timed, this.note, {this.grace = false});
 
   /// 0 for the tie's own bar, 1 for the one after.
   final int bar;
   final TimedEvent timed;
   final Note note;
+
+  /// Whether it is a grace note of [timed].
+  final bool grace;
+
+  (int, Moment) get time => (bar, timed.onset);
 }
 
 /// A tied head, where its note ends, and the head it ends on once found.
@@ -135,6 +162,8 @@ final class _Source {
   /// Whether [to] starts where the note ends; set with [to].
   bool adjacent = true;
 
+  StaffId get staff => timed.ref.staff;
+
   TieLink get link {
     final head = to;
     final respelled = head != null && head.note.tone != note.tone;
@@ -146,7 +175,7 @@ final class _Source {
           head != null &&
           adjacent &&
           !respelled &&
-          head.timed.ref.staff == timed.ref.staff,
+          head.timed.ref.staff == staff,
       respelled: respelled,
     );
   }
@@ -161,19 +190,8 @@ List<_Source> _sources(Iterable<TimedEvent> chords) {
     for (final (i, grace) in chord.graces.indexed) {
       for (final note in grace.notes) {
         if (note.tie || note.letRing) {
-          final later = [
-            for (final other in chord.graces.skip(i + 1)) ...other.notes,
-            ...chord.notes,
-          ];
-          final own = note.tie ? _ofPitch(later, note.tone) : null;
-          sources.add(
-            _Source(
-              timed,
-              note,
-              timed.onset,
-              own == null ? null : _Head(0, timed, own),
-            ),
-          );
+          final own = note.tie ? _amongOwn(chord, i, note.tone) : null;
+          sources.add(_Source(timed, note, timed.onset, own?.call(timed)));
         }
       }
     }
@@ -186,124 +204,225 @@ List<_Source> _sources(Iterable<TimedEvent> chords) {
   return sources;
 }
 
-Iterable<_Head> _heads(Iterable<TimedEvent> chords, {required int bar}) => [
+/// The head of [tone] among the graces of [chord] after the one at [index],
+/// else among its own heads: the first spelled alike, or the first that
+/// sounds the same. Null when there is none.
+_Head Function(TimedEvent)? _amongOwn(ChordEvent chord, int index, Tone tone) {
+  final later = [
+    for (final grace in chord.graces.skip(index + 1))
+      for (final note in grace.notes) (note, true),
+    for (final note in chord.notes) (note, false),
+  ];
+  final found =
+      later.where((head) => head.$1.tone == tone).firstOrNull ??
+      later.where((head) => _sound(head.$1.tone) == _sound(tone)).firstOrNull;
+  return found == null
+      ? null
+      : (timed) => _Head(0, timed, found.$1, grace: found.$2);
+}
+
+/// The heads of [chords] that a tie from elsewhere can end on: each chord's,
+/// after those of its graces that tie on.
+List<_Head> _heads(Iterable<TimedEvent> chords, {required int bar}) => [
   for (final timed in chords)
-    for (final note in (timed.event as ChordEvent).notes)
-      _Head(bar, timed, note),
+    if (timed.event case ChordEvent(:final graces, :final notes)) ...[
+      for (final grace in graces)
+        for (final note in grace.notes)
+          if (note.tie) _Head(bar, timed, note, grace: true),
+      for (final note in notes) _Head(bar, timed, note),
+    ],
 ];
 
-/// Gives each of [open] its head among [heads]. The ties that end on their
-/// own voice's next note take it first; the rest choose in the order their
-/// notes end.
-void _land(
-  List<_Source> open,
-  List<_Head> heads,
-  Length length,
-  bool Function(StaffId, StaffId) samePart,
-) {
-  final barEnd = Moment.zero + length;
-  final taken = <(int, NoteId)>{};
-  (int, Moment) endOf(_Source source) =>
-      source.end < barEnd ? (0, source.end) : (1, Moment.zero);
-  void take(_Source source, _Head head) {
-    final (bar, at) = endOf(source);
-    source
-      ..to = head
-      ..adjacent = head.bar == bar && head.timed.onset == at;
-    taken.add((head.bar, head.note.id));
-  }
+/// What a tie matches on: the sound of a pitch, however spelled, or a drum.
+Object _sound(Tone tone) => switch (tone) {
+  Pitch(:final midiKey, :final cents) => midiKey * 100 + cents,
+  Drum() => tone,
+};
 
-  for (final source in open) {
-    final (bar, at) = endOf(source);
-    final own = heads.where(
-      (head) =>
-          head.bar == bar &&
-          head.timed.onset == at &&
-          head.timed.voice == source.timed.voice &&
-          head.timed.ref.staff == source.timed.ref.staff &&
-          head.note.tone == source.note.tone,
-    );
-    if (own.firstOrNull case final head?) {
-      take(source, head);
-    }
-  }
-  final rest = stableSorted(
-    [
-      for (final source in open)
-        if (source.to == null) source,
-    ],
-    (a, b) {
-      final byEnd = a.end.compareTo(b.end);
-      return byEnd != 0 ? byEnd : a.timed.voice.index - b.timed.voice.index;
-    },
-  );
-  for (final source in rest) {
-    _Head? best;
+int _compare((int, Moment) a, (int, Moment) b) =>
+    a.$1 != b.$1 ? a.$1 - b.$1 : a.$2.compareTo(b.$2);
+
+/// Gives tied heads their ends among the heads of a bar and of the one after,
+/// found by staff and sound so that a bar of many ties stays quick.
+final class _Landing {
+  /// Of [heads], only those that sound as one of [open] does are kept.
+  _Landing(
+    List<_Head> heads,
+    List<_Source> open,
+    this.barEnd,
+    this.samePart,
+    this.jumps,
+  ) {
+    final wanted = {for (final source in open) _sound(source.note.tone)};
     for (final head in heads) {
-      if (!taken.contains((head.bar, head.note.id)) &&
-          _reaches(source, head, endOf(source), samePart) &&
-          (best == null || _prefer(source, head, best) < 0)) {
-        best = head;
+      final sound = _sound(head.note.tone);
+      if (wanted.contains(sound)) {
+        (_heads[(head.timed.ref.staff, sound)] ??= []).add(head);
+        (_staves[sound] ??= {}).add(head.timed.ref.staff);
       }
     }
-    if (best != null) {
-      take(source, best);
+    _heads.updateAll(
+      (_, list) => stableSorted(list, (a, b) => _compare(a.time, b.time)),
+    );
+  }
+
+  /// The end of the ties' bar, or null when no bar follows it.
+  final Moment? barEnd;
+  final bool Function(StaffId, StaffId) samePart;
+  final bool Function(StaffId) jumps;
+
+  /// Each staff's heads of each sound, in time order.
+  final Map<(StaffId, Object), List<_Head>> _heads = {};
+
+  /// The staves that have a head of each sound.
+  final Map<Object, Set<StaffId>> _staves = {};
+
+  /// The heads that have their tie, by bar and note.
+  final Set<(int, NoteId)> _taken = {};
+
+  /// Holds the heads that [sources], ties of the bar at [bar], end on.
+  void takeAll(List<_Source> sources, {required int bar}) {
+    for (final source in sources) {
+      if (source.to case final head?) {
+        _taken.add((bar, head.note.id));
+      }
     }
   }
+
+  /// Gives each of [open] its head: first those that end on their own
+  /// voice's next note, then those that end where their note does on their
+  /// staff, then the rest, each in the order their notes end.
+  void land(List<_Source> open) {
+    final ordered = stableSorted(open, (a, b) {
+      final byEnd = a.end.compareTo(b.end);
+      return byEnd != 0 ? byEnd : a.timed.voice.index - b.timed.voice.index;
+    });
+    void give(_Head? Function(_Source) find) {
+      for (final source in ordered) {
+        if (source.to == null) {
+          if (find(source) case final head?) {
+            _take(source, head);
+          }
+        }
+      }
+    }
+
+    give((source) {
+      final head = _onStaff(source, source.staff, onlyAtEnd: true);
+      return head != null &&
+              head.timed.voice == source.timed.voice &&
+              head.note.tone == source.note.tone
+          ? head
+          : null;
+    });
+    give((source) => _onStaff(source, source.staff, onlyAtEnd: true));
+    give(
+      (source) =>
+          _onStaff(source, source.staff, onlyAtEnd: false) ??
+          _onOtherStaff(source),
+    );
+  }
+
+  (int, Moment) _endOf(_Source source) => switch (barEnd) {
+    final end? when source.end >= end => (1, Moment.zero),
+    _ => (0, source.end),
+  };
+
+  void _take(_Source source, _Head head) {
+    source
+      ..to = head
+      ..adjacent = _compare(head.time, _endOf(source)) == 0;
+    _taken.add((head.bar, head.note.id));
+  }
+
+  /// The best head of [staff] for [source] at the first time that has one
+  /// free, from where its note ends, or only there.
+  _Head? _onStaff(_Source source, StaffId staff, {required bool onlyAtEnd}) {
+    final heads = _heads[(staff, _sound(source.note.tone))];
+    if (heads == null) {
+      return null;
+    }
+    final end = _endOf(source);
+    var i = _firstFrom(heads, end);
+    while (i < heads.length) {
+      final time = heads[i].time;
+      if (onlyAtEnd && _compare(time, end) != 0 || _jumped(source, time)) {
+        return null;
+      }
+      _Head? best;
+      for (; i < heads.length && _compare(heads[i].time, time) == 0; i++) {
+        if (_free(source, heads[i]) &&
+            (best == null || _prefer(source, heads[i], best) < 0)) {
+          best = heads[i];
+        }
+      }
+      if (best != null) {
+        return best;
+      }
+    }
+    return null;
+  }
+
+  /// The best head for [source] on another staff of its part, where its note
+  /// ends.
+  _Head? _onOtherStaff(_Source source) {
+    _Head? best;
+    for (final staff
+        in _staves[_sound(source.note.tone)] ?? const <StaffId>{}) {
+      if (staff != source.staff && samePart(source.staff, staff)) {
+        final head = _onStaff(source, staff, onlyAtEnd: true);
+        if (head != null && (best == null || _prefer(source, head, best) < 0)) {
+          best = head;
+        }
+      }
+    }
+    return best;
+  }
+
+  /// Whether [time] is out of reach of [source] because what plays next is not
+  /// what is written after it.
+  bool _jumped(_Source source, (int, Moment) time) =>
+      time.$1 == 1 &&
+      jumps(source.staff) &&
+      (!time.$2.isZero || _compare(_endOf(source), (1, Moment.zero)) != 0);
+
+  /// Whether [head] may still take the tie of [source].
+  bool _free(_Source source, _Head head) =>
+      !_taken.contains((head.bar, head.note.id)) &&
+      !(head.grace && head.timed.ref == source.timed.ref);
 }
 
-/// Whether the tie of [source], whose note ends at [end], may end on [head].
-bool _reaches(
-  _Source source,
-  _Head head,
-  (int, Moment) end,
-  bool Function(StaffId, StaffId) samePart,
-) {
-  final (bar, at) = end;
-  final after = head.bar != bar
-      ? head.bar - bar
-      : head.timed.onset.compareTo(at);
-  final from = source.timed.ref.staff;
-  final on = head.timed.ref.staff;
-  return after >= 0 &&
-      (on == from || (after == 0 && samePart(from, on))) &&
-      _sameSound(head.note.tone, source.note.tone);
+/// The index of the first of [heads], in time order, at or after [time].
+int _firstFrom(List<_Head> heads, (int, Moment) time) {
+  var low = 0;
+  var high = heads.length;
+  while (low < high) {
+    final mid = (low + high) ~/ 2;
+    if (_compare(heads[mid].time, time) < 0) {
+      low = mid + 1;
+    } else {
+      high = mid;
+    }
+  }
+  return low;
 }
 
-/// Orders two heads [source] reaches, the better one first: on its staff,
-/// then the earlier, then in its voice, then spelled as it is, then in the
-/// lower voice.
+/// Orders two heads at one time, the better one for [source] first: in its
+/// voice, then spelled as it is, then a grace note, then in the lower voice.
 int _prefer(_Source source, _Head a, _Head b) {
   int flag(bool good) => good ? 0 : 1;
-  for (final order in [
-    () =>
-        flag(a.timed.ref.staff == source.timed.ref.staff) -
-        flag(b.timed.ref.staff == source.timed.ref.staff),
-    () => a.bar - b.bar,
-    () => a.timed.onset.compareTo(b.timed.onset),
-    () =>
-        flag(a.timed.voice == source.timed.voice) -
-        flag(b.timed.voice == source.timed.voice),
-    () =>
-        flag(a.note.tone == source.note.tone) -
-        flag(b.note.tone == source.note.tone),
-    () => a.timed.voice.index - b.timed.voice.index,
-  ]) {
-    final result = order();
-    if (result != 0) {
-      return result;
-    }
+  final byVoice =
+      flag(a.timed.voice == source.timed.voice) -
+      flag(b.timed.voice == source.timed.voice);
+  if (byVoice != 0) {
+    return byVoice;
   }
-  return 0;
+  final bySpelling =
+      flag(a.note.tone == source.note.tone) -
+      flag(b.note.tone == source.note.tone);
+  if (bySpelling != 0) {
+    return bySpelling;
+  }
+  final byGrace = flag(a.grace) - flag(b.grace);
+  return byGrace != 0 ? byGrace : a.timed.voice.index - b.timed.voice.index;
 }
-
-/// The head of [notes] with [tone], else one that sounds as it does.
-Note? _ofPitch(List<Note> notes, Tone tone) =>
-    notes.where((note) => note.tone == tone).firstOrNull ??
-    notes.where((note) => _sameSound(note.tone, tone)).firstOrNull;
-
-bool _sameSound(Tone a, Tone b) => switch ((a, b)) {
-  (final Pitch a, final Pitch b) =>
-    a.midiKey == b.midiKey && a.cents == b.cents,
-  _ => a == b,
-};
