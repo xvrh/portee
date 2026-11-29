@@ -64,43 +64,14 @@ SystemLayout assembleSystem(
   ];
   final edges = <Framed<PlacedEdges>>[];
   final singles = <({BarLayout bar, BarFrame frame})>[];
-  final signatures = <SignatureHit, Box>{};
-  void addSignature(
-    Drawable drawable,
-    int staff,
-    MeasureId measure,
-    Moment offset,
-  ) {
-    final kind = switch (drawable.ink) {
-      InkRole.clef => SignatureKind.clef,
-      InkRole.keySignature => SignatureKind.key,
-      InkRole.timeSignature => SignatureKind.meter,
-      // A tempo line's text shares the ink but is a spanner's, placed with
-      // the spanners and never here.
-      InkRole.tempo => SignatureKind.tempo,
-      _ => null,
-    };
-    if (kind == null) {
-      return;
-    }
-    signatures.update(
-      SignatureHit(
-        staff: staffIds[staff],
-        kind: kind,
-        at: ScorePoint(measure, offset),
-      ),
-      (box) => box.union(drawable.bounds),
-      ifAbsent: () => drawable.bounds,
-    );
-  }
-
+  final signatures = _Signatures(staffIds);
   void drawHead(BarHead head, double x, MeasureId measure) {
     for (final item in head.items) {
       final drawable = item.drawable
           .shift(x, tops[item.staff])
           .onStaff(staffIds[item.staff]);
       drawables.add(drawable);
-      addSignature(drawable, item.staff, measure, Moment.zero);
+      signatures.add(drawable, item.staff, measure, Moment.zero);
     }
   }
 
@@ -130,12 +101,8 @@ SystemLayout assembleSystem(
           final down = aligned.dynamicShift(item);
           final drawable = down == 0 ? placed : placed.shift(0, down);
           drawables.add(drawable);
-          addSignature(
-            drawable,
-            item.staff,
-            measure,
-            bar.slices[item.slice].at,
-          );
+          final at = bar.slices[item.slice].at;
+          signatures.add(drawable, item.staff, measure, at);
         }
         for (final beam in bar.beams) {
           final staff = frame.staffAt(beam.first.staff);
@@ -219,11 +186,46 @@ SystemLayout assembleSystem(
     ],
     width: plan.width,
     height: plan.height,
-    signatures: [
-      for (final MapEntry(key: signature, value: bounds) in signatures.entries)
-        PlacedSignature(signature: signature, bounds: bounds),
-    ],
+    signatures: signatures.placed,
   );
+}
+
+/// The clefs, keys, meters and tempo marks of a system as it is assembled,
+/// with one box for each staff, kind and point.
+final class _Signatures {
+  _Signatures(this._staves);
+
+  final List<StaffId> _staves;
+  final Map<SignatureHit, Box> _boxes = {};
+
+  void add(Drawable drawable, int staff, MeasureId measure, Moment offset) {
+    final kind = switch (drawable.ink) {
+      InkRole.clef => SignatureKind.clef,
+      InkRole.keySignature => SignatureKind.key,
+      InkRole.timeSignature => SignatureKind.meter,
+      // A tempo line's text shares the ink but is a spanner's, placed with
+      // the spanners and never here.
+      InkRole.tempo => SignatureKind.tempo,
+      _ => null,
+    };
+    if (kind == null) {
+      return;
+    }
+    _boxes.update(
+      SignatureHit(
+        staff: _staves[staff],
+        kind: kind,
+        at: ScorePoint(measure, offset),
+      ),
+      (box) => box.union(drawable.bounds),
+      ifAbsent: () => drawable.bounds,
+    );
+  }
+
+  List<PlacedSignature> get placed => [
+    for (final MapEntry(key: signature, value: bounds) in _boxes.entries)
+      PlacedSignature(signature: signature, bounds: bounds),
+  ];
 }
 
 Iterable<Drawable> _on(StaffId? staff, List<Drawable> drawables) =>
