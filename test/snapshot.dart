@@ -42,18 +42,8 @@ String snapshotOf(String xml) {
   return (score: score, layout: _oneLine(score));
 }
 
-SheetLayout _oneLine(Score score) => SheetLayout(
-  score.copyWith(
-    meta: const ScoreMeta(),
-    measures: Seq([
-      for (final column in score.measures)
-        column.copyWith(breakBefore: () => null),
-    ]),
-  ),
-  width: 1000000,
-  text: const FakeMeasurer(),
-  style: const EngravingStyle(justify: false),
-);
+SheetLayout _oneLine(Score score) =>
+    SheetLayout.oneLine(score, text: const FakeMeasurer());
 
 String _section(MapEntry<String, List<Object>> section) {
   final rows = section.value.map(jsonEncode).join(',\n');

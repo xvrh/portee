@@ -52,6 +52,34 @@ void main() {
     expect(system.bandOf(const StaffId(999999)), isNull);
   });
 
+  test('one line is one system as wide as its music, whatever breaks the '
+      'score has, with no header', () {
+    var score = ensemble(6).copyWith(meta: const ScoreMeta(title: 'Title'));
+    score = SetBreak(
+      score.measures[3].id,
+      LayoutBreak.system,
+    ).apply(score);
+
+    final line = SheetLayout.oneLine(score, text: text);
+    final system = line.systemAt(0);
+    final unbroken = sheetOf(
+      score.copyWith(
+        measures: Seq([
+          for (final column in score.measures)
+            column.copyWith(breakBefore: () => null),
+        ]),
+      ),
+      width: 1000,
+      style: const EngravingStyle(justify: false),
+    ).systemAt(0);
+
+    expect((line.systemCount, system.bars.length), (1, 6));
+    expect(line.header, isEmpty);
+    expect(line.width, system.width);
+    expect(system.drawables, unbroken.drawables);
+    expect(system.width, closeTo(inkRightOf(line, 0), 1));
+  });
+
   group('a sheet', () {
     final score = ensemble(12);
 

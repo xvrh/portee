@@ -51,25 +51,12 @@ class PorteeEngine implements Engine {
       out.import = {'ok': false, 'error': '$e', 'stack': _top(st)};
       return out;
     }
-    late Score ribbon;
     late SheetLayout layout;
     late SystemLayout system;
     final text = _Measurer(faces);
     try {
       final t = timed(() {
-        ribbon = score.copyWith(
-          meta: const ScoreMeta(),
-          measures: Seq([
-            for (final column in score.measures)
-              column.copyWith(breakBefore: () => null),
-          ]),
-        );
-        layout = SheetLayout(
-          ribbon,
-          width: 1e6,
-          text: text,
-          style: const EngravingStyle(justify: false),
-        );
+        layout = SheetLayout.oneLine(score, text: text);
         system = layout.systemAt(0);
       });
       out.layout = {
@@ -106,7 +93,7 @@ class PorteeEngine implements Engine {
       ..size = f.size;
     _notes(
       out,
-      ribbon,
+      score,
       heads,
       graceHeads,
       system: system,

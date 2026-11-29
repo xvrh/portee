@@ -58,17 +58,7 @@ final class SheetLayout {
     required TextMeasurer text,
     EngravingStyle style = EngravingStyle.standard,
   }) {
-    final bars = [
-      for (final column in score.measures)
-        layoutBar(score.measureView(column.id), style, text),
-    ];
-    final breaks = breakSystems(
-      bars: bars,
-      width: width,
-      lead: systemLead(score, style, text),
-      style: style,
-      text: text,
-    );
+    final breaks = _broken(score, width, style, text);
     final header = _header(score.meta, width, style, text);
     return SheetLayout._(
       score: score,
@@ -76,6 +66,25 @@ final class SheetLayout {
       style: style,
       header: header,
       tops: _stack(header, breaks.plans, style),
+      text: text,
+      breaks: breaks,
+    );
+  }
+
+  /// [score] as one system at its natural width, the line a reader scrolls.
+  /// The file's system and page breaks are ignored and there is no header.
+  factory SheetLayout.oneLine(
+    Score score, {
+    required TextMeasurer text,
+    EngravingStyle style = EngravingStyle.standard,
+  }) {
+    final breaks = _broken(score, double.infinity, style, text);
+    return SheetLayout._(
+      score: score,
+      width: breaks.plans.single.width,
+      style: style,
+      header: const [],
+      tops: _stack(const [], breaks.plans, style),
       text: text,
       breaks: breaks,
     );
@@ -90,6 +99,22 @@ final class SheetLayout {
     required this._text,
     required this._breaks,
   });
+
+  static Breaks _broken(
+    Score score,
+    double width,
+    EngravingStyle style,
+    TextMeasurer text,
+  ) => breakSystems(
+    bars: [
+      for (final column in score.measures)
+        layoutBar(score.measureView(column.id), style, text),
+    ],
+    width: width,
+    lead: systemLead(score, style, text),
+    style: style,
+    text: text,
+  );
 
   /// The score this layout shows.
   final Score score;

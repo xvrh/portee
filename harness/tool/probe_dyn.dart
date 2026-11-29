@@ -2,20 +2,13 @@ import 'dart:io';
 
 import 'package:portee/portee.dart';
 
-import '../bin/svg.dart' show Approx, withoutBreaks;
+import '../bin/svg.dart' show Approx;
 
 String f(double v) => v.toStringAsFixed(2);
 
 void main(List<String> args) {
-  final score = withoutBreaks(
-    scoreFromMusicXml(File(args[0]).readAsStringSync()),
-  );
-  final layout = SheetLayout(
-    score,
-    width: 100000,
-    text: const Approx(),
-    style: const EngravingStyle(justify: false),
-  );
+  final score = scoreFromMusicXml(File(args[0]).readAsStringSync());
+  final layout = SheetLayout.oneLine(score, text: const Approx());
   final system = layout.systemAt(0);
   for (final d in system.drawables) {
     if (d case GlyphDraw(ink: InkRole.dynamics, :final glyph, :final origin)) {

@@ -57,29 +57,14 @@ String drawableSvg(Drawable d, double dy) {
   }
 }
 
-Score withoutBreaks(Score score) => score.copyWith(
-  meta: const ScoreMeta(),
-  measures: Seq([
-    for (final column in score.measures)
-      column.copyWith(breakBefore: () => null),
-  ]),
-);
-
 void main(List<String> args) {
   final bravura = args[0];
   const sp = 16.0;
   for (final path in args.skip(2)) {
     final name = path.split('/').last.replaceAll('.xml', '');
     final sw = Stopwatch()..start();
-    final score = withoutBreaks(
-      scoreFromMusicXml(File(path).readAsStringSync()),
-    );
-    final layout = SheetLayout(
-      score,
-      width: 100000,
-      text: const Approx(),
-      style: const EngravingStyle(justify: false),
-    );
+    final score = scoreFromMusicXml(File(path).readAsStringSync());
+    final layout = SheetLayout.oneLine(score, text: const Approx());
     final system = layout.systemAt(0);
     final ms = sw.elapsedMicroseconds / 1000;
     final width = system.bars.last.right + 4;

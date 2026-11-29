@@ -108,6 +108,7 @@ void _engrave(Score score, Random random) {
   for (var i = 0; i < layout.systemCount; i++) {
     layout.systemAt(i);
   }
+  SheetLayout.oneLine(score, text: const FakeMeasurer()).systemAt(0);
   Timeline(score);
 }
 

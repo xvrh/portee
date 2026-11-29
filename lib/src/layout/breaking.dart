@@ -144,12 +144,17 @@ final class RestRun extends BreakUnit {
 
 /// One unit per bar, or with `style.multiMeasureRests` one [RestRun] per
 /// run of two or more rest-only bars. A run ends before a bar that is not
-/// rest-only and before a bar with a `breakBefore`.
+/// rest-only and, unless [breaks] is false, before a bar with a
+/// `breakBefore`.
 ///
 /// `MeasureView.isRestOnly` already excludes a bar that prints a signature,
 /// a repeat, a volta, a mark or a barline other than the regular one, so a
 /// run never hides one.
-List<BreakUnit> foldBars(List<BarLayout> bars, EngravingStyle style) {
+List<BreakUnit> foldBars(
+  List<BarLayout> bars,
+  EngravingStyle style, {
+  bool breaks = true,
+}) {
   if (!style.multiMeasureRests) {
     return [for (final bar in bars) SingleBar(bar)];
   }
@@ -171,7 +176,7 @@ List<BreakUnit> foldBars(List<BarLayout> bars, EngravingStyle style) {
   }
 
   for (final bar in bars) {
-    if (!bar.restOnly || bar.breakBefore != null) {
+    if (!bar.restOnly || breaks && bar.breakBefore != null) {
       flush();
     }
     if (bar.restOnly) {
@@ -307,7 +312,8 @@ typedef Breaks = ({
   List<SystemPlan> plans,
 });
 
-/// Breaks [bars] into systems [width] wide and plans each one.
+/// Breaks [bars] into systems [width] wide and plans each one. An infinite
+/// [width] is one system at its natural width, every break ignored.
 ///
 /// Greedy first-fit. A system takes units while its natural width (see
 /// [BarWidths]) fits, and a unit with `breakBefore` starts a new system (a
@@ -321,8 +327,11 @@ Breaks breakSystems({
   required EngravingStyle style,
   required TextMeasurer text,
 }) {
-  final units = foldBars(bars, style);
-  final starts = _starts(units, width: width, lead: lead);
+  final oneLine = width.isInfinite;
+  final units = foldBars(bars, style, breaks: !oneLine);
+  final starts = oneLine
+      ? [units.first.first.measure]
+      : _starts(units, width: width, lead: lead);
   final indexOf = {
     for (final (index, unit) in units.indexed) unit.first.measure: index,
   };
@@ -526,7 +535,10 @@ SystemPlan planSystem(
   final room = spec.width - fixed;
   final Fit fit;
   var width = spec.width;
-  if (rodWidth(slices) > room) {
+  if (width.isInfinite) {
+    fit = const Fit.stretched(1);
+    width = fixed + naturalWidth(slices);
+  } else if (rodWidth(slices) > room) {
     (fit, width) = _squeeze(units, spec.width, fixed);
   } else {
     final fill = stretchFor(slices, room);
