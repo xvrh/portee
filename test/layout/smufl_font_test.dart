@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:portee/portee.dart';
 import 'package:test/test.dart';
@@ -14,6 +15,36 @@ Map<String, Object?> bravuraMetadata() =>
 Map<String, Object?> part(Map<String, Object?> metadata, String key) =>
     metadata[key]! as Map<String, Object?>;
 
+/// The English strings of the OpenType `name` table of [font], by name ID.
+Map<int, String> openTypeNames(Uint8List font) {
+  final data = ByteData.sublistView(font);
+  for (var i = 0; i < data.getUint16(4); i++) {
+    final entry = 12 + 16 * i;
+    if (String.fromCharCodes(font, entry, entry + 4) != 'name') {
+      continue;
+    }
+    final table = data.getUint32(entry + 8);
+    final strings = table + data.getUint16(table + 4);
+    final names = <int, String>{};
+    for (var r = 0; r < data.getUint16(table + 2); r++) {
+      final record = table + 6 + 12 * r;
+      // Windows, Unicode BMP, US English: UTF-16 big-endian.
+      if (data.getUint16(record) != 3 ||
+          data.getUint16(record + 2) != 1 ||
+          data.getUint16(record + 4) != 0x409) {
+        continue;
+      }
+      final start = strings + data.getUint16(record + 10);
+      names[data.getUint16(record + 6)] = String.fromCharCodes([
+        for (var at = 0; at < data.getUint16(record + 8); at += 2)
+          data.getUint16(start + at),
+      ]);
+    }
+    return names;
+  }
+  throw const FormatException('no name table');
+}
+
 void main() {
   test('the generator reproduces the committed table byte for byte', () {
     // Inside the package, so the formatter reads the package's options.
@@ -27,6 +58,18 @@ void main() {
       File(written).readAsStringSync(),
       File(generator.outputPath).readAsStringSync(),
     );
+  });
+
+  test('the package font is the family and version the table was generated '
+      'from', () {
+    final metadata = bravuraMetadata();
+    final names = openTypeNames(File('fonts/Bravura.otf').readAsBytesSync());
+    final version = RegExp(r'^Version (\d+\.\d+)').firstMatch(names[5]!);
+
+    expect(names[1], SmuflFont.bravura.family);
+    expect(metadata['fontName'], SmuflFont.bravura.family);
+    expect(version, isNotNull, reason: names[5]);
+    expect(double.parse(version![1]!), metadata['fontVersion']);
   });
 
   test('the table is y down, in staff spaces from the glyph origin', () {
