@@ -1,12 +1,10 @@
 import 'package:portee/portee.dart';
 import 'package:test/test.dart';
 
-import '../model/editor/editor.dart';
-import '../model/random_edits.dart';
 import '../model/support.dart';
+import '../support/build.dart';
 import 'support/fake_measurer.dart';
 import 'support/role_scores.dart';
-import 'support/sheets.dart';
 
 const measurer = FakeMeasurer();
 
@@ -14,7 +12,6 @@ const measurer = FakeMeasurer();
 const double wide = 300;
 
 /// Narrow enough that each score below breaks once it is four bars longer.
-const double narrow = 45;
 
 SheetLayout lay(
   Score score, {
@@ -875,43 +872,6 @@ void main() {
       for (final (score, style) in roleSheets)
         for (final drawable in drawn(lay(score, style: style))) drawable.ink,
     };
-
-    expect(InkRole.values.toSet().difference(roles), isEmpty);
-  });
-
-  test('an updated layout draws every role and equals a fresh one', () {
-    final roles = <InkRole>{};
-
-    for (final (score, style) in roleSheets) {
-      final longer = edited(score, const InsertMeasures(count: 4));
-      final layout = lay(longer, style: style, width: narrow);
-      expect(layout.systemCount, greaterThan(1));
-      assembleAll(layout);
-      final next = edited(
-        longer,
-        EnterNote(
-          at: VoicePoint(
-            staff: longer.staves.first.id,
-            voice: VoiceSlot.one,
-            at: ScorePoint(longer.measures.last.id, Moment.zero),
-          ),
-          tone: const Pitch(Step.a, 4),
-          value: NoteValue.quarter,
-        ),
-      );
-
-      final updated = layout.update(next);
-
-      expect(
-        updated.delta.relaid.intersection({
-          for (final column in score.measures) column.id,
-        }),
-        isEmpty,
-        reason: 'the bars with the marks are kept and not laid out again',
-      );
-      expectSameSheet(updated, lay(next, style: style, width: narrow));
-      roles.addAll(drawn(updated).map((drawable) => drawable.ink));
-    }
 
     expect(InkRole.values.toSet().difference(roles), isEmpty);
   });

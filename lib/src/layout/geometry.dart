@@ -116,7 +116,7 @@ const double staffHeight = 4;
 
 /// The y of [staffStep] below the top line of its staff.
 ///
-/// Steps follow `Score.toneForStaffStep`: 0 is the bottom line of a
+/// Steps count from the bottom line: 0 is the bottom line of a
 /// five-line staff, 1 the space above it, 8 the top line. A one-line staff
 /// uses the same steps with its line drawn at step 4, so a tap and a drawn
 /// head agree on every staff without a second convention.

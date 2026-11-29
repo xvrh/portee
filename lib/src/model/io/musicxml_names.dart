@@ -1,10 +1,9 @@
-/// The MusicXML names export writes and import reads, one table per concept,
-/// so a name cannot be written one way and read another. Internal to the
+/// The MusicXML names import reads, one table per concept. Internal to the
 /// package.
 ///
-/// Each table is a switch from the model's value to its name. The reading
-/// direction is derived from it. Where a name has no single inverse, the
-/// reading is spelled out next to the table.
+/// Most tables are a switch from the model's value to its name, so a new
+/// value cannot be left without one, and the reading direction is derived
+/// from it.
 library;
 
 import '../events.dart';
@@ -14,13 +13,8 @@ import '../refs.dart';
 import '../score.dart';
 import '../time.dart';
 
-/// The `<software>` export writes. MuseScore 4.0 and 4.1 write a placement
-/// alone on every slur, so import trusts a lone slur placement only in a file
-/// whose one `<software>` is this.
-const softwareName = 'khuur_sheet_music';
-
-/// The `<voice>` export gives [slot] on the staff at index [staff] of its
-/// part. Import takes a note without one as the first voice of its staff.
+/// The `<voice>` number of [slot] on the staff at index [staff] of its part.
+/// A note without one is the first voice of its staff.
 int voiceNumber(int staff, VoiceSlot slot) => staff * 4 + slot.index + 1;
 
 /// The slot a `<voice>` number gives on its staff. It undoes [voiceNumber].
@@ -71,8 +65,7 @@ final Map<String, Alter> accidentalByName = {
   'double-flat': Alter.doubleFlat,
 };
 
-/// The `<notehead>` for [head], or null for the normal head, which export
-/// leaves out.
+/// The `<notehead>` for [head], or null for the normal head.
 String? noteheadName(NoteHead head) => switch (head) {
   NoteHead.normal => null,
   NoteHead.cross => 'x',
@@ -111,10 +104,6 @@ final Map<String, Ornament> ornamentByName = {
 Articulation fermataOf(String? type) =>
     type == 'inverted' ? Articulation.invertedFermata : Articulation.fermata;
 
-/// The `type` of the `<fermata>` for [fermata].
-String? fermataType(Articulation fermata) =>
-    fermata == Articulation.invertedFermata ? 'inverted' : null;
-
 /// The `<articulations>` child for [articulation], or null for those
 /// written elsewhere: a fermata under `<notations>`, a harmonic under
 /// `<technical>`.
@@ -148,8 +137,7 @@ final Map<String, Bowing> bowingByName = {
   for (final bowing in Bowing.values) bowingName(bowing): bowing,
 };
 
-/// MusicXML's `<kind>` for a chord quality, where it has one. Export writes
-/// `other` for the rest, with the quality as the kind's text.
+/// MusicXML's `<kind>` for a chord quality, where it has one.
 ///
 /// Reading: the kind's `text` attribute is the quality. Without it, a kind
 /// reads back through this table, and `other` or an unknown kind reads as
@@ -212,9 +200,8 @@ Barline barlineByStyle(String style, {required bool repeats}) =>
 
 /// Where a jump's [words] say it ends: at the Fine or the coda they name,
 /// in any case, else at the end of the score. MusicXML has no element for
-/// it. Where a jump's words say another ending than its own, export writes
-/// the jump's standard words beside them in an `<other-direction>` that
-/// does not print, and import reads the ending from those.
+/// it, so a file may state it beside other words in an `<other-direction>`
+/// that does not print.
 JumpThen jumpEndingIn(String words) {
   final lower = words.toLowerCase();
   return lower.contains('al fine')

@@ -13,7 +13,7 @@ import '../rules.dart';
 import '../score.dart';
 import '../stable_sort.dart';
 import '../time.dart';
-import 'json.dart';
+import 'import_messages.dart';
 import 'musicxml_names.dart';
 import 'musicxml_records.dart';
 import 'musicxml_spanners.dart';
@@ -38,13 +38,6 @@ DocumentRecord readDocument(XmlElement root) {
                 supports.getAttribute('type') == 'yes',
           ) ??
       false;
-  final writtenHere =
-      identification
-          ?.getElement('encoding')
-          ?.findElements('software')
-          .singleOrNull
-          ?.innerText ==
-      softwareName;
   final declared = <String?, XmlElement>{};
   for (final scorePart
       in root.getElement('part-list')?.findElements('score-part') ??
@@ -82,7 +75,6 @@ DocumentRecord readDocument(XmlElement root) {
         ids: ids,
         printed: printed,
         joins: joins,
-        writtenHere: writtenHere,
         warnings: warnings,
       ),
     );
@@ -107,25 +99,12 @@ DocumentRecord readDocument(XmlElement root) {
   }
   final parts = [for (final reader in readers) reader.record()]
     ..forEach(keepSignsOfUnclosedTrills);
-  final declaresLetRing =
-      identification
-          ?.getElement('encoding')
-          ?.findElements('supports')
-          .any(
-            (supports) =>
-                supports.getAttribute('element') == 'tied' &&
-                supports.getAttribute('attribute') == 'type' &&
-                supports.getAttribute('type') == 'yes' &&
-                supports.getAttribute('value') == 'let-ring',
-          ) ??
-      false;
   return DocumentRecord(
     meta: _meta(root),
     parts: parts,
     measures: measures,
     printed: printed,
     supportsAccidentals: supports('accidental'),
-    writtenBeforeLetRing: writtenHere && !declaresLetRing,
     joins: joins,
     ids: ids,
     warnings: warnings,
@@ -193,7 +172,6 @@ final class _PartReader {
     required this.ids,
     required this.printed,
     required this.joins,
-    required this.writtenHere,
     required this.measures,
     required this.id,
     required this.staves,
@@ -213,7 +191,6 @@ final class _PartReader {
   final List<ImportWarning> warnings;
   final Map<NoteId, bool> printed;
   final Map<EventId, bool>? joins;
-  final bool writtenHere;
   final List<XmlElement> measures;
   final PartId id;
   final List<StaffId> staves;
@@ -243,11 +220,10 @@ final class _PartReader {
     String element,
     String number,
     SpannerKind? kind,
-    Anchor anchor, {
-    bool? above,
-  }) => marks
+    Anchor anchor,
+  ) => marks
       .putIfAbsent((element, number), () => [])
-      .add(LineMark.start(kind, anchor, _marks++, above: above));
+      .add(LineMark.start(kind, anchor, _marks++));
 
   void stop(String element, String number, Anchor anchor) => marks
       .putIfAbsent((element, number), () => [])
@@ -283,7 +259,6 @@ _PartReader _header(
   required Ids ids,
   required Map<NoteId, bool> printed,
   required Map<EventId, bool>? joins,
-  required bool writtenHere,
   required List<ImportWarning> warnings,
 }) {
   final name =
@@ -418,7 +393,6 @@ _PartReader _header(
     ids: ids,
     printed: printed,
     joins: joins,
-    writtenHere: writtenHere,
     measures: measures,
     id: PartId(ids.take()),
     staves: [for (var i = 0; i < staves; i++) StaffId(ids.take())],
@@ -724,7 +698,7 @@ final class _BarReader {
       _staffNumber(parent.getElement('staff'), part.staves.length);
 
   /// The voice [parent] names. Without one it is the first voice of its
-  /// [staff], as export numbers voices.
+  /// [staff].
   int _voice(XmlElement parent, int staff) {
     final voice = parent.getElement('voice');
     if (voice == null) {

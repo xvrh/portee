@@ -5,7 +5,7 @@ import 'package:portee/src/layout/chords.dart';
 import 'package:portee/src/layout/spacing.dart';
 import 'package:test/test.dart';
 
-import '../model/editor/editor.dart';
+import '../support/build.dart';
 import 'support/bars.dart';
 import 'support/fake_measurer.dart';
 

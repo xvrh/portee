@@ -365,8 +365,8 @@ List<Step> _alteredLetters(KeySignature key) => key.fifths >= 0
 /// where the sheet draws them. Empty for C major and A minor, and under a
 /// percussion clef, which prints no key.
 ///
-/// Steps are counted as `Score.toneForStaffStep` counts them: 0 is the
-/// bottom line of the staff, 1 the space above it, and 8 the top line.
+/// Steps are counted as [yOfStep] counts them: 0 is the bottom line of the
+/// staff, 1 the space above it, and 8 the top line.
 /// Each step holds a `Glyph.accidentalSharp` when `key.fifths` is above 0
 /// and a `Glyph.accidentalFlat` when it is below. Pass the key as the staff
 /// writes it, `Instrument.writtenKey` of the sounding key, to match the

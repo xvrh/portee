@@ -328,8 +328,8 @@ bool _holdsOnlyMeasureRest(Seq<Voice> voices, Seq<ClefChange> clefChanges) =>
 /// staff. It stands only where it can: there are [bars] bars before it,
 /// the bars it repeats have its length, and a half of a two-bar repeat sits
 /// next to its other half with no layout break between them, since its
-/// sign prints over the barline they share. `scoreFromJson` refuses a sign that does not
-/// stand, edits clear one, and MusicXML import drops one.
+/// sign prints over the barline they share. MusicXML import drops a sign
+/// that does not stand.
 enum MeasureRepeat {
   /// Repeats the bar before. One slash between two dots, in the bar.
   oneBar(1),
@@ -495,13 +495,6 @@ sealed class NavigationMark {
   /// Base constructor for the mark kinds.
   const NavigationMark();
 
-  /// Whether the mark takes effect at the start of its bar rather than at
-  /// its end.
-  bool get atBarStart => switch (this) {
-    Segno() || Coda() => true,
-    ToCoda() || Fine() || Jump() => false,
-  };
-
   /// Marks without fields are equal when they are the same kind.
   @override
   bool operator ==(Object other) => other.runtimeType == runtimeType;
@@ -650,12 +643,12 @@ sealed class StaffDirection {
 }
 
 /// A dynamic marking such as p or sfz. It applies to every staff of its
-/// part. See [Dynamic.velocity].
+/// part.
 final class DynamicMark extends StaffDirection {
   /// A [level] marking at [offset].
   const DynamicMark(super.offset, this.level);
 
-  /// The marking, which sets the loudness playback uses.
+  /// The marking.
   final Dynamic level;
 
   @override
@@ -720,55 +713,47 @@ final class ChordSymbol extends StaffDirection {
   int get hashCode => Object.hash(offset, root, quality, bass);
 }
 
-/// A dynamic marking, with the MIDI velocity playback gives it.
+/// A dynamic marking.
 enum Dynamic {
   /// Quadruple piano.
-  pppp(12),
+  pppp,
 
   /// Pianississimo.
-  ppp(20),
+  ppp,
 
   /// Pianissimo.
-  pp(31),
+  pp,
 
   /// Piano.
-  p(42),
+  p,
 
   /// Mezzo-piano.
-  mp(53),
+  mp,
 
   /// Mezzo-forte.
-  mf(64),
+  mf,
 
   /// Forte.
-  f(80),
+  f,
 
   /// Fortissimo.
-  ff(96),
+  ff,
 
   /// Fortississimo.
-  fff(112),
+  fff,
 
   /// Quadruple forte.
-  ffff(127),
+  ffff,
 
   /// Sforzando, a sudden accent on the chords at its time.
-  sf(100),
+  sf,
 
   /// Sforzato, a sudden accent on the chords at its time.
-  sfz(110),
+  sfz,
 
   /// Forte-piano, a loud attack that then drops to [p].
-  fp(80),
+  fp,
 
   /// Rinforzando, a sudden accent on the chords at its time.
-  rfz(100);
-
-  Dynamic(this.velocity);
-
-  /// Default MIDI velocity. sf, sfz and rfz strike the chords at their time
-  /// and leave the level alone, fp strikes them and then sets p, and the
-  /// others set the level until the next dynamic. A dynamic on any staff of
-  /// a part applies to the whole part.
-  final int velocity;
+  rfz,
 }

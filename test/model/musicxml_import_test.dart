@@ -5,22 +5,12 @@ import 'package:portee/portee.dart';
 import 'package:test/test.dart';
 import 'package:xml/xml.dart';
 
-import 'editor/editor.dart';
-import 'random_edits.dart';
+import '../layout/support/fake_measurer.dart';
 import 'support.dart';
 
 final golden = File('test/model/golden/showcase.musicxml');
 
-/// [xml] read from another app, checking that the score saves and that
-/// reading its export gives the same export.
-Score imported(String xml) {
-  final score = scoreFromMusicXml(xml);
-  final text = scoreToMusicXml(score);
-
-  expect(scoreToMusicXml(scoreFromMusicXml(text)), text);
-  expect(() => reloaded(score), returnsNormally);
-  return score;
-}
+Score imported(String xml) => scoreFromMusicXml(xml);
 
 String partwise(String body) =>
     '<?xml version="1.0" encoding="UTF-8"?>'
@@ -125,12 +115,6 @@ List<String> items(
   int staff = 0,
   VoiceSlot slot = VoiceSlot.one,
 }) => describe(score.measures[bar].staves[staff].voice(slot)!.items);
-
-/// The bars [score] plays, in order, by their place in the score.
-List<int> playOrder(Score score) => [
-  for (final bar in PlaybackCompiler().compile(score).bars)
-    score.indexOf(bar.measure),
-];
 
 /// The jump of [bar]: where it goes, where it ends and its own words.
 (JumpTarget, JumpThen, String?) jumpIn(Score score, int bar) {
@@ -544,6 +528,8 @@ String edited(String text, List<(String, String)> edits) {
   return result;
 }
 
+const _strange = ['0', '-1', '3', '99', '1.5', 'x', ''];
+
 /// [xml] with one random element removed, emptied, given a strange value
 /// or duplicated.
 String damaged(String xml, Random random) {
@@ -559,21 +545,25 @@ String damaged(String xml, Random random) {
     case 2:
       target.children
         ..clear()
-        ..add(XmlText(pick(random, ['0', '-1', '3', '99', '1.5', 'x', ''])));
+        ..add(XmlText(_strange[random.nextInt(_strange.length)]));
     default:
       siblings.insert(siblings.indexOf(target), target.copy());
   }
   return document.toXmlString();
 }
 
+/// Lays out and plays [score], which fails on a score that breaks a rule the
+/// engine relies on.
+void engraved(Score score) {
+  final layout = SheetLayout(score, width: 60, text: const FakeMeasurer());
+  for (var i = 0; i < layout.systemCount; i++) {
+    layout.systemAt(i);
+  }
+  PlaybackCompiler().compile(score);
+}
+
 void main() {
   group('scoreFromMusicXml', () {
-    test('reads the golden file back to the same document', () {
-      final text = golden.readAsStringSync();
-
-      expect(scoreToMusicXml(scoreFromMusicXml(text)), text);
-    });
-
     test('reads the showcase header, kit and bars', () {
       final score = scoreFromMusicXml(golden.readAsStringSync());
       final [violin, clarinetPart, kit] = score.parts.toList();
@@ -676,31 +666,8 @@ void main() {
       });
     });
 
-    test('reads back every score the edits make', () {
-      // Seed 102 plays a jump with words of its own to a Fine.
-      for (final seed in [1, 2, 3, 22, 102]) {
-        final random = Random(seed);
-        var score = blankScore(
-          parts: const [morinKhuur, clarinet, drums, piano],
-          bars: 4,
-        );
-        for (var step = 0; step < 100; step++) {
-          score = randomEditOrMore(score, random);
-          final text = scoreToMusicXml(score);
-          if (text.contains('<measure-repeat')) {
-            continue;
-          }
-          final where = 'seed $seed, step $step';
-          final back = scoreFromMusicXml(text);
-
-          expect(scoreToMusicXml(back), text, reason: where);
-          expect(playOrder(back), playOrder(score), reason: where);
-          expect(() => reloaded(back), returnsNormally, reason: where);
-        }
-      }
-    });
-
-    test('throws only ScoreFormatException, and builds only valid scores', () {
+    test('throws only ScoreFormatException, and builds scores that lay out '
+        'and play', () {
       final text = golden.readAsStringSync();
       for (var seed = 0; seed < 300; seed++) {
         final xml = damaged(text, Random(seed));
@@ -712,7 +679,7 @@ void main() {
         } on Object catch (error, trace) {
           fail('seed $seed threw $error\n$trace');
         }
-        expect(() => reloaded(score), returnsNormally, reason: 'seed $seed');
+        expect(() => engraved(score), returnsNormally, reason: 'seed $seed');
       }
     });
 
@@ -1545,9 +1512,6 @@ void main() {
       expect((from.voice, from.onset), (VoiceSlot.two, at(1, 4)));
       expect((to.voice, to.onset), (VoiceSlot.three, at(1, 2)));
       expect('${(to.event as ChordEvent).notes.single.tone}', 'G4');
-      final back = scoreFromMusicXml(scoreToMusicXml(score));
-      expect(spannersOf(back), ['slur 0@1/4-0@1/2']);
-      expect(back.spanners.single.kind, slur.kind);
     });
 
     test('starts a slur on the note of voice one its start is on, where the '
@@ -1577,110 +1541,6 @@ void main() {
       expect('${(from.event as ChordEvent).notes.single.tone}', 'C5');
       expect('${(to.event as ChordEvent).notes.single.tone}', 'A4');
       expect(slur.kind, const Slur(endVoice: VoiceSlot.three));
-      final exported = scoreToMusicXml(score);
-      expect(scoreToMusicXml(scoreFromMusicXml(exported)), exported);
-    });
-
-    test('reads back a slur that starts on a note of voice one and is named '
-        'for the chord of a third voice, on the same two notes', () {
-      String tone(TimedEvent on) =>
-          '${on.voice.name} ${(on.event as ChordEvent).notes.single.tone}';
-      String ends(Score score, Spanner slur) =>
-          '${tone(score.anchorOf(slur, last: false)!)} to '
-          '${tone(score.anchorOf(slur, last: true)!)}, '
-          'named ${(slur.kind as Slur).endVoice?.name}';
-      List<String> slursOf(Score score) => [
-        for (final slur in score.spanners) ends(score, slur),
-      ];
-
-      var bar = blankScore(bars: 1);
-      bar = fill(bar, 0, [
-        chordOf(1, 'C5'),
-        chordOf(2, 'D5'),
-        chordOf(3, 'E5', value: NoteValue.half),
-      ]);
-      bar = fill(bar, 0, slot: VoiceSlot.three, [
-        chordOf(4, 'G4'),
-        Gap(len(1, 4)),
-        chordOf(5, 'A4'),
-        Gap(len(1, 4)),
-      ]);
-      // Voice one holds its note under both notes of the third voice.
-      var held = blankScore(bars: 1);
-      held = fill(held, 0, [chordOf(1, 'C5', value: NoteValue.whole)]);
-      held = fill(held, 0, slot: VoiceSlot.three, [
-        chordOf(2, 'G4'),
-        chordOf(3, 'A4'),
-        Gap(len(1, 2)),
-      ]);
-      // The slur's own voice has a gap where it starts, and the third voice
-      // starts a note there.
-      var bars = blankScore();
-      bars = fill(bars, 0, [
-        chordOf(1, 'C5'),
-        chordOf(2, 'D5'),
-        chordOf(3, 'E5', value: NoteValue.half),
-      ]);
-      bars = fill(bars, 0, slot: VoiceSlot.two, [
-        chordOf(4, 'E4'),
-        Gap(len(3, 4)),
-      ]);
-      bars = fill(bars, 0, slot: VoiceSlot.three, [
-        Gap(len(1, 4)),
-        chordOf(5, 'G4'),
-        Gap(len(1, 2)),
-      ]);
-      bars = fill(bars, 1, [chordOf(6, 'F5', value: NoteValue.whole)]);
-      bars = fill(bars, 1, slot: VoiceSlot.three, [
-        Gap(len(1, 4)),
-        chordOf(7, 'A4'),
-        Gap(len(1, 2)),
-      ]);
-      const named = Slur(endVoice: VoiceSlot.three);
-      final cases = [
-        for (final voice in [VoiceSlot.one, VoiceSlot.two])
-          (
-            withSpanner(
-              bar,
-              named,
-              pointAt(bar, 0, Moment.zero),
-              pointAt(bar, 0, at(1, 2)),
-              voice: voice,
-            ),
-            'one C5 to three A4',
-          ),
-        (
-          withSpanner(
-            held,
-            named,
-            pointAt(held, 0, Moment.zero),
-            pointAt(held, 0, at(1, 4)),
-            voice: VoiceSlot.one,
-          ),
-          'one C5 to three A4',
-        ),
-        (
-          withSpanner(
-            bars,
-            named,
-            pointAt(bars, 0, at(1, 4)),
-            pointAt(bars, 1, at(1, 4)),
-            voice: VoiceSlot.two,
-          ),
-          'one D5 to three A4',
-        ),
-      ];
-
-      final made = [for (final (score, _) in cases) slursOf(score)];
-      final back = [
-        for (final (score, _) in cases)
-          slursOf(scoreFromMusicXml(scoreToMusicXml(score))),
-      ];
-
-      expect(made, [
-        for (final (_, on) in cases) ['$on, named three'],
-      ]);
-      expect(back, made);
     });
 
     test('ends a slur on the note its stop is on, in a fourth voice that '
@@ -1742,20 +1602,8 @@ void main() {
 
       expect(kindsOf(together), [const Slur(endVoice: VoiceSlot.four)]);
       expect(kindsOf(later), [const Slur(endVoice: VoiceSlot.three)]);
-      for (final (score, on) in [(together, 'four A4'), (later, 'three G4')]) {
-        expect(end(score), on);
-        expect(end(reloaded(score)), on);
-        final exported = scoreToMusicXml(score);
-        final back = scoreFromMusicXml(exported);
-        expect(end(back), on);
-        expect(scoreToMusicXml(back), exported);
-      }
-      final halved = applied(
-        EditSession.start(together).run(
-          SetMeter(from: together.measures.first.id, meter: Meter.twoFour),
-        ),
-      ).score;
-      expect(end(halved), 'four A4');
+      expect(end(together), 'four A4');
+      expect(end(later), 'three G4');
     });
 
     test('keeps a slur on the notes its marks are on, one of them a note of '
@@ -1811,12 +1659,6 @@ void main() {
       expect(spannersOf(starting), ['slur 0@0-0@3/4']);
       expect(tones(starting), 'C5 to F4');
       expect(starting.spanners.single.voice, VoiceSlot.one);
-      for (final score in [ending, starting]) {
-        expect(
-          spannersOf(scoreFromMusicXml(scoreToMusicXml(score))),
-          spannersOf(score),
-        );
-      }
     });
 
     test('reads a slur in the voice of the note its start is on, where the '
@@ -1863,44 +1705,6 @@ void main() {
         read(forward(8), ' orientation="under" placement="below"'),
         'one named two, one C5 to two E4',
       );
-    });
-
-    test('trusts a slur start with only a placement in a file this library '
-        'wrote, as MuseScore 4.0 and 4.1 write one on every slur', () {
-      String read(String? encoding) {
-        final score = imported(
-          partwise(
-            '${encoding == null ? '' : '<identification><encoding>$encoding'
-                      '</encoding></identification>'}'
-            '<part-list>${scorePart('P1')}</part-list>'
-            '${part('P1', [
-              [
-                opening(),
-                note('C5', 8, 'half', '<voice>1</voice><notations>'
-                    '<slur type="start" placement="below" number="1"/>'
-                    '</notations>'),
-                note('D5', 8, 'half', '<voice>1</voice>'),
-                backup(16),
-                forward(8),
-                note('E4', 4, 'quarter', '<voice>2</voice><notations>'
-                    '<slur type="stop" number="1"/></notations>'),
-                note('F4', 4, 'quarter', '<voice>2</voice>'),
-              ],
-            ])}',
-          ),
-        );
-        final slur = score.spanners.single;
-        return '${slur.voice?.name} named '
-            '${(slur.kind as Slur).endVoice?.name}';
-      }
-
-      const ours = '<software>khuur_sheet_music</software>';
-      const theirs = '<software>MuseScore 4.1.1</software>';
-      expect(read(null), 'one named two');
-      expect(read(''), 'one named two');
-      expect(read(theirs), 'one named two');
-      expect(read('$ours$theirs'), 'one named two');
-      expect(read(ours), 'two named null');
     });
 
     test('reads a slur with only a placement, between notes of voice one, '
@@ -2021,123 +1825,6 @@ void main() {
       expect('${tone(last: true)}', 'E4');
     });
 
-    test('reads back a slur of voice one that ends on a note of a second '
-        'voice, and a slur of the second voice that starts where that voice '
-        'is silent, each in its own voice', () {
-      var bar = blankScore(bars: 1);
-      bar = fill(bar, 0, [
-        chordOf(1, 'C5', value: NoteValue.half),
-        chordOf(2, 'D5', value: NoteValue.half),
-      ]);
-      bar = fill(bar, 0, slot: VoiceSlot.two, [
-        Gap(len(1, 2)),
-        chordOf(3, 'E4'),
-        chordOf(4, 'F4'),
-      ]);
-      Score slurred(SpannerKind kind, VoiceSlot voice) => withSpanner(
-        bar,
-        kind,
-        pointAt(bar, 0, Moment.zero),
-        pointAt(bar, 0, at(1, 2)),
-        voice: voice,
-      );
-      String slurOf(Score score) {
-        final slur = score.spanners.single;
-        String on({required bool last}) {
-          final timed = score.anchorOf(slur, last: last)!;
-          return '${timed.voice.name} '
-              '${(timed.event as ChordEvent).notes.single.tone}';
-        }
-
-        final named = (slur.kind as Slur).endVoice?.name;
-        return '${slur.voice?.name} named $named, '
-            '${on(last: false)} to ${on(last: true)}';
-      }
-
-      final ofOne = slurred(const Slur(endVoice: VoiceSlot.two), VoiceSlot.one);
-      final ofTwo = slurred(const Slur(), VoiceSlot.two);
-
-      for (final score in [ofOne, ofTwo]) {
-        expect(
-          slurOf(scoreFromMusicXml(scoreToMusicXml(score))),
-          slurOf(score),
-        );
-      }
-      // MuseScore 4 reads a slur in the voice of its start. When it imports
-      // layout, it draws the second voice's slur below from its placement.
-      expect(
-        scoreToMusicXml(ofOne),
-        contains('<slur type="start" number="1"/>'),
-      );
-      expect(
-        scoreToMusicXml(ofTwo),
-        contains('<slur type="start" number="1" placement="below"/>'),
-      );
-    });
-
-    test('reads back two slurs of a second voice where the later one ends '
-        'on a note of voice one', () {
-      var score = blankScore(bars: 1);
-      score = fill(score, 0, [
-        chordOf(1, 'C4', value: NoteValue.half),
-        chordOf(5, 'B3', value: NoteValue.half),
-      ]);
-      score = fill(score, 0, slot: VoiceSlot.two, [
-        chordOf(2, 'D4'),
-        chordOf(3, 'E4'),
-        chordOf(4, 'F4'),
-        Gap(len(1, 4)),
-      ]);
-      score = withSlur(
-        score,
-        pointAt(score, 0, Moment.zero),
-        pointAt(score, 0, at(1, 4)),
-        voice: VoiceSlot.two,
-      );
-      score = withSlur(
-        score,
-        pointAt(score, 0, at(1, 2)),
-        pointAt(score, 0, at(3, 4)),
-        voice: VoiceSlot.two,
-      );
-
-      final back = scoreFromMusicXml(scoreToMusicXml(score));
-
-      expect(spannersOf(back), ['slur 0@0-0@1/4', 'slur 0@1/2-0@3/4']);
-    });
-
-    test('reads its own file back to itself where a slur of a second voice '
-        'starts in a gap, on the note of voice one another slur starts '
-        'under', () {
-      var score = blankScore();
-      score = fill(score, 0, [chordOf(1, 'C4', value: NoteValue.whole)]);
-      score = fill(score, 0, slot: VoiceSlot.two, [
-        chordOf(2, 'D4'),
-        chordOf(3, 'E4'),
-        Gap(len(1, 2)),
-      ]);
-      score = fill(score, 1, [chordOf(4, 'C4', value: NoteValue.whole)]);
-      score = fill(score, 1, slot: VoiceSlot.two, [
-        chordOf(5, 'G4'),
-        Gap(len(3, 4)),
-      ]);
-      score = withSlur(
-        score,
-        pointAt(score, 0, Moment.zero),
-        pointAt(score, 0, at(1, 4)),
-        voice: VoiceSlot.two,
-      );
-      score = withSlur(
-        score,
-        pointAt(score, 0, at(1, 2)),
-        pointAt(score, 1, Moment.zero),
-        voice: VoiceSlot.two,
-      );
-      final text = scoreToMusicXml(score);
-
-      expect(scoreToMusicXml(scoreFromMusicXml(text)), text);
-    });
-
     test('leaves a slur stop that nothing opened out of the next slur', () {
       const start = '<notations><slur type="start"/></notations>';
       const stop = '<notations><slur type="stop"/></notations>';
@@ -2156,7 +1843,7 @@ void main() {
     });
 
     test('reads a slide as a glissando, apart from a glissando of the same '
-        'number, and writes it back as a glissando', () {
+        'number', () {
       String mark(String name, String type) =>
           '<notations><$name type="$type" number="1"/></notations>';
       final score = imported(
@@ -2170,14 +1857,11 @@ void main() {
           ],
         ]),
       );
-      final text = scoreToMusicXml(score);
 
       expect(spannersOf(score), [
         'glissando 0@0-0@1/2',
         'glissando 0@1/4-0@3/4',
       ]);
-      expect(text, isNot(contains('<slide')));
-      expect(spannersOf(scoreFromMusicXml(text)), spannersOf(score));
     });
 
     group('a glissando on a note of a chord', () {
@@ -2212,18 +1896,6 @@ void main() {
         ]..sort();
       }
 
-      List<String> written(Score score) => [
-        for (final note in XmlDocument.parse(
-          scoreToMusicXml(score),
-        ).findAllElements('note'))
-          for (final mark in note.findAllElements('glissando'))
-            [
-              note.getElement('pitch')!.getElement('step')!.innerText,
-              note.getElement('pitch')!.getElement('octave')!.innerText,
-              ' ${mark.getAttribute('type')}',
-            ].join(),
-      ];
-
       test('glides that note alone, toward the note the line ends on', () {
         final score = read(
           chord([('C4', ''), ('E4', ''), ('G4', line('start'))]),
@@ -2231,7 +1903,6 @@ void main() {
         );
 
         expect(keysOfFirstChord(score), [60, 64, 67, 68, 69, 70, 71]);
-        expect(written(score), ['G4 start', 'C5 stop']);
       });
 
       test('falls to a lower note of the next chord when its line ends '
@@ -2242,7 +1913,6 @@ void main() {
         );
 
         expect(keysOfFirstChord(score), [60, 63, 64, 65, 66, 67]);
-        expect(written(score), ['G4 start', 'D4 stop']);
       });
 
       test('glides each note of a chord with two lines along its own', () {
@@ -2258,7 +1928,6 @@ void main() {
             ...[63, 64, 65, 66, 67],
           ]..sort(),
         );
-        expect(written(score), ['C4 start', 'G4 start', 'D4 stop', 'C5 stop']);
       });
 
       test('keeps a line into one note of a chord apart from a line out of '
@@ -2282,10 +1951,6 @@ void main() {
         ];
 
         expect(joined(score), [('C4', 'C5'), ('D4', 'E4')]);
-        expect(
-          joined(scoreFromMusicXml(scoreToMusicXml(score))),
-          joined(score),
-        );
       });
 
       group('between two voices', () {
@@ -2331,13 +1996,6 @@ void main() {
             ]);
 
             expect(joined(score), [('E4', 'D5')], reason: '$own');
-            expect(written(score), ['E4 start', 'D5 stop'], reason: '$own');
-            expect(
-              joined(scoreFromMusicXml(scoreToMusicXml(score))),
-              joined(score),
-              reason: '$own',
-            );
-            expect(joined(reloaded(score)), joined(score), reason: '$own');
           }
         });
 
@@ -2387,55 +2045,6 @@ void main() {
           );
 
           expect(joined(score), [('C5', 'F4')]);
-          expect(
-            joined(scoreFromMusicXml(scoreToMusicXml(score))),
-            joined(score),
-          );
-        });
-
-        test('reads back a line of a second voice that starts in a gap of '
-            'its voice over a rest of voice one and names a note of a third '
-            'voice, on that rest and that note', () {
-          String end(TimedEvent on) => switch (on.event) {
-            ChordEvent(:final notes) => '${on.voice.name} ${notes.single.tone}',
-            _ => '${on.voice.name} rest',
-          };
-          String ends(Score score) {
-            final line = score.spanners.single;
-            return '${spannersOf(score).single}, '
-                '${end(score.anchorOf(line, last: false)!)} to '
-                '${end(score.anchorOf(line, last: true)!)}, '
-                'to note ${score.glissandoNotes(line).to?.tone}';
-          }
-
-          var bar = blankScore(bars: 1);
-          bar = fill(bar, 0, [
-            chordOf(1, 'C5'),
-            rest(2, NoteValue.half),
-            chordOf(3, 'E5'),
-          ]);
-          bar = fill(bar, 0, slot: VoiceSlot.three, [
-            Gap(len(1, 4)),
-            chordOf(4, 'G4'),
-            chordOf(5, 'A4'),
-            Gap(len(1, 4)),
-          ]);
-          final score = withSpanner(
-            bar,
-            const Glissando(to: NoteId(50)),
-            pointAt(bar, 0, at(1, 4)),
-            pointAt(bar, 0, at(1, 2)),
-            voice: VoiceSlot.two,
-          );
-          final exported = scoreToMusicXml(score);
-          final back = scoreFromMusicXml(exported);
-
-          expect(
-            ends(score),
-            'glissando 0@1/4-0@1/2, one rest to three A4, to note A4',
-          );
-          expect(ends(back), ends(score));
-          expect(scoreToMusicXml(back), exported);
         });
       });
 
@@ -2466,66 +2075,6 @@ void main() {
 
         expect((spanner.kind as Glissando).to, isNull);
         expect('${score.glissandoNotes(spanner).to?.tone}', 'D5');
-        expect(reloaded(score).spanners, hasLength(1));
-      });
-
-      test('writes a line that names no notes on the top notes', () {
-        final read = imported(
-          flute([
-            [
-              opening(),
-              chord([('C4', line('start')), ('G4', '')]),
-              chord([('D4', line('stop')), ('C5', '')]),
-              note('rest', 8, 'half'),
-            ],
-          ]),
-        );
-        final score = read.copyWith(
-          spanners: Seq([
-            for (final spanner in read.spanners)
-              Spanner(
-                id: spanner.id,
-                kind: const Glissando(),
-                staff: spanner.staff,
-                voice: spanner.voice,
-                first: spanner.first,
-                last: spanner.last,
-              ),
-          ]),
-        );
-
-        expect(written(read), ['C4 start', 'D4 stop']);
-        expect(written(score), ['G4 start', 'C5 stop']);
-      });
-
-      test('writes a line that names no end note on the note at its start '
-          "note's place in the chord it ends on", () {
-        final read = imported(
-          flute([
-            [
-              opening(),
-              chord([('C4', line('start')), ('G4', '')]),
-              chord([('D4', ''), ('F4', ''), ('C5', line('stop'))]),
-              note('rest', 8, 'half'),
-            ],
-          ]),
-        );
-        final spanner = read.spanners.single;
-        final score = read.copyWith(
-          spanners: Seq([
-            Spanner(
-              id: spanner.id,
-              kind: Glissando(from: (spanner.kind as Glissando).from),
-              staff: spanner.staff,
-              voice: spanner.voice,
-              first: spanner.first,
-              last: spanner.last,
-            ),
-          ]),
-        );
-
-        expect(written(read), ['C4 start', 'C5 stop']);
-        expect(written(score), ['C4 start', 'D4 stop']);
       });
     });
 
@@ -2688,7 +2237,6 @@ void main() {
           ['0 ff', '9/16 mp', '3/4 pp'],
         ],
       );
-      expect(heard(score).first.$4, Dynamic.f.velocity);
     });
 
     test('keeps a tempo mark on the nearest event of any staff of its '
@@ -2742,16 +2290,6 @@ void main() {
       );
 
       expect(marksIn(score, 0), ['0 f', '1/4 p', '1/2 dolce']);
-      expect(
-        [for (final (_, _, key, loudness) in heard(score)) (key, loudness)],
-        [
-          (Pitch.parse('C5').midiKey, Dynamic.f.velocity),
-          (Pitch.parse('C3').midiKey, Dynamic.f.velocity),
-          (Pitch.parse('D3').midiKey, Dynamic.p.velocity),
-          (Pitch.parse('E3').midiKey, Dynamic.p.velocity),
-          (Pitch.parse('F3').midiKey, Dynamic.p.velocity),
-        ],
-      );
     });
 
     test('keeps a dynamic on the event it is written on when its offset '
@@ -2772,7 +2310,6 @@ void main() {
       );
 
       expect(marksIn(score, 0), ['0 f']);
-      expect(heard(score).first.$4, Dynamic.f.velocity);
     });
 
     test('keeps a line end on its event when its offset reaches no other, '
@@ -3288,51 +2825,27 @@ void main() {
 
     group('a tie from voice one into voice two of its staff', () {
       test('plays the two notes as one', () {
-        final [(cStart, c, cKey, _), (dStart, d, dKey, _)] = heard(
-          imported(tieIntoVoiceTwo),
+        final [c, d] = PlaybackCompiler()
+            .compile(imported(tieIntoVoiceTwo))
+            .notesBetween(0, double.infinity)
+            .toList();
+
+        expect((c.start, c.key, d.key), (0, 72, 74));
+        expect(
+          c.duration,
+          closeTo(2 * d.duration, 2e-3),
+          reason: 'the C5 lasts the whole bar',
         );
-
-        expect((cStart, cKey, dKey), (0, 72, 74));
-        expect(c, closeTo(2 * d, 2), reason: 'the C5 lasts the whole bar');
-        expect(dStart, closeTo(d, 12), reason: 'the D5 starts halfway');
-      });
-
-      test('is written back with its stop on the head of voice two', () {
-        final notes = XmlDocument.parse(
-          scoreToMusicXml(scoreFromMusicXml(tieIntoVoiceTwo)),
-        ).findAllElements('note');
-        String? tieOf(String voice) => notes
-            .where(
-              (note) =>
-                  note.getElement('voice')?.innerText == voice &&
-                  note.getElement('pitch')?.getElement('step')?.innerText ==
-                      'C',
-            )
-            .single
-            .getElement('tie')
-            ?.getAttribute('type');
-
-        expect([tieOf('1'), tieOf('2')], ['start', 'stop']);
+        expect(
+          d.start,
+          closeTo(d.duration, 12.5e-3),
+          reason: 'the D5 starts halfway',
+        );
       });
     });
 
     group('a let-ring tie before a note of its pitch', () {
       const letRing = '<notations><tied type="let-ring"/></notations>';
-
-      final under = flute([
-        [
-          opening(divisions: 2),
-          note('E5', 2, 'quarter', '<voice>1</voice>'),
-          note('F5', 2, 'quarter', '<voice>1</voice>'),
-          note('G5', 2, 'quarter', '<voice>1</voice>'),
-          note('A5', 2, 'quarter', '<voice>1</voice>'),
-          backup(8),
-          note('A3', 3, 'quarter', '<dot/><voice>2</voice>'),
-          note('C4', 3, 'quarter', '<dot/><voice>2</voice>$letRing'),
-          note('D4', 1, 'eighth', '<voice>2</voice>'),
-          note('C4', 1, 'eighth', '<voice>2</voice>'),
-        ],
-      ]);
 
       List<String> ties(Score score) {
         final staff = score.measureView(score.measures.first.id).staves.first;
@@ -3354,15 +2867,6 @@ void main() {
           .where((note) => note.key == key)
           .length;
 
-      EventRef eventOf(Score score, String pitch) => [
-        for (final staff in score.measureView(score.measures.first.id).staves)
-          for (final voice in staff.voices)
-            for (final timed in voice.events)
-              if (timed.event case ChordEvent(:final notes)
-                  when '${notes.first.tone}' == pitch)
-                timed.ref,
-      ].first;
-
       test('rings and does not tie to it', () {
         final score = imported(
           flute([
@@ -3377,12 +2881,6 @@ void main() {
 
         expect(ties(score), ['C5 -> none']);
         expect(struck(score, 72), 2);
-        expect(
-          XmlDocument.parse(
-            scoreToMusicXml(score),
-          ).findAllElements('tied').map((tied) => tied.getAttribute('type')),
-          ['let-ring'],
-        );
       });
 
       test('rings and does not tie to it under a sounding tie', () {
@@ -3399,34 +2897,6 @@ void main() {
 
         expect(ties(score), ['C5 -> none']);
         expect(struck(score, 72), 2);
-      });
-
-      test('rings on after a rippled erase brings that note after it', () {
-        final score = imported(under);
-        expect(ties(score), ['C4 -> none']);
-
-        final erased = applied(
-          EditSession.start(score).run(
-            Erase(
-              ItemSelection(Seq([eventOf(score, 'F5'), eventOf(score, 'D4')])),
-              ripple: Ripple.part,
-            ),
-          ),
-        ).score;
-
-        expect(items(erased, 0, slot: VoiceSlot.two).take(3), [
-          'A3/quarter',
-          'C4/quarter~lv',
-          'C4/eighth',
-        ]);
-        expect(ties(erased), ['C4 -> none']);
-        expect(struck(erased, 60), 2);
-        expect(
-          XmlDocument.parse(
-            scoreToMusicXml(erased),
-          ).findAllElements('tied').map((tied) => tied.getAttribute('type')),
-          ['let-ring'],
-        );
       });
     });
 
@@ -3469,15 +2939,6 @@ void main() {
           .compile(score)
           .notesBetween(0, double.infinity)
           .length;
-
-      test('is a plain tie that joins the repeat in an older file of this '
-          'library', () {
-        final score = read(library);
-
-        expect(last(score).tie, isTrue);
-        expect(last(score).letRing, isFalse);
-        expect(struck(score), 3);
-      });
 
       for (final (writer, encoding) in [
         ('a file of this library that declares the mark', '$library$marked'),
@@ -3648,62 +3109,6 @@ void main() {
       );
     });
 
-    test('plays a jump with words of its own to where it is set to end', () {
-      var score = blankScore(bars: 4);
-      score = changeBar(
-        score,
-        1,
-        (column) => column.copyWith(navigation: Seq(const [Fine()])),
-      );
-      score = changeBar(
-        score,
-        3,
-        (column) => column.copyWith(
-          navigation: Seq(const [
-            Jump(JumpTarget.start, then: JumpThen.toFine, text: 'Da Capo'),
-          ]),
-        ),
-      );
-      final back = scoreFromMusicXml(scoreToMusicXml(score));
-
-      expect(playOrder(back), [0, 1, 2, 3, 0, 1]);
-      expect(jumpIn(back, 3), (JumpTarget.start, JumpThen.toFine, 'Da Capo'));
-    });
-
-    test('keeps where a jump ends, whatever its words say', () {
-      for (final target in JumpTarget.values) {
-        for (final then in JumpThen.values) {
-          for (final text in [
-            null,
-            'Da Capo',
-            'Да капо',
-            'D.C.',
-            'D.C. al Fine',
-            'D.S. al Coda',
-            'dal segno AL FINE',
-          ]) {
-            final jump = Jump(target, then: then, text: text);
-            final score = changeBar(
-              blankScore(),
-              1,
-              (column) => column.copyWith(navigation: Seq([jump])),
-            );
-            final back =
-                scoreFromMusicXml(
-                      scoreToMusicXml(score),
-                    ).measures[1].navigation.single
-                    as Jump;
-
-            expect(
-              (back.target, back.then, back.label),
-              (target, then, jump.label),
-              reason: '$target, $then, $text',
-            );
-          }
-        }
-      }
-    });
-
     test('reads where a jump ends from standard words beside its own', () {
       (JumpTarget, JumpThen, String?) jumpOf(
         String words,
@@ -3779,51 +3184,6 @@ void main() {
           [ToCoda()],
           [Coda()],
         ],
-      );
-    });
-
-    test("reads back a grace note's fingering and string", () {
-      PitchedNote grace(int id, String pitch, {int? finger, int? string}) =>
-          PitchedNote(
-            id: NoteId(id),
-            pitch: Pitch.parse(pitch),
-            fingering: finger,
-            string: string,
-          );
-      final score = scoreWith([
-        ChordEvent(
-          id: const EventId(1),
-          value: NoteValue.whole,
-          notes: Seq([grace(2, 'C5')]),
-          graces: Seq([
-            GraceChord(
-              id: const EventId(3),
-              kind: GraceKind.acciaccatura,
-              value: NoteValue.eighth,
-              notes: Seq([
-                grace(4, 'D5', finger: 3, string: 1),
-                grace(5, 'F5', finger: 0, string: 0),
-              ]),
-            ),
-            GraceChord(
-              id: const EventId(6),
-              kind: GraceKind.appoggiatura,
-              value: NoteValue.eighth,
-              notes: Seq([grace(7, 'E5', string: 1), grace(8, 'G5')]),
-            ),
-          ]),
-        ),
-      ]);
-
-      final back = scoreFromMusicXml(scoreToMusicXml(score));
-
-      expect(
-        [
-          for (final grace in chordsIn(back, 0).single.graces)
-            for (final note in grace.notes.cast<PitchedNote>())
-              ('${note.pitch}', note.fingering, note.string),
-        ],
-        [('D5', 3, 1), ('F5', 0, 0), ('E5', null, 1), ('G5', null, null)],
       );
     });
 

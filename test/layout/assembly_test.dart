@@ -3,8 +3,8 @@ import 'package:portee/src/layout/bar_layout.dart';
 import 'package:portee/src/layout/signatures.dart';
 import 'package:test/test.dart';
 
-import '../model/editor/editor.dart';
 import '../model/support.dart';
+import '../support/build.dart';
 import 'support/fake_measurer.dart';
 
 const EngravingStyle style = EngravingStyle.standard;
@@ -23,8 +23,7 @@ SystemLayout systemOf(
   int index = 0,
 }) => sheetOf(score, width: width, style: style).systemAt(index);
 
-Score edit(Score score, Edit edit) =>
-    applied(EditSession.start(score).run(edit)).score;
+Score edit(Score score, Change change) => change.apply(score);
 
 Score quarters(Score score, int bar, {int staff = 0, String pitch = 'C5'}) =>
     fill(score, bar, [
@@ -828,7 +827,7 @@ void main() {
     );
     final signed = edit(
       edit(clefChanged, SetKey(from: ids[1], key: const KeySignature(1))),
-      SetMeter(from: ids[1], meter: Meter.cut, content: MeterContent.keepBars),
+      SetMeter(from: ids[1], meter: Meter.cut),
     );
     final endRepeat = SetRepeatEnd(ids[0], const RepeatEnd());
     final startRepeat = SetRepeatStart(ids[1], start: true);
@@ -903,7 +902,6 @@ void main() {
         SetMeter(
           from: ids[2],
           meter: Meter.cut,
-          content: MeterContent.keepBars,
         ),
       ].fold(score, edit);
     }();

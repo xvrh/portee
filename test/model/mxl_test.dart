@@ -6,15 +6,26 @@ import 'package:archive/archive.dart';
 import 'package:portee/portee.dart';
 import 'package:test/test.dart';
 
-import 'editor/editor.dart';
-import 'showcase.dart';
-import 'support.dart';
-
 final String golden = File('test/model/golden/showcase.musicxml')
     .readAsStringSync();
 
-final String blank = scoreToMusicXml(
-  Score.blank(parts: const [morinKhuur], measureCount: 2),
+/// A one-bar flute score, smaller than [golden].
+const String blank =
+    '<?xml version="1.0" encoding="UTF-8"?>'
+    '<score-partwise version="4.0"><part-list><score-part id="P1">'
+    '<part-name>Flute</part-name></score-part></part-list><part id="P1">'
+    '<measure number="1"><attributes><divisions>1</divisions></attributes>'
+    '<note><rest/><duration>4</duration></note></measure></part>'
+    '</score-partwise>';
+
+/// [xml] compressed as the `.mxl` format lays it out.
+Uint8List mxlOf(String xml) => zip(
+  {
+    'mimetype': 'application/vnd.recordare.musicxml',
+    'META-INF/container.xml': container(['score.musicxml']),
+    'score.musicxml': xml,
+  },
+  stored: {'mimetype'},
 );
 
 Uint8List zip(Map<String, String> entries, {Set<String> stored = const {}}) {
@@ -36,11 +47,14 @@ String container(List<String> paths) =>
     '${paths.map((path) => '<rootfile full-path="$path"/>').join()}'
     '</rootfiles></container>';
 
-String read(Uint8List bytes, {int? maxScoreBytes}) => scoreToMusicXml(
-  maxScoreBytes == null
-      ? scoreFromMusicXmlBytes(bytes)
-      : scoreFromMusicXmlBytes(bytes, maxScoreBytes: maxScoreBytes),
-);
+/// The document [bytes] hold, once it reads as a score.
+String read(Uint8List bytes, {int? maxScoreBytes}) {
+  final xml = maxScoreBytes == null
+      ? musicXmlFromBytes(bytes)
+      : musicXmlFromBytes(bytes, maxScoreBytes: maxScoreBytes);
+  scoreFromMusicXml(xml);
+  return xml;
+}
 
 Matcher refusedAt(String path, [Object? message]) => throwsA(
   isA<ScoreFormatException>()
@@ -152,69 +166,6 @@ Uint8List withDescriptor(String name, String text, int size) {
 }
 
 void main() {
-  group('scoreToMxl', () {
-    test('reads back as the same score', () {
-      expect(read(scoreToMxl(showcase())), scoreToMusicXml(showcase()));
-    });
-
-    test('writes the entries in the order the spec gives', () {
-      final archive = ZipDecoder().decodeBytes(scoreToMxl(showcase()));
-
-      expect(
-        [for (final file in archive) file.name],
-        [
-          'mimetype',
-          'META-INF/container.xml',
-          'score.musicxml',
-        ],
-      );
-      expect(archive.files.first.compression, CompressionType.none);
-      expect(
-        utf8.decode(archive.findFile('score.musicxml')!.content),
-        scoreToMusicXml(showcase()),
-      );
-    });
-
-    test('starts with the stored mimetype, without an extra field', () {
-      final bytes = scoreToMxl(showcase());
-      final data = ByteData.sublistView(bytes);
-      const mimetype = 'application/vnd.recordare.musicxml';
-
-      expect(bytes.sublist(0, 4), [0x50, 0x4B, 0x03, 0x04]);
-      expect(
-        data.getUint16(6, Endian.little) & 0x8,
-        0,
-        reason: 'no data descriptor',
-      );
-      expect(data.getUint16(8, Endian.little), 0, reason: 'stored');
-      expect(data.getUint32(18, Endian.little), mimetype.length);
-      expect(data.getUint16(26, Endian.little), 'mimetype'.length);
-      expect(data.getUint16(28, Endian.little), 0, reason: 'no extra field');
-      expect(ascii.decode(bytes.sublist(30, 38)), 'mimetype');
-      expect(ascii.decode(bytes.sublist(38, 38 + mimetype.length)), mimetype);
-    });
-
-    test('names the score in the container', () {
-      final archive = ZipDecoder().decodeBytes(scoreToMxl(showcase()));
-      final text = utf8.decode(
-        archive.findFile('META-INF/container.xml')!.content,
-      );
-
-      expect(text, startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
-      expect(
-        text,
-        contains(
-          '<rootfile full-path="score.musicxml" '
-          'media-type="application/vnd.recordare.musicxml+xml"/>',
-        ),
-      );
-    });
-
-    test('writes the same bytes for the same score', () {
-      expect(scoreToMxl(showcase()), scoreToMxl(showcase()));
-    });
-  });
-
   group('scoreFromMusicXmlBytes reads an archive', () {
     test('whose rootfile is deflated in a folder, without a mimetype', () {
       final bytes = zip({
@@ -291,7 +242,7 @@ void main() {
     });
 
     test('a truncated archive', () {
-      final bytes = scoreToMxl(showcase());
+      final bytes = mxlOf(golden);
 
       expect(
         () => scoreFromMusicXmlBytes(bytes.sublist(0, bytes.length ~/ 2)),
@@ -336,10 +287,10 @@ void main() {
     });
 
     test('a score larger than maxScoreBytes', () {
-      final bytes = scoreToMxl(showcase());
-      final size = utf8.encode(scoreToMusicXml(showcase())).length;
+      final bytes = mxlOf(golden);
+      final size = utf8.encode(golden).length;
 
-      expect(read(bytes, maxScoreBytes: size), scoreToMusicXml(showcase()));
+      expect(read(bytes, maxScoreBytes: size), golden);
       expect(
         () => scoreFromMusicXmlBytes(bytes, maxScoreBytes: size - 1),
         refusedAt('score.musicxml', contains('${size - 1} bytes')),
@@ -347,7 +298,7 @@ void main() {
     });
 
     test('an entry that inflates past the size it declares', () {
-      final bytes = declaring(scoreToMxl(showcase()), 'score.musicxml', 100);
+      final bytes = declaring(mxlOf(golden), 'score.musicxml', 100);
 
       expect(
         () => scoreFromMusicXmlBytes(bytes),
@@ -448,9 +399,7 @@ void main() {
     });
 
     test('nothing but a ScoreFormatException for any damaged archive', () {
-      final bytes = scoreToMxl(
-        Score.blank(parts: const [morinKhuur], measureCount: 1),
-      );
+      final bytes = mxlOf(blank);
       final damaged = [
         for (var length = 0; length < bytes.length; length++)
           bytes.sublist(0, length),
@@ -471,10 +420,7 @@ void main() {
   });
 
   test('musicXmlFromBytes gives the document of an archive', () {
-    expect(
-      musicXmlFromBytes(scoreToMxl(showcase())),
-      scoreToMusicXml(showcase()),
-    );
+    expect(musicXmlFromBytes(mxlOf(golden)), golden);
   });
 
   group('scoreFromMusicXmlBytes reads plain bytes', () {

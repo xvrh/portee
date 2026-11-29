@@ -1,7 +1,6 @@
 import 'package:portee/portee.dart';
 import 'package:test/test.dart';
 
-import '../model/editor/editor.dart';
 import 'support/fixtures.dart';
 
 List<MeasureView> viewsOf(Score score) => [
@@ -107,13 +106,9 @@ void main() {
       expect(score.spanners.where((s) => s.kind is Slur), hasLength(500));
     });
 
-    test('is a score the model loads', () {
-      expect(scoreFromJson(scoreToJson(score)).measures, hasLength(500));
-    });
-
     test('takes the gate\'s note as one A4 at the start of voice one of the '
         'top staff of its bar', () {
-      final next = scoreAfter(EditSession.start(score), noteInBar(score, 250));
+      final next = noteInBar(score, 250).apply(score);
 
       final top = next.measureView(next.measures[249].id).staves.first;
       expect(
@@ -153,10 +148,6 @@ void main() {
         hasLength(2500),
       );
     });
-
-    test('is a score the model loads', () {
-      expect(scoreFromJson(scoreToJson(score)).spanners, hasLength(2500));
-    });
   });
 
   group('the slurred score', () {
@@ -176,10 +167,6 @@ void main() {
         expect(slur.first.measure, score.measures[bar].id);
         expect(slur.last.measure, score.measures[bar + 1].id);
       }
-    });
-
-    test('is a score the model loads', () {
-      expect(scoreFromJson(scoreToJson(score)).spanners, hasLength(4499));
     });
   });
 }

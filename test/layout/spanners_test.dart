@@ -3,11 +3,12 @@ import 'dart:math';
 import 'package:portee/portee.dart';
 import 'package:portee/src/layout/marks.dart' show dynamicMiddle;
 import 'package:portee/src/layout/spanners.dart';
+import 'package:portee/src/model/spanner_ends.dart';
 import 'package:test/test.dart';
 
-import '../model/editor/editor.dart';
-import '../model/random_edits.dart';
 import '../model/support.dart';
+import '../support/build.dart';
+import '../support/random_score.dart';
 import 'support/bars.dart' as bars show scoreOf, staffOf;
 import 'support/bars.dart' show graceOf, restOf;
 import 'support/fake_measurer.dart';
@@ -528,39 +529,37 @@ void main() {
     test('a slur in one voice of two that ends beside the stem standing '
         'farthest out stays inside its band and arcs', () {
       Score twoVoices(VoiceSlot voice, String first, String second) {
-        var session = blank(bars: 4);
-        session = applied(
-          session.run(SetBreak(idOf(session, 1), LayoutBreak.system)),
+        var score = blankScore(bars: 4);
+        final staff = score.staves.first.id;
+        EnterNote note(
+          VoiceSlot voice,
+          Moment offset,
+          String pitch,
+          NoteValue value,
+        ) => EnterNote(
+          at: point(score, 2, offset, voice: voice),
+          tone: Pitch.parse(pitch),
+          value: value,
         );
-        for (final (i, pitch) in [first, second].indexed) {
-          session = enterAt(
-            session,
-            2,
-            at(i, 2),
-            tone: Pitch.parse(pitch),
-            value: NoteValue.half,
-            voice: voice,
-          );
-        }
-        session = enterAt(
-          session,
-          2,
-          Moment.zero,
-          tone: Pitch.parse(voice == VoiceSlot.one ? 'C4' : 'C6'),
-          value: NoteValue.whole,
-          voice: voice == VoiceSlot.one ? VoiceSlot.two : VoiceSlot.one,
-        );
-        return applied(
-          session.run(
-            AddSpanner(
-              kind: const Slur(),
-              staff: session.score.staves.first.id,
-              voice: voice,
-              first: pointAt(session.score, 2, Moment.zero),
-              last: pointAt(session.score, 2, at(1, 2)),
-            ),
+        final other = voice == VoiceSlot.one ? VoiceSlot.two : VoiceSlot.one;
+        score = SetBreak(score.measures[1].id, LayoutBreak.system).apply(score);
+        score = changed(score, [
+          note(voice, Moment.zero, first, NoteValue.half),
+          note(voice, at(1, 2), second, NoteValue.half),
+          note(
+            other,
+            Moment.zero,
+            voice == VoiceSlot.one ? 'C4' : 'C6',
+            NoteValue.whole,
           ),
-        ).score;
+        ]);
+        return AddSpanner(
+          kind: const Slur(),
+          staff: staff,
+          voice: voice,
+          first: pointAt(score, 2, Moment.zero),
+          last: pointAt(score, 2, at(1, 2)),
+        ).apply(score);
       }
 
       for (final (voice, first, second) in [
@@ -841,50 +840,6 @@ void main() {
         linesOf(system, owner: spanner).single.to.y,
         closeTo((to.top + to.bottom) / 2, 1e-9),
       );
-    });
-
-    test('a glissando that names no end note keeps its end on its head when '
-        'a note is added under its start note two bars before', () {
-      final plain = scoreOf([
-        [chordOf(1, 'G4', value: NoteValue.whole)],
-        [],
-        [chordOf(2, 'D4 F4 C5', value: NoteValue.whole)],
-      ]);
-      final score = withSpanner(
-        plain,
-        const Glissando(),
-        pointAt(plain, 0, Moment.zero),
-        pointAt(plain, 2, Moment.zero),
-      );
-      final layout = sheetOf(score);
-      final next = switch (EditSession.start(score).run(
-        AddToChord(event: eventRef(score, 0, 1), tone: Pitch.parse('E4')),
-      )) {
-        Applied(:final session) => session.score,
-        Refused(:final reason) => throw StateError('refused: $reason'),
-      };
-      double endOf(SheetLayout sheet) => [
-        for (var i = 0; i < sheet.systemCount; i++)
-          ...linesOf(sheet.systemAt(i), owner: spanner),
-      ].last.to.y;
-      double middle(SheetLayout sheet, int note) {
-        final head = [
-          for (var i = 0; i < sheet.systemCount; i++)
-            ...glyphsOf(
-              sheet.systemAt(i),
-              owner: ElementOwner(
-                NoteRef(eventRef(score, 2, 2), NoteId(note)),
-              ),
-            ),
-        ].single.bounds;
-        return (head.top + head.bottom) / 2;
-      }
-
-      final updated = layout.update(next);
-
-      expect(endOf(layout), closeTo(middle(layout, 20), 1e-9));
-      expect(endOf(updated), closeTo(middle(updated, 20), 1e-9));
-      expectSameSheet(updated, sheetOf(next));
     });
 
     test('a glissando of voice two runs to the voice-one head it names, '
@@ -1292,11 +1247,11 @@ void main() {
 
     test('a volta has its label, its line over the bar and both hooks', () {
       final base = scoreOf([quartersOf(1, 'C5'), quartersOf(5, 'C5')]);
-      final score = applied(
-        EditSession.start(base).run(
-          SetVolta(base.measures[0].id, base.measures[0].id, const Volta([1])),
-        ),
-      ).score;
+      final score = SetVolta(
+        base.measures[0].id,
+        base.measures[0].id,
+        const Volta([1]),
+      ).apply(base);
       final system = sheetOf(score).systemAt(0);
       final bar = system.bars[0];
       final line = bracketOf(system).where(isHorizontal).single;
@@ -1326,11 +1281,11 @@ void main() {
         quartersOf(5, 'C5'),
         quartersOf(9, 'C5'),
       ]);
-      final score = applied(
-        EditSession.start(base).run(
-          SetVolta(base.measures[0].id, base.measures[1].id, const Volta([1])),
-        ),
-      ).score;
+      final score = SetVolta(
+        base.measures[0].id,
+        base.measures[1].id,
+        const Volta([1]),
+      ).apply(base);
       final sheet = sheetOf(score, width: narrow);
       expect(sheet.systemOf(score.measures[1].id), 1);
 
@@ -1353,15 +1308,11 @@ void main() {
     });
     test('an open volta has no hook where it ends', () {
       final base = scoreOf([quartersOf(1, 'C5'), quartersOf(5, 'C5')]);
-      final score = applied(
-        EditSession.start(base).run(
-          SetVolta(
-            base.measures[1].id,
-            base.measures[1].id,
-            const Volta([2], open: true),
-          ),
-        ),
-      ).score;
+      final score = SetVolta(
+        base.measures[1].id,
+        base.measures[1].id,
+        const Volta([2], open: true),
+      ).apply(base);
       final system = sheetOf(score).systemAt(0);
       final bar = system.bars[1];
       final hook = bracketOf(system).where(isVertical).single;
@@ -1375,16 +1326,10 @@ void main() {
 
     test('two voltas side by side are two brackets, each with its label', () {
       final base = scoreOf([quartersOf(1, 'C5'), quartersOf(5, 'C5')]);
-      final first = applied(
-        EditSession.start(base).run(
-          SetVolta(base.measures[0].id, base.measures[0].id, const Volta([1])),
-        ),
-      );
-      final score = applied(
-        first.run(
-          SetVolta(base.measures[1].id, base.measures[1].id, const Volta([2])),
-        ),
-      ).score;
+      final score = changed(base, [
+        SetVolta(base.measures[0].id, base.measures[0].id, const Volta([1])),
+        SetVolta(base.measures[1].id, base.measures[1].id, const Volta([2])),
+      ]);
       final system = sheetOf(score).systemAt(0);
       final lines = bracketOf(system).where(isHorizontal).toList()
         ..sort((a, b) => a.from.x.compareTo(b.from.x));
@@ -1412,7 +1357,7 @@ void main() {
             ),
           ].fold(
             base,
-            (score, edit) => applied(EditSession.start(score).run(edit)).score,
+            (score, edit) => edit.apply(score),
           );
       final system = sheetOf(score).systemAt(0);
       final clef = glyphsOf(
@@ -1439,11 +1384,11 @@ void main() {
 
     test('a volta over the first bar of a system clears the clef', () {
       final base = scoreOf([quartersOf(1, 'C5'), quartersOf(5, 'C5')]);
-      final score = applied(
-        EditSession.start(base).run(
-          SetVolta(base.measures[0].id, base.measures[0].id, const Volta([1])),
-        ),
-      ).score;
+      final score = SetVolta(
+        base.measures[0].id,
+        base.measures[0].id,
+        const Volta([1]),
+      ).apply(base);
       final system = sheetOf(score).systemAt(0);
       final clef = glyphsOf(
         system,
@@ -1461,11 +1406,7 @@ void main() {
         [chordOf(2, 'C5', value: NoteValue.whole)],
       ]);
       final id = base.measures[1].id;
-      final score = applied(
-        EditSession.start(
-          base,
-        ).run(SetVolta(id, id, const Volta([1, 2, 3, 4, 5]))),
-      ).score;
+      final score = SetVolta(id, id, const Volta([1, 2, 3, 4, 5])).apply(base);
 
       for (final width in [tiny, narrow, wide]) {
         final sheet = sheetOf(score, width: width);
@@ -1482,11 +1423,11 @@ void main() {
     test('the bar number stands above a volta bracket that a later bar '
         'raised', () {
       final base = scoreOf([quartersOf(1, 'C5'), quartersOf(5, 'A6')]);
-      final score = applied(
-        EditSession.start(base).run(
-          SetVolta(base.measures[0].id, base.measures[1].id, const Volta([1])),
-        ),
-      ).score;
+      final score = SetVolta(
+        base.measures[0].id,
+        base.measures[1].id,
+        const Volta([1]),
+      ).apply(base);
       final sheet = sheetOf(score);
       final system = sheet.systemAt(0);
       expect(system.bars, hasLength(2));
@@ -1638,7 +1579,7 @@ void main() {
           [...quartersOf(1, 'C5').take(3), chordOf(4, 'C5', tie: true)],
           quartersOf(5, 'C5'),
         ]);
-        score = applied(EditSession.start(score).run(change(score))).score;
+        score = change(score).apply(score);
         score = withSlur(
           score,
           pointAt(score, 0, at(1, 4)),
@@ -1689,15 +1630,11 @@ void main() {
           ],
         ]);
         if (clef) {
-          score = applied(
-            EditSession.start(score).run(
-              SetClef(
-                staff: score.staves[1].id,
-                at: ScorePoint(score.measures[1].id, Moment.zero),
-                clef: Clef.bass,
-              ),
-            ),
-          ).score;
+          score = SetClef(
+            staff: score.staves[1].id,
+            at: ScorePoint(score.measures[1].id, Moment.zero),
+            clef: Clef.bass,
+          ).apply(score);
         }
         score = withSlur(
           score,
@@ -1752,11 +1689,14 @@ void main() {
   });
 
   group('pieces', () {
-    test('pieceStart and pieceEnd agree with the model over random edits', () {
+    test('pieceStart and pieceEnd agree with the model over random scores', () {
       var compared = 0;
-      for (final seed in [1, 2, 3, 4]) {
-        final random = Random(seed);
-        var score = blankScore(parts: const [clarinet, piano, drums], bars: 24);
+      for (var seed = 0; seed < 300; seed++) {
+        final score = randomScore(
+          Random(seed),
+          parts: const [clarinet, piano, drums],
+          bars: 8,
+        );
         // The event in the spanner's voice at that end of it, or for a
         // glissando that names a note there, the chord of any voice that
         // holds the note.
@@ -1784,49 +1724,46 @@ void main() {
               events[VoiceSlot.values.indexOf(own)];
         }
 
-        for (var step = 0; step < 200; step++) {
-          score = randomEditOrMore(score, random);
-          for (final measure in score.measures) {
-            final view = score.measureView(measure.id);
-            for (final segment in view.spanners) {
-              final spanner = segment.spanner;
-              final staff = view.staves
-                  .where((staff) => staff.source.staff == spanner.staff)
-                  .firstOrNull;
-              if (staff == null) {
-                continue;
-              }
-              compared++;
-              final start = pieceStart(segment);
-              final end = pieceEnd(segment, measure.length);
-              final reason = 'seed $seed step $step ${spanner.kind}';
-              if (!segment.startsHere) {
-                expect(start, (at: Moment.zero, event: null), reason: reason);
-              } else if (spanner.kind.joinsNotes || spanner.kind is TrillLine) {
-                final anchor = anchorAt(spanner, last: false);
-                expect(start.event, anchor?.event.id, reason: reason);
-                expect(start.at, anchor?.onset, reason: reason);
-              } else {
-                expect(start, (
-                  at: spanner.first.offset,
-                  event: null,
-                ), reason: reason);
-              }
-              if (!segment.endsHere) {
-                expect(end, (
-                  at: Moment.zero + measure.length,
-                  event: null,
-                ), reason: reason);
-              } else if (spanner.kind.joinsNotes || spanner.kind is TrillLine) {
-                final anchor = anchorAt(spanner, last: true);
-                expect(end.event, anchor?.event.id, reason: reason);
-                expect(end.at, anchor?.onset, reason: reason);
-              } else {
-                expect(end, (
-                  at: score.lineEnd(spanner),
-                  event: null,
-                ), reason: reason);
-              }
+        for (final measure in score.measures) {
+          final view = score.measureView(measure.id);
+          for (final segment in view.spanners) {
+            final spanner = segment.spanner;
+            final staff = view.staves
+                .where((staff) => staff.source.staff == spanner.staff)
+                .firstOrNull;
+            if (staff == null) {
+              continue;
+            }
+            compared++;
+            final start = pieceStart(segment);
+            final end = pieceEnd(segment, measure.length);
+            final reason = 'seed $seed ${spanner.kind}';
+            if (!segment.startsHere) {
+              expect(start, (at: Moment.zero, event: null), reason: reason);
+            } else if (spanner.kind.joinsNotes || spanner.kind is TrillLine) {
+              final anchor = anchorAt(spanner, last: false);
+              expect(start.event, anchor?.event.id, reason: reason);
+              expect(start.at, anchor?.onset, reason: reason);
+            } else {
+              expect(start, (
+                at: spanner.first.offset,
+                event: null,
+              ), reason: reason);
+            }
+            if (!segment.endsHere) {
+              expect(end, (
+                at: Moment.zero + measure.length,
+                event: null,
+              ), reason: reason);
+            } else if (spanner.kind.joinsNotes || spanner.kind is TrillLine) {
+              final anchor = anchorAt(spanner, last: true);
+              expect(end.event, anchor?.event.id, reason: reason);
+              expect(end.at, anchor?.onset, reason: reason);
+            } else {
+              expect(end, (
+                at: score.spannerEnds(spanner).timeEnd,
+                event: null,
+              ), reason: reason);
             }
           }
         }

@@ -2,8 +2,8 @@ import 'package:portee/portee.dart';
 import 'package:portee/src/layout/hit.dart';
 import 'package:test/test.dart';
 
-import '../model/editor/editor.dart';
 import '../model/support.dart' show hidePart;
+import '../support/build.dart';
 import 'support/bars.dart';
 import 'support/fake_measurer.dart';
 
@@ -161,10 +161,10 @@ void main() {
           }
         });
 
-        test('the tone of each tapped step of a ${kind.name} staff on the '
-            '$position system is the tone whose head was drawn there', () {
+        test('a tap on each head of a ${kind.name} staff on the $position '
+            'system gives the step it was drawn on', () {
           for (final step in steps) {
-            for (final (head, tone) in headsAt(
+            for (final (head, _) in headsAt(
               layout.score,
               system,
               staff.yOf(step),
@@ -172,27 +172,19 @@ void main() {
               final hit = layout.hitTest(
                 sheetPoint(layout, index, centreOf(head.bounds)),
               )!;
-              expect(
-                layout.score.toneForStaffStep(hit.staff, hit.at, step),
-                tone,
-                reason: 'step $step',
-              );
+              expect(hit.staffStep, step, reason: 'step $step');
             }
           }
         });
       }
     }
 
-    test('a treble staff reads E4 at step 0 and a bass staff G2', () {
-      for (final (kind, tone) in [
-        (kinds[0], Pitch.parse('E4')),
-        (kinds[1], Pitch.parse('G2')),
-      ]) {
+    test('a tap on the bottom line gives step 0', () {
+      for (final kind in kinds.take(2)) {
         final layout = ladder(kind);
         final staff = layout.systemAt(0).staves.single;
         final hit = layout.hitTest(SpPoint(20, layout.tops[0] + staff.yOf(0)))!;
         expect(hit.staffStep, 0);
-        expect(layout.score.toneForStaffStep(hit.staff, hit.at, 0), tone);
       }
     });
 
@@ -359,14 +351,6 @@ void main() {
       expect(hit!.target, isNull);
       expect(onsets, isNot(contains(hit.at.offset)));
       expect(hit.at, ScorePoint(barId(0), at(1, 24)));
-      final entered = EditSession.start(layout.score).run(
-        EnterNote(
-          at: VoicePoint(staff: hit.staff, voice: hit.voice, at: hit.at),
-          tone: Pitch.parse('F4'),
-          value: sixteenth,
-        ),
-      );
-      expect(entered, isA<Applied>());
     });
 
     test('a tap on a voice-two rest, in a bar where only voice two has a '
@@ -656,10 +640,6 @@ void main() {
       expect(hit.target, ElementOwner(noteRef(1)));
       expect(hit.staff, upper.staff);
       expect(hit.staffStep, -13);
-      expect(
-        layout.score.toneForStaffStep(hit.staff, hit.at, hit.staffStep),
-        Pitch.parse('F2'),
-      );
     });
 
     test('a tap on the clef that starts a system snaps to its bar\'s first '

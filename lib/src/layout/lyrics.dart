@@ -329,8 +329,7 @@ final class LyricCarry {
       identical(other, this) ||
       other is LyricCarry && _sameMap(other.open, open);
 
-  /// Order-free, and 0 for an empty carry, which is most of them. A system's
-  /// key is hashed several times an update.
+  /// Order-free, and 0 for an empty carry, which is most of them.
   @override
   int get hashCode {
     if (open.isEmpty) {

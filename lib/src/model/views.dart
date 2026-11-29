@@ -409,45 +409,6 @@ final class SpannerSegment {
   final NoteId? endNote;
 }
 
-/// What changed between two score values, for incremental layout.
-final class ScoreChanges {
-  /// A change set from its parts. [Score.changesSince] builds the real ones.
-  const ScoreChanges({
-    required this.relayout,
-    required this.removed,
-    required this.reflow,
-  });
-
-  /// Every measure of [score] must be laid out; used for the first layout.
-  factory ScoreChanges.all(Score score) => ScoreChanges(
-    relayout: {for (final column in score.measures) column.id},
-    removed: const {},
-    reflow: true,
-  );
-
-  /// Nothing changed, as between a score and itself.
-  static const none = ScoreChanges(relayout: {}, removed: {}, reflow: false);
-
-  /// Measures whose [MeasureView] may differ in anything but
-  /// [MeasureView.index]. Conservative. It never misses a change and may
-  /// include a neighbour that turns out identical.
-  final Set<MeasureId> relayout;
-
-  /// Measures of the earlier score that the later one lacks. Layout can
-  /// drop what it cached for them.
-  final Set<MeasureId> removed;
-
-  /// The sequence of measures changed (insert, delete, re-bar), the parts
-  /// changed or a bar's [MeasureColumn.breakBefore] changed. Line breaking
-  /// must run again over cached measure widths, and bar numbers may have
-  /// moved. It reports structural changes only. A bar in [relayout] may come
-  /// out wider or narrower, and that change is layout's to detect.
-  final bool reflow;
-
-  /// Nothing needs laying out again.
-  bool get isEmpty => relayout.isEmpty && removed.isEmpty && !reflow;
-}
-
 /// Everything in effect at one point of one staff.
 final class ScoreContext {
   /// A context from its parts. [Score.contextAt] builds the real ones.

@@ -193,7 +193,7 @@ BeamPlan planBeam(
             : s.far > math.max(farFirst, farLast),
       );
   final rise = beyond ? 0.0 : (farLast - farFirst).clamp(-_maxSlope, _maxSlope);
-  final slope = x1 == x0 ? 0.0 : rise / (x1 - x0);
+  final slope = _slopeOver(rise, x1 - x0);
 
   final thickness = style.font.defaults.beamThickness;
   final depth =
@@ -308,6 +308,10 @@ List<Drawable> placeBeam(BeamPlan plan, BarFrame frame, EngravingStyle style) {
   );
 }
 
+/// [rise] over [run], level where a squeezed system leaves the first and
+/// last stems at one x but for rounding.
+double _slopeOver(double rise, double run) => run.abs() < 1e-6 ? 0 : rise / run;
+
 /// How far past its reserved room a beam's corner may lie before it is
 /// held, so that a corner on the room's edge keeps its exact place.
 const double _roomTolerance = 1e-9;
@@ -325,9 +329,7 @@ List<Drawable> _draw({
 }) {
   final defaults = style.font.defaults;
   final inward = stem == StemSide.up ? 1.0 : -1.0;
-  final slope = last.x == first.x
-      ? 0.0
-      : (last.y - first.y) / (last.x - first.x);
+  final slope = _slopeOver(last.y - first.y, last.x - first.x);
   double edge(double x) => first.y + slope * (x - first.x);
   double inRoom(double y) => y < highest - _roomTolerance
       ? highest

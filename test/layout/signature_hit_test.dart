@@ -1,8 +1,8 @@
 import 'package:portee/portee.dart';
 import 'package:test/test.dart';
 
-import '../model/editor/editor.dart';
 import '../model/support.dart' show withSpanner;
+import '../support/build.dart';
 import 'support/bars.dart';
 import 'support/fake_measurer.dart';
 
@@ -190,8 +190,8 @@ void main() {
     });
 
     test('on the lower staff of a two-staff part names that staff', () {
-      final score = Score.blank(
-        parts: const [
+      final score = blankScoreOf(
+        const [
           PartTemplate(
             name: '',
             instrument: piano,
@@ -199,7 +199,6 @@ void main() {
             clefs: [Clef.treble, Clef.bass],
           ),
         ],
-        measureCount: 2,
         key: const KeySignature(1),
       );
       final [upper, lower] = [
@@ -296,8 +295,8 @@ void main() {
     });
 
     test('names the top staff of the system, over a two-staff part', () {
-      final score = Score.blank(
-        parts: const [
+      final score = blankScoreOf(
+        const [
           PartTemplate(
             name: '',
             instrument: piano,
@@ -305,7 +304,7 @@ void main() {
             clefs: [Clef.treble, Clef.bass],
           ),
         ],
-        measureCount: 1,
+        bars: 1,
       );
       final marked = after(score, [
         SetTempoMarks(

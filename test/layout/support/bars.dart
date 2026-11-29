@@ -4,7 +4,7 @@ library;
 
 import 'package:portee/portee.dart';
 
-import '../../model/editor/editor.dart';
+import '../../support/build.dart';
 
 const piano = Instrument(key: 'piano', program: 0);
 
@@ -205,14 +205,8 @@ ChordEvent hitOf(
 Moment at(int numerator, int denominator) =>
     Moment(Fraction(numerator, denominator));
 
-/// [score] after [edits]. Throws when the model refuses one.
-Score after(Score score, List<Edit> edits) => edits.fold(
-  score,
-  (score, edit) => switch (EditSession.start(score).run(edit)) {
-    Applied(:final session) => session.score,
-    Refused(:final reason) => throw StateError('refused: $reason'),
-  },
-);
+/// [score] after [changes].
+Score after(Score score, List<Change> changes) => changed(score, changes);
 
 /// A score of up to four [bars] with one staff per entry of [clefs], each
 /// bar of each staff holding [pitch] on every beat of [meter]. Beat `k` of bar

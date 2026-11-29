@@ -8,7 +8,7 @@ import 'package:archive/archive.dart';
 import 'package:xml/xml.dart';
 
 import '../score.dart';
-import 'json.dart';
+import 'import_messages.dart';
 import 'musicxml_import.dart';
 
 const _container = 'META-INF/container.xml';

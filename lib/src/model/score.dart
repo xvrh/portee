@@ -3,13 +3,11 @@ library;
 
 import 'dart:math';
 
-import 'empty_bar.dart';
 import 'events.dart';
 import 'measure.dart';
 import 'measure_view.dart';
 import 'pitch.dart';
 import 'refs.dart';
-import 'rules.dart';
 import 'seq.dart';
 import 'spanner_ends.dart';
 import 'stable_sort.dart';
@@ -19,8 +17,7 @@ import 'voice_walk.dart';
 
 /// What is wrong with how the pieces of a score fit together, or null.
 ///
-/// Checked in debug builds only. `scoreFromJson` refuses the same always,
-/// and edits keep it by construction.
+/// Checked in debug builds only; MusicXML import keeps it by construction.
 String? _shapeProblem(
   Seq<Part> parts,
   Seq<MeasureColumn> measures,
@@ -70,7 +67,7 @@ String? _shapeProblem(
 /// it is a flag on the starting [Note] and its end is derived.
 ///
 /// Equality is identity. Two scores are "the same" only if they are the same
-/// object; comparing subtrees by identity is how [changesSince] works.
+/// object.
 final class Score {
   /// A score from its children. Debug builds assert that it has a part and
   /// a bar, that bar ids are unique, that every bar lists the staves of
@@ -101,71 +98,6 @@ final class Score {
          _shapeProblem(parts, measures, spanners) == null,
          _shapeProblem(parts, measures, spanners),
        );
-
-  /// A score with [parts], [measureCount] empty bars of [meter] in [key], and
-  /// a tempo mark at the start. Ids are allocated 1, 2, 3… in document order,
-  /// so two blank scores built with the same arguments are identical in
-  /// content and ids. Throws [ArgumentError] for no part or no bar, a template
-  /// with no staff or a clef list of another length, or a value a saved score
-  /// may not hold.
-  factory Score.blank({
-    required List<PartTemplate> parts,
-    String title = '',
-    int measureCount = 16,
-    Meter meter = Meter.fourFour,
-    KeySignature key = KeySignature.cMajor,
-    Tempo tempo = Tempo.unmarked,
-  }) {
-    final problem = [
-      if (parts.isEmpty) 'a score has at least one part',
-      if (measureCount < 1) 'a score has at least one measure',
-      ?meterProblem(meter),
-      ?keyProblem(key.fifths),
-      ?tempoMarkProblem(tempo),
-      for (final part in parts) ?templateProblem(part),
-    ].firstOrNull;
-    if (problem != null) {
-      throw ArgumentError(problem);
-    }
-    var next = 1;
-    final built = <Part>[];
-    final clefs = <(StaffId, Clef)>[];
-    for (final template in parts) {
-      final id = PartId(next++);
-      final staves = <Staff>[];
-      for (var i = 0; i < template.staves; i++) {
-        final staff = Staff(id: StaffId(next++));
-        staves.add(staff);
-        clefs.add((staff.id, template.clefs?[i] ?? template.instrument.clef));
-      }
-      built.add(
-        Part(
-          id: id,
-          name: template.name,
-          shortName: template.shortName,
-          instrument: template.instrument,
-          staves: Seq(staves),
-        ),
-      );
-    }
-    return Score(
-      meta: ScoreMeta(title: title),
-      parts: Seq(built),
-      measures: Seq([
-        for (var bar = 0; bar < measureCount; bar++)
-          emptyBar(
-            id: MeasureId(next++),
-            meter: meter,
-            key: key,
-            clefs: clefs,
-            restId: () => EventId(next++),
-            tempos: bar == 0
-                ? Seq([TempoMark(offset: Moment.zero, tempo: tempo)])
-                : const Seq.empty(),
-          ),
-      ]),
-    );
-  }
 
   /// Title and credits.
   final ScoreMeta meta;
@@ -200,10 +132,8 @@ final class Score {
   /// top to bottom. Every column's `staves` follows this order.
   late final List<Staff> staves = [for (final part in parts) ...part.staves];
 
-  /// Where the place of each bar by its id is kept once it is built. A
-  /// copy with the same bars, and one that [BarRuns.withBars] makes, shares
-  /// it, so an edit that writes bars many times over builds the index once
-  /// and not once for each copy.
+  /// Where the place of each bar by its id is kept once it is built. A copy
+  /// with the same bars shares it.
   final _Places _places;
 
   Map<MeasureId, int> get _indexById => _places.byId ??= {
@@ -239,8 +169,7 @@ final class Score {
     throw ArgumentError.value(staff, 'staff', 'no such staff');
   }
 
-  /// Resolves a reference. Null when the event no longer exists (a stale
-  /// selection after undo, for instance).
+  /// Resolves a reference. Null when the score has no such event.
   ///
   /// [EventRef.measure] is a hint, not part of the identity. The fast path
   /// is one map lookup plus a walk of one staff of one measure. When the
@@ -349,20 +278,6 @@ final class Score {
     return earlier ?? _voiceEvents(bar - 1, timed).lastOrNull;
   }
 
-  /// The event after [timed] in its staff and voice, skipping gaps. It is
-  /// the one after in the bar of [timed], or the first of the voice in the
-  /// bar after when [timed] closes its bar. Null at the end of the score,
-  /// and where the bar after has no such voice or no event in it. Reads only
-  /// those two bars.
-  TimedEvent? eventAfter(TimedEvent timed) {
-    final bar = indexOf(timed.ref.measure);
-    final later = _voiceEvents(
-      bar,
-      timed,
-    ).skipWhile((event) => event.ref != timed.ref).skip(1);
-    return later.firstOrNull ?? _voiceEvents(bar + 1, timed).firstOrNull;
-  }
-
   /// The events of the voice and staff of [like] in the bar at index [bar],
   /// or nothing where this score has no such bar or the bar no such voice.
   Iterable<TimedEvent> _voiceEvents(int bar, TimedEvent like) sync* {
@@ -384,61 +299,15 @@ final class Score {
     return byBar != 0 ? byBar : a.offset.compareTo(b.offset);
   }
 
-  /// The events of [voice] on [staff] that start at or after [from] and
-  /// before [to], in score order: the events a range selection from [from]
-  /// to [to] takes from that voice. Reads only the bars from [from] to
-  /// [to]. Empty when [to] does not come after [from]. Throws if [staff]
-  /// or either bar is not in this score.
-  Iterable<TimedEvent> laneBetween(
-    StaffId staff,
-    VoiceSlot voice,
-    ScorePoint from,
-    ScorePoint to,
-  ) sync* {
-    for (var bar = indexOf(from.measure); bar <= indexOf(to.measure); bar++) {
-      final column = measures[bar];
-      if (column.staff(staff).voice(voice) case final lane?) {
-        for (final timed in timedEvents(
-          lane,
-          measure: column.id,
-          staff: staff,
-        )) {
-          final start = ScorePoint(column.id, timed.onset);
-          if (compare(from, start) <= 0 && compare(start, to) < 0) {
-            yield timed;
-          }
-        }
-      }
-    }
-  }
-
-  /// The staves from [a] to [b] in system order, whichever of the two comes
-  /// first. Null when the score has either no longer.
-  List<StaffId>? stavesBetween(StaffId a, StaffId b) {
-    final order = [for (final staff in staves) staff.id];
-    final first = order.indexOf(a);
-    final last = order.indexOf(b);
-    if (first == -1 || last == -1) {
-      return null;
-    }
-    return first <= last
-        ? order.sublist(first, last + 1)
-        : order.sublist(last, first + 1);
-  }
-
   /// The event sounding at [at] on [staff] in [voice], else in voice one.
   /// [anchorOf] gives the event an end of a spanner attaches to.
   TimedEvent? anchorAt(StaffId staff, VoiceSlot voice, ScorePoint at) =>
       eventAt(VoicePoint(staff: staff, voice: voice, at: at)) ??
       eventAt(VoicePoint(staff: staff, voice: VoiceSlot.one, at: at));
 
-  /// Where a spanner of [SpannerReach.time] stops in its last bar: the end
-  /// of the voice-one event its last point falls in. The line covers that
-  /// event.
-  Moment lineEnd(Spanner spanner) => spannerEnds(spanner).timeEnd;
-
-  /// Where [spanner] stops in its last bar: [lineEnd] for a spanner of
-  /// [SpannerReach.time], its last point for one of [SpannerReach.events].
+  /// Where [spanner] stops in its last bar: the end of the event its last
+  /// point falls in for a spanner of [SpannerReach.time], its last point
+  /// for one of [SpannerReach.events].
   Moment endOf(Spanner spanner) => spannerEnds(spanner).stop;
 
   /// The event [spanner], of [SpannerReach.events], attaches to at its
@@ -463,15 +332,11 @@ final class Score {
   /// line that starts on the held note itself ends on voice one's event.
   ///
   /// A last end of a [Glissando] that names no note and falls on a rest stays
-  /// on that rest. Only `AddSpanner` moves the end of a new line from a note
-  /// to a chord there.
+  /// on that rest.
   TimedEvent? anchorOf(Spanner spanner, {required bool last}) {
     final ends = spannerEnds(spanner);
     return last ? ends.endsOn : ends.startsOn;
   }
-
-  /// Whether [spanner] joins notes but starts and ends on one event.
-  bool isCollapsed(Spanner spanner) => spannerEnds(spanner).collapsed;
 
   /// The notes a glissando [spanner] starts and ends on, by
   /// [Glissando.notesOn] from the events [anchorOf] finds at its ends, or
@@ -519,33 +384,6 @@ final class Score {
     return Tempo.unmarked;
   }
 
-  /// What a tap at [staffStep] enters at [at] on [staff]. On a pitched
-  /// staff it is the concert pitch: the clef gives the written letter and
-  /// octave, the key gives the default alteration, an 8va line in effect
-  /// shifts it, and the part's instrument transposition turns written into
-  /// concert pitch. On a percussion staff it is the kit's first drum at that
-  /// position, or null when none sits there.
-  Tone? toneForStaffStep(StaffId staff, ScorePoint at, int staffStep) {
-    final context = contextAt(staff, at);
-    final natural = context.clef.naturalAt(staffStep);
-    final instrument = partOf(staff).instrument;
-    if (instrument.isPercussion) {
-      return instrument.drums
-          .where((sound) => sound.position.diatonic == natural.diatonic)
-          .map((sound) => Drum(sound.name))
-          .firstOrNull;
-    }
-    final written = Pitch(
-      natural.step,
-      natural.octave,
-      context.writtenKey.alterFor(natural.step),
-    );
-    return written.transpose(
-      Interval.octave * context.octaveShift + instrument.transposition,
-      key: context.key,
-    );
-  }
-
   /// Everything layout needs to draw bar [id]. Cost is proportional to the
   /// bar's content plus the spanner count; it reads the previous column for
   /// printed changes and tie arrivals, and the next column for outgoing tie
@@ -554,109 +392,6 @@ final class Score {
   /// the events the line starts and ends on ([anchorOf]), at a cost
   /// proportional to the ties it follows back. No other measure is touched.
   MeasureView measureView(MeasureId id) => buildMeasureView(this, indexOf(id));
-
-  /// Which measures' [MeasureView]s may differ from those of [previous].
-  ///
-  /// Works by identity. An edit rebuilds only the path from the root to what
-  /// it touched, so every other column is the same object in both scores. A
-  /// view reads its own column, both neighbours and the spanners touching it.
-  /// So a bar is relaid out when it is new, when it or either neighbour is a
-  /// different object than before, or when a spanner covering it was added
-  /// or removed. The ends of a line can read bars before the one it ends
-  /// in: those of a slur, glissando or trill line of more than one bar read
-  /// every bar from the one before its first ([anchorOf]), and the note a
-  /// glissando ends on depends on the chord it starts on. So the bar it ends
-  /// in is relaid out when any bar its ends read is, for one of the reasons
-  /// above. A bar relaid out only because such a line ends
-  /// in it holds the same column between the same neighbours as before, so it
-  /// relays out no other line's last bar. Every bar is relaid out when the
-  /// parts change or when bars that survive change order. [meta] is not
-  /// compared.
-  ScoreChanges changesSince(Score previous) {
-    if (identical(previous, this)) {
-      return ScoreChanges.none;
-    }
-    final removed = {
-      for (final column in previous.measures)
-        if (!contains(column.id)) column.id,
-    };
-    final everything = ScoreChanges(
-      relayout: {for (final column in measures) column.id},
-      removed: removed,
-      reflow: true,
-    );
-    if (!identical(parts, previous.parts)) {
-      return everything;
-    }
-    final relayout = <MeasureId>{};
-    var reflow = measures.length != previous.measures.length;
-    var lastSurvivor = -1;
-    for (var i = 0; i < measures.length; i++) {
-      final column = measures[i];
-      final j = previous._indexById[column.id];
-      if (j != i) {
-        reflow = true;
-      }
-      if (j == null) {
-        relayout.add(column.id);
-        continue;
-      }
-      // A reorder can carry a bar into or out of an unchanged spanner's range
-      // while its neighbours stay the same.
-      if (j < lastSurvivor) {
-        return everything;
-      }
-      lastSurvivor = j;
-      if (column.breakBefore != previous.measures[j].breakBefore) {
-        reflow = true;
-      }
-      if (!identical(column, previous.measures[j]) ||
-          !identical(_columnAt(i - 1), previous._columnAt(j - 1)) ||
-          !identical(_columnAt(i + 1), previous._columnAt(j + 1))) {
-        relayout.add(column.id);
-      }
-    }
-    if (!identical(spanners, previous.spanners)) {
-      final now = Set<Spanner>.identity()..addAll(spanners);
-      final before = Set<Spanner>.identity()..addAll(previous.spanners);
-      for (final spanner in spanners) {
-        if (!before.contains(spanner)) {
-          relayout.addAll(_covered(spanner));
-        }
-      }
-      for (final spanner in previous.spanners) {
-        if (!now.contains(spanner)) {
-          relayout.addAll(previous._covered(spanner).where(contains));
-        }
-      }
-    }
-    if (relayout.isNotEmpty) {
-      final changed = {...relayout};
-      for (final spanner in spanners) {
-        if (endsReadBefore(spanner) case (:final from, :final to)) {
-          for (var i = from; i < to; i++) {
-            if (changed.contains(measures[i].id)) {
-              relayout.add(measures[to].id);
-              break;
-            }
-          }
-        }
-      }
-    }
-    return ScoreChanges(relayout: relayout, removed: removed, reflow: reflow);
-  }
-
-  MeasureColumn? _columnAt(int index) =>
-      index >= 0 && index < measures.length ? measures[index] : null;
-
-  List<MeasureId> _covered(Spanner spanner) => [
-    for (
-      var i = indexOf(spanner.first.measure);
-      i <= indexOf(spanner.last.measure);
-      i++
-    )
-      measures[i].id,
-  ];
 
   /// The spanners touching each bar, by the bar's index, in the order of
   /// [spanners]. Null for a bar that none touches. Built on first use, so a
@@ -684,46 +419,6 @@ final class _Places {
   Map<MeasureId, int>? byId;
 }
 
-/// How the edit engine reads and replaces the bars of a score. The library
-/// does not export this.
-extension BarRuns on Score {
-  /// The event [ref] names when the bar it names holds it, and null when
-  /// that bar does not hold it, where [lookup] goes on to read every bar.
-  TimedEvent? inItsBar(EventRef ref) => _find(ref);
-
-  /// This score with its bars in runs, so that [withBars] copies only the
-  /// runs it writes.
-  Score get inRuns => _holding(measures.inRuns);
-
-  /// This score with its bars in one list, which reads faster than runs.
-  Score get flat => _holding(measures.flat);
-
-  /// This score with [bars], the same bars held another way, sharing its
-  /// index of bars by id.
-  Score _holding(Seq<MeasureColumn> bars) => identical(bars, measures)
-      ? this
-      : Score._(
-          _places,
-          meta: meta,
-          parts: parts,
-          measures: bars,
-          spanners: spanners,
-        );
-
-  /// This score with each bar of [bars] in place of the bar at its index.
-  /// When every new bar has the id of the bar it replaces, the copy shares
-  /// the score's index of bars by id. A score in runs stays in runs.
-  Score withBars(Map<int, MeasureColumn> bars) => Score._(
-    bars.entries.every((bar) => bar.value.id == measures[bar.key].id)
-        ? _places
-        : _Places(),
-    meta: meta,
-    parts: parts,
-    measures: measures.replacingEach(bars),
-    spanners: spanners,
-  );
-}
-
 /// The title and credits of a score. An empty string means the score has
 /// none of that kind, and layout prints nothing for it.
 final class ScoreMeta {
@@ -748,7 +443,7 @@ final class ScoreMeta {
   /// Printed flush left on the line of [composer].
   final String lyricist;
 
-  /// Saved and exported to MusicXML. Layout does not print it.
+  /// Layout does not print it.
   final String copyright;
 }
 
@@ -806,8 +501,7 @@ final class Staff {
   final int lines;
 }
 
-/// A playable instrument. Parts copy it by value; the app's catalogue of
-/// 100+ instruments is a list of these constants.
+/// A part's instrument. Parts copy it by value.
 final class Instrument {
   /// An instrument that, unless told otherwise, sounds as written in bank
   /// 0, reads treble clef, and has no strings, kit or known range.
@@ -821,10 +515,9 @@ final class Instrument {
     this.drums = const [],
     this.lowest,
     this.highest,
-    this._singleNoteDynamics,
   });
 
-  /// Stable catalogue key, for example `violin`. Saved in JSON.
+  /// Stable catalogue key, for example `violin`.
   final String key;
 
   /// General MIDI program 0–127. The app's SoundFont decides the sound.
@@ -858,17 +551,6 @@ final class Instrument {
   /// Whether this is a drum kit, an instrument with [drums].
   bool get isPercussion => drums.isNotEmpty;
 
-  final bool? _singleNoteDynamics;
-
-  /// Whether a held note follows the dynamics while it sounds, as a bowed,
-  /// blown or sung note does and a struck or plucked one does not. Unless
-  /// the constructor is told, it is false for the General MIDI programs that
-  /// strike or pluck (pianos, chromatic percussion, guitars, basses,
-  /// pizzicato strings, harp, timpani, the plucked ethnic instruments and
-  /// the percussive programs) and true for the rest. A kit never does.
-  bool get singleNoteDynamics =>
-      !isPercussion && (_singleNoteDynamics ?? !_struck(program));
-
   /// The kit sound that [drum] names, or null when the kit has none.
   DrumSound? soundOf(Drum drum) =>
       drums.where((sound) => sound.name == drum.name).firstOrNull;
@@ -878,13 +560,6 @@ final class Instrument {
   KeySignature writtenKey(KeySignature key) =>
       isPercussion ? const KeySignature(0) : key.transpose(transposition);
 }
-
-bool _struck(int program) =>
-    program <= 15 ||
-    (24 <= program && program <= 39) ||
-    (45 <= program && program <= 47) ||
-    (104 <= program && program <= 108) ||
-    (112 <= program && program <= 119);
 
 /// One sound of a drum kit: where it sits on the staff, the head it is
 /// drawn with and which MIDI key plays it.
@@ -911,43 +586,12 @@ final class DrumSound {
   final NoteHead head;
 }
 
-/// What `Score.blank` and `AddPart` need to create a part. Ids are minted by
-/// the caller of the template, never by the template.
-final class PartTemplate {
-  /// A template for a part of one staff with no short name, unless told
-  /// otherwise.
-  const PartTemplate({
-    required this.name,
-    required this.instrument,
-    this.shortName = '',
-    this.staves = 1,
-    this.clefs,
-  });
-
-  /// The new part's [Part.name].
-  final String name;
-
-  /// The new part's [Part.shortName].
-  final String shortName;
-
-  /// The new part's instrument.
-  final Instrument instrument;
-
-  /// How many staves the new part gets, 1 or more.
-  final int staves;
-
-  /// Initial clef per staff; defaults to the instrument's clef on each.
-  final List<Clef>? clefs;
-}
-
 /// A mark that crosses barlines, on one staff.
 ///
 /// Anchored by time, not by event: [first] and [last] are the onsets of the
-/// first and last events the spanner covers. Overwriting a note under a slur
-/// keeps the slur. Re-barring and measure deletion remap or drop anchors;
-/// no other edit touches them.
+/// first and last events the spanner covers.
 ///
-/// An anchor is never dangling. The measure exists (checked at load) and the
+/// An anchor is never dangling. The measure exists and the
 /// offset lies inside it. If an overwrite leaves no event starting exactly
 /// at an anchor, the view attaches that end to the event sounding at that
 /// offset in [voice], or to an event of another voice where [voice] holds a
@@ -1026,28 +670,15 @@ sealed class SpannerKind {
 }
 
 /// A slur over notes of one voice. Where that voice has no event at an end,
-/// the end is on an event of another voice ([Score.anchorOf]). The event
-/// a slur ends on starts no sooner than the event it starts on, as in each
-/// slur MuseScore 4's editor builds. A tied part of a note is an event of
-/// its own, so a slur may end on one of its own voice that starts after its
-/// first event even when the note it is tied from started before. Where
-/// the last end only falls to voice one's event, and voice one has held
-/// that event through any ties since before the slur's first event, the
-/// end is on the chord another voice starts there instead, when there is
-/// one. `AddSpanner` refuses a slur that ends on an event that starts
-/// before the one it starts on, an edit that leaves one removes it, and
-/// MusicXML import and a JSON file load without it.
-///
-/// `AddSpanner`, and each edit before it changes the score, store each end
-/// that is on a chord where it is, as MuseScore 4 stores the chords a slur
-/// joins. The first end, on a chord of the slur's voice, moves its point to
-/// the chord's onset. The last end, on a chord that starts after the
-/// slur's first point, moves its point to that chord's onset and names the
-/// chord's voice in [endVoice] when it is not the slur's own. A later edit
-/// of other notes then leaves the ends on their chords. An end on a rest,
-/// a first end on a chord of another voice, and a last end on a chord that
-/// starts no later than the first point are not stored and follow the rules
-/// above.
+/// the end is on an event of another voice ([Score.anchorOf]). The event a
+/// slur ends on starts no sooner than the event it starts on, as in each
+/// slur MuseScore 4's editor builds. A tied part of a note is an event of its
+/// own, so a slur may end on one of its own voice that starts after its
+/// first event even when the note it is tied from started before. Where the
+/// last end only falls to voice one's event, and voice one has held that
+/// event through any ties since before the slur's first event, the end is on
+/// the chord another voice starts there instead, when there is one. MusicXML
+/// import leaves out a slur that would end before it starts.
 final class Slur extends SpannerKind {
   /// A solid slur, or a dashed one when [dashed]. Its last end is on the
   /// chord of [endVoice] when that is given.
@@ -1056,19 +687,15 @@ final class Slur extends SpannerKind {
   /// Draw the curve as a dashed line.
   final bool dashed;
 
-  /// The voice whose chord the slur ends on. `AddSpanner` and each edit set
-  /// it when the slur ends on a chord of a voice other than its own that
-  /// starts after the slur's first point, and clear it when that chord is of
-  /// the slur's own voice, and MusicXML import sets it when the stop
-  /// is written on a chord a voice other than the slur's own starts there or
-  /// the slur would end on another chord than the one its stop is on, as
-  /// MuseScore 4 keeps a slur on the chord it ends on. The end is on the
-  /// chord that voice sounds at the last end, while that chord starts after
-  /// the event the slur starts on, so a note that another voice starts or
-  /// ties there does not take the end. While the voice sounds no such chord
-  /// there, the end is where it falls without a name ([Score.anchorOf]),
-  /// as it is for a slur without one, which a JSON file can hold. Each edit
-  /// then names the voice of the chord the end falls on in its place.
+  /// The voice whose chord the slur ends on, when it is not the slur's own.
+  /// MusicXML import sets it when the stop is written on a chord another
+  /// voice starts there, or the slur would end on another chord than the one
+  /// its stop is on, as MuseScore 4 keeps a slur on the chord it ends on. The
+  /// end is on the chord that voice sounds at the last end, while that chord
+  /// starts after the event the slur starts on, so a note that another voice
+  /// starts or ties there does not take the end. While the voice sounds no
+  /// such chord there, the end is where it falls without a name
+  /// ([Score.anchorOf]).
   final VoiceSlot? endVoice;
 
   @override
@@ -1170,36 +797,20 @@ final class PedalLine extends SpannerKind {
 /// chord plays instead, and a note that ties on plays its tie.
 ///
 /// [from] and [to] name the two notes. A named end is on its note in
-/// whichever voice of the staff sounds it at that end, so a line of voice
-/// two can end on a note of voice one while voice two plays under it
-/// ([Score.anchorOf]). The line goes with a note it names, as in MuseScore
-/// 4. An edit that moves or shortens the note moves that end to the note's
-/// start, and an edit that takes the note off the staff removes the line.
-/// A shorter `SetValue`, or a ripple that removes part of a chord's time,
-/// removes each line that starts on that chord, as MuseScore 4 does.
-/// A file whose line names a note that does not sound at that end loads
-/// without the line. An end that names no note is on the event the
+/// whichever voice of the staff sounds it at that end, so a line of voice two
+/// can end on a note of voice one while voice two plays under it
+/// ([Score.anchorOf]). An end that names no note is on the event the
 /// spanner's voice has there. When that voice has none, it is on an event of
-/// another voice ([Score.anchorOf]). [notesOn] picks the note of that event.
-/// `AddSpanner`, and each edit before it changes the score, name the note
-/// of each end that is on a chord, so the line then goes with those notes,
-/// as MuseScore 4 keeps the notes a glissando joins. A new line from a note
-/// that would end on a rest ends instead on the first chord a voice of the
-/// staff starts there, in voice order from voice one. `AddSpanner` names that
-/// note, as MuseScore 4 picks a line's end only when it makes the line.
+/// another voice. [notesOn] picks the note of that event.
 ///
 /// The event a line ends on starts after the event it starts on, as in each
-/// line MuseScore 4's editor builds. So a line cannot end on an event of
-/// another voice that starts with its first event or before it, whether the
-/// end names a note of that event or is on voice one's event where its own
-/// voice has none. `AddSpanner` refuses such a line, an edit that leaves
-/// one removes it, and MusicXML import leaves it out. A JSON file with one
-/// that names a note does not load. One that names no note, as a file saved
-/// before 0.5.0 can hold, loads without the line. A tied part of a note is
-/// an event of its own. Where the last end only falls to voice one's event,
-/// and voice one has held that event through any ties since the line's
-/// first event or before, the end is on the chord another voice starts
-/// there instead, when there is one.
+/// line MuseScore 4's editor builds, so a line cannot end on an event of
+/// another voice that starts with its first event or before it. MusicXML
+/// import leaves out such a line. A tied part of a note is an event of its
+/// own. Where the last end only falls to voice one's event, and voice one has
+/// held that event through any ties since the line's first event or before,
+/// the end is on the chord another voice starts there instead, when there is
+/// one.
 final class Glissando extends SpannerKind {
   /// A line from note [from] of the chord it starts on to note [to] of the
   /// chord it ends on. [notesOn] gives the note of an end whose id is null.
@@ -1222,9 +833,7 @@ final class Glissando extends SpannerKind {
   /// on the note as far from the bottom of its chord as the start note is
   /// from the bottom of its own, or on the top note when the chord has fewer
   /// notes. MuseScore 4 picks the end of a new glissando that way. A line
-  /// that starts on a rest ends on the top note. `AddSpanner` and each edit
-  /// name the notes picked, so adding or removing a note of either chord
-  /// later does not move an end.
+  /// that starts on a rest ends on the top note.
   ///
   /// Top and bottom are by staff line, as MuseScore 4 orders a chord's
   /// notes, and by sound for notes on one line. A pitched note's line is its
@@ -1272,11 +881,6 @@ final class Glissando extends SpannerKind {
     final index = id == null ? -1 : notes.indexWhere((note) => note.id == id);
     return index < 0 ? null : index;
   }
-
-  /// This line on copies of its notes, where [copies] maps the id of each
-  /// copied note to its copy's. An end whose note was not copied names none.
-  Glissando onCopies(Map<NoteId, NoteId> copies) =>
-      Glissando(from: copies[from], to: copies[to]);
 
   @override
   bool get joinsNotes => true;

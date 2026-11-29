@@ -66,7 +66,6 @@ List<_Attack> _attacks(
             onset: at,
             length: length,
             note: note,
-            stress: 1,
             gate: _gate(const {}),
             joined: false,
             source: EventRef(
@@ -124,7 +123,6 @@ List<_Attack> _attacks(
           onset: at,
           length: length,
           note: sounded,
-          stress: i == 0 ? _stress(chord.articulations) : 1,
           gate: _gate(last ? chord.articulations : const {}),
           joined: !last,
           source: ref,
@@ -344,12 +342,6 @@ double? _gate(Set<Articulation> marks) => switch ((
   (_, _, true) => 1,
   _ => null,
 };
-
-/// How much harder than its dynamic a note strikes, by the marks on the
-/// first note of its chain.
-double _stress(Set<Articulation> marks) =>
-    (marks.contains(Articulation.accent) ? 1.25 : 1) *
-    (marks.contains(Articulation.marcato) ? 1.5 : 1);
 
 /// The share of its time a note with no staccato or tenuto sounds. It stops
 /// just short of the note after it, as in MuseScore 4, whose strings, winds

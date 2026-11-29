@@ -1,12 +1,16 @@
+import 'dart:math';
+
 import 'package:portee/portee.dart';
+import 'package:portee/src/layout/hit.dart' show entryPoints, voiceTimes;
 import 'package:test/test.dart';
 
-import '../model/editor/editor.dart';
-import 'support/random_walk.dart';
+import '../model/support.dart';
+import '../support/random_score.dart';
+import 'support/fake_measurer.dart';
 
-/// Every [stride]th layout of the walk is queried. A query reads every
-/// drawable of every system, so the walk's cost is in the queries.
-const stride = 5;
+/// Scores drawn per style. A query reads every drawable of every system, so
+/// the cost is in the queries.
+const scores = 160;
 
 /// Where a finger taps [drawable], the middle of its box, or the middle of
 /// its line for a curve, which is hit near its line only.
@@ -25,32 +29,33 @@ int rankOf(Owner owner) => switch (owner) {
   SpannerOwner() => 2,
 };
 
-Tone toneFor(Score score, StaffId staff) {
-  final drums = score.partOf(staff).instrument.drums;
-  return drums.isEmpty ? const Pitch(Step.c, 4) : Drum(drums.first.name);
-}
-
 void main() {
   for (final rests in [false, true]) {
     final style = EngravingStyle(multiMeasureRests: rests);
     final walked =
-        'over seeded random edits and sheet widths, with multi-measure '
+        'over seeded random scores and sheet widths, with multi-measure '
         'rests ${rests ? 'on' : 'off'}';
 
     test('a tap on every owned drawable hits its owner or one drawn over it, '
-        'and in a bar with tuplets gives a time where a sixteenth enters, '
+        'and in a bar with tuplets gives an onset or a sixteenth of a tuplet, '
         '$walked', () {
-      var step = 0;
-      var layouts = 0;
       var taps = 0;
       var overdrawn = 0;
       var entries = 0;
 
-      walk(style, (layout, score, width) {
-        if (step++ % stride != 0) {
-          return;
-        }
-        layouts++;
+      for (var seed = 0; seed < scores; seed++) {
+        final random = Random(seed);
+        final score = randomScore(
+          random,
+          parts: const [clarinet, piano, drums],
+          bars: 8,
+        );
+        final layout = SheetLayout(
+          score,
+          width: 12 + 138 * random.nextDouble(),
+          text: const FakeMeasurer(),
+          style: style,
+        );
         for (var index = 0; index < layout.systemCount; index++) {
           final system = layout.systemAt(index);
           final tupleted = {
@@ -67,7 +72,9 @@ void main() {
           };
           for (final drawable in system.drawables) {
             final owner = drawable.owner;
-            if (owner == null) {
+            // A line squeezed to no length has nothing to tap.
+            final Box(:width, :height) = drawable.bounds;
+            if (owner == null || (width == 0 && height == 0)) {
               continue;
             }
             final local = tapOn(drawable);
@@ -82,8 +89,12 @@ void main() {
                 lessThanOrEqualTo(rankOf(owner)),
                 reason: '$target over $owner at $local',
               );
+              // The tap goes through sheet space and back, which can move it
+              // by a rounding step across a box's edge.
               expect(
-                system.drawablesOf(target).any((d) => d.distanceTo(local) == 0),
+                system
+                    .drawablesOf(target)
+                    .any((d) => d.distanceTo(local) < 1e-9),
                 isTrue,
                 reason: '$target is not under $local',
               );
@@ -103,26 +114,25 @@ void main() {
             if (!tupleted.contains(hit!.at.measure)) {
               continue;
             }
-            final entered = EditSession.start(score).run(
-              EnterNote(
-                at: VoicePoint(staff: hit.staff, voice: hit.voice, at: hit.at),
-                tone: toneFor(score, hit.staff),
-                value: NoteValue.sixteenth,
-              ),
-            );
+            final view = score.measureView(hit.at.measure);
+            final voice = voiceTimes(view, hit.staff, hit.voice);
             expect(
-              entered,
-              isA<Applied>(),
-              reason:
-                  'a sixteenth at ${hit.at} in ${hit.voice} of ${hit.staff}'
-                  ' after a tap on $owner',
+              [
+                ...?voice?.onsets,
+                ...entryPoints(
+                  view.column.length,
+                  voice,
+                  DurationBase.sixteenth,
+                ),
+              ],
+              contains(hit.at.offset),
+              reason: '${hit.at} after a tap on $owner',
             );
             entries++;
           }
         }
-      });
+      }
 
-      expect(layouts, seeds.length * (edits / stride).ceil());
       expect(taps, greaterThan(100000));
       expect(overdrawn, greaterThan(1000));
       expect(entries, greaterThan(10000));

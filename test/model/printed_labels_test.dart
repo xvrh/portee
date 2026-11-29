@@ -1,7 +1,7 @@
 import 'package:portee/portee.dart';
 import 'package:test/test.dart';
 
-import 'editor/editor.dart';
+import '../support/build.dart';
 import 'support.dart';
 
 List<int> numbers(Score score) => [
@@ -9,9 +9,8 @@ List<int> numbers(Score score) => [
 ];
 
 /// [score] with its bar [bar], counted from 0, made [length] long.
-Score withBarLength(Score score, int bar, Length length) => applied(
-  EditSession.start(score).run(SetBarLength(score.measures[bar].id, length)),
-).score;
+Score withBarLength(Score score, int bar, Length length) =>
+    SetBarLength(score.measures[bar].id, length).apply(score);
 
 const jumps = [
   (Jump(JumpTarget.start), 'D.C.'),

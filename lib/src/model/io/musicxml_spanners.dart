@@ -38,7 +38,7 @@ final class _Pair {
 /// written. A start opens a spanner, replacing one still open under its
 /// element and number, and a stop closes the open one.
 ///
-/// A stop can also come before its start. The exporter writes most bars
+/// A stop can also come before its start. Files often write most bars
 /// voice one first, so a slur that starts in another voice and ends in a
 /// gap of it, on the event of voice one that sounds there, has its stop
 /// written first. A stop with nothing open is kept for a start in its bar
@@ -125,8 +125,7 @@ final class _Placed {
   /// another chord without the name.
   final VoiceSlot? endVoice;
 
-  /// The event a line written as directions stops after. The exporter
-  /// writes the stop at that event's end.
+  /// The event a line written as directions stops after.
   final EventId? stopsAfter;
 
   /// A glissando names the notes its marks are written on. Its staff is
@@ -216,10 +215,7 @@ final class _Placing {
       return _inVoice(record, start, stop, slot);
     }
     final voice = stop.event.lane.slot;
-    final ofStop =
-        stop.event.lane.staff != staff ||
-            record.kind is! Slur ||
-            record.start.above == voice.stemsUp
+    final ofStop = stop.event.lane.staff != staff || record.kind is! Slur
         ? _inVoice(record, start, stop, voice)
         : null;
     return ofStop != null && _startsOn(ofStop, start)
@@ -358,10 +354,9 @@ final class _Placing {
   }
 }
 
-/// [placed] in an order that the exporter writes back as the file had it.
-/// The exporter writes the marks that share a place in list order, and
-/// numbers the spanners that start together in list order, so each such
-/// group constrains the list. A slur starts with the event that carries
+/// [placed] in the order the file states them: the marks that share a place
+/// constrain the list, as do the spanners that start together, by their
+/// numbers. Spanner ids follow this order. A slur starts with the event that carries
 /// its start, which for one that starts in a gap of its voice is earlier
 /// than its first point. Where nothing constrains two spanners, the one
 /// that starts first in the file comes first.

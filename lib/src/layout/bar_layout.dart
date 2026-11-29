@@ -20,9 +20,8 @@ import 'text.dart';
 ///
 /// Invariant: a BarLayout is a function of its bar's `MeasureView`, the
 /// style and the text measurer, and of nothing else. [layoutBar] takes no
-/// score. So it stays valid exactly as long as `Score.changesSince` leaves
-/// its measure out of `relayout`, and it holds no bar number, no x on a
-/// line and nothing about its neighbours.
+/// score. It holds no bar number, no x on a line and nothing about its
+/// neighbours.
 ///
 /// It also keeps no view. Everything a system needs from the bar is here in
 /// resolved form, with the head for each place the bar can land. Planning

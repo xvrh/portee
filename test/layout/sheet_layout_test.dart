@@ -2,10 +2,9 @@ import 'package:portee/portee.dart';
 import 'package:portee/src/layout/assembly.dart';
 import 'package:test/test.dart';
 
-import '../model/editor/editor.dart';
 import '../model/support.dart';
+import '../support/build.dart';
 import 'support/fake_measurer.dart';
-import 'support/fixtures.dart';
 import 'support/sheets.dart';
 
 const EngravingStyle style = EngravingStyle.standard;
@@ -16,9 +15,6 @@ SheetLayout sheetOf(
   double width = 120,
   EngravingStyle style = style,
 }) => SheetLayout(score, width: width, text: text, style: style);
-
-Score edit(Score score, Edit edit) =>
-    applied(EditSession.start(score).run(edit)).score;
 
 Score ensemble(int bars) {
   var score = blankScore(parts: const [clarinet, piano], bars: bars);
@@ -56,105 +52,6 @@ void main() {
     expect(system.bandOf(const StaffId(999999)), isNull);
   });
 
-  group('an update of the 500-bar score', () {
-    final score = denseScore();
-    const width = 100.0;
-    late SheetLayout layout;
-
-    setUpAll(() {
-      layout = sheetOf(score, width: width);
-      assembleAll(layout);
-    });
-
-    SheetLayout expectIncremental(
-      Score next, {
-      required Set<MeasureId> relaid,
-      bool? rebroke,
-    }) {
-      final updated = layout.update(next);
-      final fresh = sheetOf(next, width: width);
-
-      expect(updated.delta.relaid, relaid);
-      if (rebroke != null) {
-        expect(updated.delta.rebroke, rebroke);
-      }
-      expect(updated.delta.rekeyed, isNotEmpty);
-      expectSameSheet(updated, fresh);
-      for (var i = 0; i < updated.systemCount; i++) {
-        if (updated.delta.rekeyed.contains(i)) {
-          continue;
-        }
-        final was = layout.systemOf(updated.firstBarOf(i))!;
-        expect(
-          identical(updated.systemAt(i), layout.systemAt(was)),
-          isTrue,
-          reason: 'system $i kept its key, so it keeps its assembly',
-        );
-      }
-      return updated;
-    }
-
-    test('after a note entered in bar 250 relays bars 249 to 251 and rekeys '
-        'only the systems around them', () {
-      final next = scoreAfter(EditSession.start(score), noteInBar(score, 250));
-      final relaid = {
-        for (var bar = 248; bar <= 250; bar++) score.measures[bar].id,
-      };
-
-      final updated = expectIncremental(next, relaid: relaid);
-
-      expect(
-        updated.delta.rekeyed,
-        everyElement(isIn(systemsTouchedBy(updated, relaid))),
-      );
-      expect(updated.delta.rekeyed.length, lessThanOrEqualTo(3));
-    });
-
-    test('with the same score and width is the same object', () {
-      expect(identical(layout.update(score), layout), isTrue);
-      expect(identical(layout.update(score, width: width), layout), isTrue);
-    });
-
-    test('after a bar inserted before bar 250 relays what the model names '
-        'and rekeys the system holding the new bar', () {
-      final next = edit(score, InsertMeasures(before: score.measures[249].id));
-
-      final updated = expectIncremental(
-        next,
-        relaid: next.changesSince(score).relayout.toSet(),
-      );
-
-      expect(updated.systemCount, greaterThanOrEqualTo(layout.systemCount));
-      expect(
-        updated.delta.rekeyed,
-        contains(updated.systemOf(next.measures[249].id)),
-      );
-    });
-
-    test(
-      'after a system break set mid-system relays that bar and rebreaks',
-      () {
-        var bar = 300;
-        while (layout.firstBarOf(layout.systemOf(score.measures[bar].id)!) ==
-            score.measures[bar].id) {
-          bar++;
-        }
-        final id = score.measures[bar].id;
-        final next = edit(score, SetBreak(id, LayoutBreak.system));
-
-        final updated = expectIncremental(
-          next,
-          relaid: next.changesSince(score).relayout.toSet(),
-          rebroke: true,
-        );
-
-        expect(updated.delta.relaid, contains(id));
-        expect(updated.firstBarOf(updated.systemOf(id)!), id);
-        expect(updated.systemCount, layout.systemCount + 1);
-      },
-    );
-  });
-
   group('a sheet', () {
     final score = ensemble(12);
 
@@ -166,54 +63,31 @@ void main() {
       expect(identical(layout.systemAt(0), layout.systemAt(1)), isFalse);
     });
 
-    test('rebreaks on a width change and lays out no bar again', () {
-      final layout = sheetOf(score);
-      assembleAll(layout);
-
-      final next = layout.update(score, width: 80);
-
-      expect(next.delta.rebroke, isTrue);
-      expect(next.delta.relaid, isEmpty);
-      expect(next.delta.rekeyed, {
-        for (var i = 0; i < next.systemCount; i++) i,
-      });
-      expect(next.systemCount, greaterThan(layout.systemCount));
-      expectSameSheet(next, sheetOf(score, width: 80));
-    });
-
-    test('after a clef set at the start of a system relays that bar and its '
-        'neighbours only, and the system before ends with the courtesy '
+    test('ends the system before a clef set at its first bar with the courtesy '
         'clef', () {
       final ids = barIds(score);
       final staff = score.staves.first.id;
       // The bar already ends in the bass clef, so the new clef does not
       // carry on into the bars after it.
-      final before = [
+      final set = [
         SetBreak(ids[8], LayoutBreak.system),
         SetClef(
           staff: staff,
           at: ScorePoint(ids[8], at(1, 2)),
           clef: Clef.bass,
         ),
-      ].fold(score, edit);
-      final layout = sheetOf(before);
-      assembleAll(layout);
-      final next = edit(
-        before,
         SetClef(
           staff: staff,
           at: ScorePoint(ids[8], Moment.zero),
           clef: Clef.bass,
         ),
-      );
+      ].fold(score, (score, change) => change.apply(score));
 
-      final updated = layout.update(next);
-      final starting = updated.systemOf(ids[8])!;
-      final ending = updated.systemAt(starting - 1);
+      final layout = sheetOf(set);
+      final starting = layout.systemOf(ids[8])!;
+      final ending = layout.systemAt(starting - 1);
 
-      expect(layout.firstBarOf(layout.systemOf(ids[8])!), ids[8]);
-      expect(next.changesSince(before).relayout, {ids[7], ids[8], ids[9]});
-      expect(updated.delta.relaid, {ids[7], ids[8], ids[9]});
+      expect(layout.firstBarOf(starting), ids[8]);
       expect(
         ending.drawables.whereType<GlyphDraw>().where(
           (glyph) =>
@@ -222,26 +96,12 @@ void main() {
         ),
         hasLength(1),
       );
-      expectSameSheet(updated, sheetOf(next));
-      for (var i = 0; i < updated.systemCount; i++) {
-        if (!updated.delta.rekeyed.contains(i)) {
-          expect(
-            identical(
-              updated.systemAt(i),
-              layout.systemAt(layout.systemOf(updated.firstBarOf(i))!),
-            ),
-            isTrue,
-            reason: 'system $i kept its key, so it keeps its assembly',
-          );
-        }
-      }
     });
 
     test('justifies every system to the width but a short last one', () {
-      final pinned = edit(
-        score,
+      final pinned = changed(score, [
         SetBreak(score.measures[11].id, LayoutBreak.system),
-      );
+      ]);
       final layout = sheetOf(pinned);
       final last = layout.systemCount - 1;
 
@@ -402,7 +262,7 @@ void main() {
         'at the end, the bar that wraps to a new system included', () {
       const ragged = EngravingStyle(justify: false);
       Score withBar(Score score) {
-        final next = edit(score, const InsertMeasures());
+        final next = changed(score, [const InsertMeasures()]);
         final bar = next.measures.length - 1;
         final eighths = bar.isOdd;
         return fill(next, bar, [
@@ -427,14 +287,13 @@ void main() {
       while (layout.systemCount < 4) {
         final before = barsOf(layout);
         score = withBar(score);
-        layout = layout.update(score);
+        layout = sheetOf(score, style: ragged);
         final after = barsOf(layout);
 
         expect(after, hasLength(before.length + 1));
         for (final MapEntry(key: bar, value: was) in before.entries) {
           expect(after[bar], was, reason: 'bar $bar of ${after.length}');
         }
-        expectSameSheet(layout, sheetOf(score, style: ragged));
       }
       for (var system = 0; system < layout.systemCount; system++) {
         expect(
@@ -496,30 +355,15 @@ void main() {
       expect(layout.header, isEmpty);
       expect(layout.tops.first, 0);
     });
-
-    test('is kept across an unrelated edit and laid out again for a new '
-        'title or width', () {
-      final layout = sheetOf(titled);
-      final next = layout.update(
-        edit(titled, SetBarline(titled.measures[3].id, Barline.doubleBar)),
-      );
-      final renamed = next.update(
-        next.score.copyWith(meta: const ScoreMeta(title: 'Other')),
-      );
-      final narrower = renamed.update(renamed.score, width: 80);
-
-      expect(identical(next.header, layout.header), isTrue);
-      expect(renamed.header.whereType<TextDraw>().single.text, 'Other');
-      expect(renamed.delta.relaid, isEmpty);
-      expect(centreOf(textOf(narrower, 'Other')), closeTo(40, 1e-9));
-    });
   });
 
   group('the bar number at the start of a system', () {
     final score = ensemble(12);
 
     test('is 0 on a system starting with a pickup', () {
-      final pickup = edit(score, SetBarLength(score.measures[0].id, len(1, 4)));
+      final pickup = changed(score, [
+        SetBarLength(score.measures[0].id, len(1, 4)),
+      ]);
       final layout = sheetOf(pickup);
 
       expect(layout.labelOf(0)!.text, '0');
@@ -531,18 +375,16 @@ void main() {
     });
 
     test('is the number of its first bar, the same object on every ask, and '
-        'renumbered after a bar is inserted before it', () {
-      final pinned = edit(
-        score,
+        'one more with a bar inserted before it', () {
+      final pinned = changed(score, [
         SetBreak(score.measures[8].id, LayoutBreak.system),
-      );
+      ]);
       final layout = sheetOf(pinned);
       final index = layout.systemOf(pinned.measures[8].id)!;
-      final inserted = edit(
-        pinned,
+      final inserted = changed(pinned, [
         InsertMeasures(before: pinned.measures[0].id),
-      );
-      final next = layout.update(inserted);
+      ]);
+      final next = sheetOf(inserted);
       final moved = next.systemOf(pinned.measures[8].id)!;
 
       expect(layout.firstBarOf(index), pinned.measures[8].id);

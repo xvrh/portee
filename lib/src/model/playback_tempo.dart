@@ -57,13 +57,6 @@ final class _TempoMap {
   Tempo tempoAt(Moment position) =>
       _pieces[_covering(position)].tempoAt(position);
 
-  /// The piece in effect at [position].
-  _TempoPiece pieceAt(Moment position) => _pieces[_covering(position)];
-
-  /// The piece [line] makes, or null when [line] is not a tempo line.
-  _TempoPiece? pieceOf(SpannerId line) =>
-      _pieces.where((piece) => piece.line == line).firstOrNull;
-
   /// Where the tempo starts or stops moving inside `(from, to)`.
   Iterable<Moment> turnsBetween(Moment from, Moment to) sync* {
     for (final piece in _pieces.skip(_covering(from))) {

@@ -1,5 +1,5 @@
 /// Score layout. Turns a `Score` into systems of positioned drawables and
-/// keeps them current across edits.
+/// hit-tests taps on them.
 ///
 /// Read `SheetLayout` first. All geometry is in staff spaces with y down.
 /// Nothing here knows about pixels, Flutter or a platform. Text extents come

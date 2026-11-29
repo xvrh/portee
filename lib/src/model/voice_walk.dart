@@ -183,8 +183,8 @@ typedef TieHead<T> = ({VoiceSlot slot, T head, bool tiedInVoice});
 /// lands on, as MusicXML lets a tie end in another voice. Null when no head
 /// is left, and the tie lands on no note.
 ///
-/// This is the one rule of where a tie ends. The view, playback, the
-/// MusicXML import and the edits each gather [heads] from what they hold.
+/// This is the one rule of where a tie ends. The view, playback and the
+/// MusicXML import each gather [heads] from what they hold.
 T? tieLanding<T>(VoiceSlot from, Iterable<TieHead<T>> heads) {
   T? other;
   VoiceSlot? lowest;

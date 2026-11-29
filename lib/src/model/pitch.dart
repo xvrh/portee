@@ -458,7 +458,7 @@ enum Clef {
       octave * 7;
 
   /// The natural written pitch at [staffStep]. The caller applies the key
-  /// and any accidental; `Score.toneForStaffStep` does all of that.
+  /// and any accidental.
   Pitch naturalAt(int staffStep) =>
       _natural(_anchor + staffStep - 2 * (line - 1));
 

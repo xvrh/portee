@@ -3,14 +3,9 @@ import '../model/model.dart';
 import 'drawable.dart';
 import 'system_layout.dart';
 
-/// What a tap on the sheet means in the score.
-///
-/// Every field is a model value, so an app can run an edit straight from a
-/// hit. `score.toneForStaffStep(hit.staff, hit.at, hit.staffStep)` gives
-/// the tone, and `VoicePoint(staff: hit.staff, voice: hit.voice, at:
-/// hit.at)` the place. When [target] is a note or an event, [staff],
-/// [voice] and [at] are its event's, so they agree with it wherever its
-/// ink lies. Otherwise [at] is snapped in [voice].
+/// What a tap on the sheet means in the score. When [target] is a note or an
+/// event, [staff], [voice] and [at] are its event's, so they agree with it
+/// wherever its ink lies. Otherwise [at] is snapped in [voice].
 final class SheetHit {
   /// A hit at [at] on [staffStep] of [staff] in [voice], over [target] if
   /// the tap reached one.
@@ -27,18 +22,14 @@ final class SheetHit {
   final StaffId staff;
 
   /// The voice of [target]'s event, else the voice the hit test was asked
-  /// about. So a tap on a voice-two note selects in voice two without the
-  /// app looking it up.
+  /// about.
   final VoiceSlot voice;
 
-  /// The onset of [target]'s event, else a start the model allows for an
-  /// entry in [voice], by [snapTime]. Never the end of a bar. Whether a
-  /// given note value fits there is the edit's question. Inside a tuplet
-  /// `EnterNote` refuses a value that runs past the tuplet's end, at this
-  /// point as at any other.
+  /// The onset of [target]'s event, else a start a note could have in
+  /// [voice], by [snapTime]. Never the end of a bar.
   final ScorePoint at;
 
-  /// In the convention of `Score.toneForStaffStep`: 0 is the bottom line of
+  /// Counted from 0 on the bottom line of
   /// a five-line staff, 1 the space above it. Steps above and below the
   /// staff continue the count, so ledger positions are reachable. A
   /// one-line staff uses the same steps, with its line at step 4.
@@ -49,31 +40,28 @@ final class SheetHit {
   /// EventRef, and a grace head gives its principal's EventRef. An element
   /// wins over a spanner drawn at the same place. A slur or a tie is hit
   /// near its line only, so a tap on the staff under a slur's arc has no
-  /// target and enters a note.
+  /// target.
   final Owner? target;
 }
 
 /// What a clef, a key signature, a time signature or a tempo mark drawn on
-/// the sheet stands for. Each kind names the edit that changes it.
+/// the sheet stands for.
 enum SignatureKind {
-  /// A clef. `SetClef(staff: hit.staff, at: hit.at, clef: ...)` changes it.
+  /// A clef.
   clef,
 
-  /// A key signature. `SetKey(from: hit.at.measure, key: ...)` changes it.
+  /// A key signature.
   key,
 
-  /// A time signature. `SetMeter(from: hit.at.measure, meter: ...)` changes
-  /// it.
+  /// A time signature.
   meter,
 
-  /// A tempo mark, its words and its metronome mark both. `SetTempoMarks` on
-  /// `hit.at.measure`, with the bar's mark at `hit.at.offset` replaced and
-  /// its other marks kept, changes it.
+  /// A tempo mark, its words and its metronome mark both.
   tempo,
 }
 
-/// A clef, a key signature, a time signature or a tempo mark under a tap,
-/// as model values, so an app can run the edit of [kind] straight from it.
+/// A clef, a key signature, a time signature or a tempo mark under a tap, as
+/// model values.
 final class SignatureHit {
   /// The sign of [kind] drawn on [staff], which takes effect at [at].
   const SignatureHit({

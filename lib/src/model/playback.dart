@@ -1,14 +1,9 @@
-/// Playback compilation (access pattern 6).
+/// Playback: when every note of a score sounds.
 ///
-/// The score is compiled bar by bar. A bar's notes are compiled once into a
-/// fragment in whole-note time and cached on the column object itself, so a
-/// one-note edit recompiles one fragment. The part that runs on every
-/// compile unrolls the repeats into a play order, folds tempo and each
-/// part's dynamics over the bars, and places each played bar's fragment in
-/// seconds, merging tie chains across the bars as they are played, and
-/// holds what a part's pedal catches until the pedal lifts. Dynamics, slurs
-/// and pedals are folded on every compile because a hairpin, a slur or a
-/// pedal line is stored beside the columns it spans, not in them.
+/// The score is compiled bar by bar into notes in whole-note time. Then the
+/// repeats are unrolled into a play order, the tempo is folded over it, and
+/// each played bar's notes are placed in seconds, tie chains merged across
+/// the bars as they are played.
 library;
 
 import 'dart:math';
@@ -27,33 +22,14 @@ import 'views.dart';
 import 'voice_walk.dart';
 
 part 'playback_attacks.dart';
-part 'playback_dynamics.dart';
 part 'playback_legato.dart';
 part 'playback_order.dart';
-part 'playback_pedal.dart';
 part 'playback_tempo.dart';
 
-/// Long-lived. Keep one per composer screen so its fragment cache survives
-/// across edits.
+/// Compiles a score's playback.
 final class PlaybackCompiler {
-  /// Makes a compiler with an empty fragment cache.
+  /// Makes a compiler.
   PlaybackCompiler();
-
-  /// Fragments keyed by column identity. A column that an edit did not touch
-  /// is the same object in the new score, so its fragment is reused. Entries
-  /// die with their columns.
-  final Expando<_Fragment> _fragments = Expando('playback fragments');
-
-  /// The fragment of a bar under a measure-repeat sign, with the columns it
-  /// borrows notes from. It is reused only while those are the same objects
-  /// too, since an edit to a repeated bar leaves the repeating column as it
-  /// was.
-  final Expando<(List<MeasureColumn>, _Fragment)> _borrowed = Expando(
-    'playback fragments of measure repeats',
-  );
-
-  _Fragment _fragmentOf(MeasureColumn column) =>
-      _fragments[column] ??= _compileBar(column);
 
   /// What bar [index] plays. A staff under a measure-repeat sign plays the
   /// chords and fermatas of the bar the sign repeats on that staff, and
@@ -61,7 +37,7 @@ final class PlaybackCompiler {
   /// the sign.
   _Fragment _played(Seq<MeasureColumn> measures, _Signs signs, int index) {
     final column = measures[index];
-    final own = _fragmentOf(column);
+    final own = _compileBar(column);
     final from = <StaffId, MeasureColumn>{
       for (final (k, staff) in column.staves.indexed)
         if (signs.played(index, k) case final bar when bar != index)
@@ -69,14 +45,6 @@ final class PlaybackCompiler {
     };
     if (from.isEmpty) {
       return own;
-    }
-    final sources = from.values.toList();
-    if (_borrowed[column] case (final was, final fragment)
-        when was.length == sources.length &&
-            Iterable<int>.generate(
-              was.length,
-            ).every((k) => identical(was[k], sources[k]))) {
-      return fragment;
     }
     final chords = <_Chord>[];
     List<(Moment, Moment)> held(_Fragment of, bool Function(StaffId) on) => [
@@ -87,7 +55,7 @@ final class PlaybackCompiler {
     final holds = held(own, (staff) => !from.containsKey(staff));
     for (final staff in column.staves) {
       final source = from[staff.staff];
-      final fragment = source == null ? own : _fragmentOf(source);
+      final fragment = source == null ? own : _compileBar(source);
       chords.addAll(
         fragment.chords.where((c) => c.timed.ref.staff == staff.staff),
       );
@@ -95,9 +63,7 @@ final class PlaybackCompiler {
         holds.addAll(held(fragment, (id) => id == staff.staff));
       }
     }
-    final fragment = _Fragment(own.events, chords, holds);
-    _borrowed[column] = (sources, fragment);
-    return fragment;
+    return _Fragment(own.events, chords, holds);
   }
 
   /// The chord with graces that plays right after [chord] in its voice, with
@@ -155,24 +121,19 @@ final class PlaybackCompiler {
 
   /// Compiles [score] into a script, playing what [options] asks.
   ///
-  /// A bar whose column an edit did not replace reuses the fragment cached from
-  /// an earlier compile.
-  ///
   /// A staff's bar under a measure-repeat sign plays the notes of the bar
   /// the sign repeats, at its own place in the play order, so on every pass
-  /// of a repeat and under a volta too. Each note plays with the dynamics,
-  /// slur and trill line of the note it repeats. A dynamic or hairpin of the
-  /// part written in the run of bars under signs takes over from where it
-  /// stands to the end of the run.
+  /// of a repeat and under a volta too. Each note plays with the slur and
+  /// trill line of the note it repeats.
   PlaybackScript compile(
     Score score, [
     PlaybackOptions options = const PlaybackOptions(),
   ]) {
     final measures = score.measures;
     final time = _Timeline(score);
-    final signs = _Signs(score, time);
+    final signs = _Signs(score);
     final tempo = _TempoMap(score, time);
-    final (:channels, :sounds) = _soundSetup(score, options, time, tempo);
+    final (:channels, :sounds) = _soundSetup(score, options);
     final trills = _trillSpans(score, time);
     final slurs = _slurSpans(score, time);
     final glissandi = _glideTargets(score);
@@ -228,11 +189,6 @@ final class PlaybackCompiler {
         playing: fragment.events.where(plays).toList(),
       );
       timeline.add(bar);
-      for (final (setup: _, :swell, :staves) in channels) {
-        if (swell != null) {
-          swell.sample(bar, measures, signs, index, staves, time);
-        }
-      }
       (int, Moment) tiedOn(Moment end) =>
           end == Moment.zero + column.length ? (k + 1, Moment.zero) : (k, end);
       // The voice of [staff] whose head of [tone] at [at] of this window a
@@ -302,17 +258,8 @@ final class PlaybackCompiler {
       );
       for (final chord in bar.heard) {
         final TimedEvent(:onset, :voice, ref: EventRef(:staff)) = chord.timed;
-        final (:channel, :instrument, :loudness, :swells) = sounds[staff]!;
-        final position = onset + time.startOf(index);
+        final (:channel, :instrument) = sounds[staff]!;
         final written = time.of(chord.timed.ref.measure, onset);
-        final levelAt =
-            written == position ||
-                loudness.markedIn(signs.runFrom(index, staff), position)
-            ? position
-            : written;
-        final level = swells
-            ? max(loudness.heldAt(levelAt), _swellVelocity)
-            : loudness.at(levelAt);
         // A chord trills under a trill line, and on from a trilled chord
         // every note of it is tied from, as one long note trills to its
         // end. So a line that ends on a note trills all of it, however it
@@ -397,7 +344,6 @@ final class PlaybackCompiler {
               joined: attack.joined,
               key: key,
               cents: cents,
-              velocity: min((level * attack.stress).round(), 127),
               channel: channel,
               voice: voice,
               source: attack.source,
@@ -412,74 +358,34 @@ final class PlaybackCompiler {
       }
     }
     _join(sounding);
-    final pedals = _pedals(score, time, windows, timeline);
     return PlaybackScript._(
       timeline,
       stableSorted(
-        [for (final note in sounding) note.played(pedals[note.source.staff])],
+        [for (final note in sounding) note.played()],
         (a, b) => a.start.compareTo(b.start),
       ),
       totalSeconds: seconds,
-      channels: [
-        for (final (:setup, :swell, staves: _) in channels)
-          swell == null ? setup : setup._expressing(swell.build()),
-      ],
+      channels: channels,
       bars: [for (final bar in timeline) bar.played],
     );
   }
 }
 
-typedef _Sound = ({
-  int channel,
-  Instrument instrument,
-  _Loudness loudness,
-  bool swells,
-});
+typedef _Sound = ({int channel, Instrument instrument});
 
-typedef _Heard = ({ChannelSetup setup, _Swell? swell, List<StaffId> staves});
-
-/// What the measure-repeat signs of a score play and where their runs
-/// start, read once per compile.
+/// What the measure-repeat signs of a score play, read once per compile.
 final class _Signs {
-  _Signs(Score score, this._time)
-    : _measures = score.measures,
-      _played = [
+  _Signs(Score score)
+    : _played = [
         for (final (k, _) in score.staves.indexed)
           playedBars(score.measures, k),
       ];
 
-  final Seq<MeasureColumn> _measures;
-  final _Timeline _time;
-
   /// [playedBars] by staff index.
   final List<List<int>> _played;
 
-  /// By staff index and bar, the first bar of its run of signs, or the bar
-  /// itself when it has no sign.
-  late final List<List<int>> _runStarts = [
-    for (var k = 0; k < _played.length; k++) _runStartsOn(k),
-  ];
-
   /// The bar whose notes the staff at index [k] of bar [bar] plays.
   int played(int bar, int k) => _played[k][bar];
-
-  /// Where the run of bars under measure-repeat signs on [staff] that ends
-  /// with bar [index] starts.
-  Moment runFrom(int index, StaffId staff) {
-    final k = _measures[index].staves.indexWhere((s) => s.staff == staff);
-    return Moment.zero + _time.startOf(_runStarts[k][index]);
-  }
-
-  List<int> _runStartsOn(int k) {
-    final starts = List<int>.filled(_measures.length, 0);
-    for (var bar = 1; bar < _measures.length; bar++) {
-      final inRun =
-          _measures[bar].staves[k].measureRepeat != null &&
-          _measures[bar - 1].staves[k].measureRepeat != null;
-      starts[bar] = inRun ? starts[bar - 1] : bar;
-    }
-    return starts;
-  }
 }
 
 typedef _Lane = (StaffId, VoiceSlot);
@@ -487,41 +393,6 @@ typedef _Lane = (StaffId, VoiceSlot);
 /// Channels for pitched parts, in order. Channel 9 is General MIDI's
 /// percussion channel.
 const _melodicChannels = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15];
-
-/// The tempo playback runs at through a score, from its tempo marks and its
-/// tempo lines. Edits read it to keep the tempo of the bars they move.
-final class PlayedTempo {
-  /// Reads the tempo of every point of [score].
-  factory PlayedTempo(Score score) {
-    final time = _Timeline(score);
-    return PlayedTempo._(time, _TempoMap(score, time));
-  }
-
-  PlayedTempo._(this._time, this._map);
-
-  final _Timeline _time;
-  final _TempoMap _map;
-
-  /// The tempo at [offset] into [measure].
-  Tempo at(MeasureId measure, Moment offset) =>
-      _map.tempoAt(_time.of(measure, offset));
-
-  /// The tempo [line] reaches at [offset] into [measure] when no later line
-  /// takes over from it, or null when [line] is not a tempo line.
-  Tempo? alongLine(SpannerId line, MeasureId measure, Moment offset) =>
-      _map.pieceOf(line)?.tempoAt(_time.of(measure, offset));
-
-  /// The tempo line still moving the tempo at [offset] into [measure], and
-  /// the tempo it moves to, or null when the tempo holds there.
-  ({SpannerId line, Tempo target})? movingAt(MeasureId measure, Moment offset) {
-    final position = _time.of(measure, offset);
-    return switch (_map.pieceAt(position)) {
-      _TempoPiece(:final line?, :final to, :final target) when position < to =>
-        (line: line, target: target),
-      _ => null,
-    };
-  }
-}
 
 /// A window of one played bar: the bar's index in the score, which pass it is
 /// on, and the part of it that plays.
@@ -560,134 +431,33 @@ final class _Timeline {
 
 /// The channel and sound of every unmuted staff, and the channel setups to
 /// send for the parts that are heard.
-///
-/// A part swells when its instrument has single-note dynamics and no other
-/// heard part plays on its channel, since expression moves the whole
-/// channel.
-({List<_Heard> channels, Map<StaffId, _Sound> sounds}) _soundSetup(
+({List<ChannelSetup> channels, Map<StaffId, _Sound> sounds}) _soundSetup(
   Score score,
   PlaybackOptions options,
-  _Timeline time,
-  _TempoMap tempo,
 ) {
-  final heard = <(Part, int)>[];
   var melodic = 0;
-  for (final part in score.parts) {
-    final channel = part.instrument.isPercussion
+  final channels = <ChannelSetup>[];
+  final sounds = <StaffId, _Sound>{};
+  for (final Part(:id, :instrument, :staves) in score.parts) {
+    final channel = instrument.isPercussion
         ? 9
         : _melodicChannels[melodic++ % _melodicChannels.length];
-    if (!options.muted.contains(part.id)) {
-      heard.add((part, channel));
+    if (options.muted.contains(id)) {
+      continue;
     }
-  }
-  final shared = <int>{};
-  final seen = <int>{};
-  for (final (_, channel) in heard) {
-    if (!seen.add(channel)) {
-      shared.add(channel);
-    }
-  }
-  final channels = <_Heard>[];
-  final sounds = <StaffId, _Sound>{};
-  for (final (Part(:id, :instrument, :staves), channel) in heard) {
-    final loudness = _Loudness(score, staves, time, tempo);
-    final swells = instrument.singleNoteDynamics && !shared.contains(channel);
-    channels.add((
-      setup: ChannelSetup(
+    channels.add(
+      ChannelSetup(
         channel: channel,
         part: id,
         program: instrument.program,
         bank: instrument.bank,
       ),
-      swell: swells ? _Swell(loudness) : null,
-      staves: [for (final staff in staves) staff.id],
-    ));
+    );
     for (final staff in staves) {
-      sounds[staff.id] = (
-        channel: channel,
-        instrument: instrument,
-        loudness: loudness,
-        swells: swells,
-      );
+      sounds[staff.id] = (channel: channel, instrument: instrument);
     }
   }
   return (channels: channels, sounds: sounds);
-}
-
-/// The velocity a note of a part that swells strikes at with no accent, and
-/// the level at which its channel's expression is full. It leaves room on
-/// velocity for a marcato: 84 times 1.5 is 126.
-const _swellVelocity = 84;
-
-final class _Swell {
-  _Swell(this._loudness);
-
-  final _Loudness _loudness;
-  final List<ExpressionPoint> _points = [];
-
-  /// A bar whose staves are all under measure-repeat signs of one bar
-  /// reads that bar's levels, until a dynamic or hairpin written in the run
-  /// of signs takes over, as its chords do.
-  void sample(
-    _Bar bar,
-    Seq<MeasureColumn> measures,
-    _Signs signs,
-    int index,
-    List<StaffId> staves,
-    _Timeline time,
-  ) {
-    final own = time.startOf(index);
-    final column = measures[index];
-    final sources = {
-      for (final staff in staves)
-        signs.played(index, column.staves.indexWhere((s) => s.staff == staff)),
-    };
-    if (sources.length != 1 || sources.single == index) {
-      _stretch(bar, own, bar.from, bar.to);
-      return;
-    }
-    final takeover = _loudness.firstMarkIn(
-      signs.runFrom(index, staves.first),
-      Moment.zero + own + column.length,
-    );
-    final cut = switch (takeover) {
-      null => bar.to,
-      final at when at - own < bar.from => bar.from,
-      final at when at - own > bar.to => bar.to,
-      final at => at - own,
-    };
-    _stretch(bar, time.startOf(sources.single), bar.from, cut);
-    _stretch(bar, own, cut, bar.to);
-  }
-
-  /// Adds the levels from [from] to [to] into [bar], read at [base] plus
-  /// the offset.
-  void _stretch(_Bar bar, Length base, Moment from, Moment to) {
-    if (!(from < to)) {
-      return;
-    }
-    _add(bar.secondsAt(from), _loudness.heldAt(from + base));
-    for (final (at, level) in _loudness.changesIn(from + base, to + base)) {
-      _add(bar.secondsAt(at - base), level);
-    }
-  }
-
-  void _add(double seconds, double level) {
-    final value = min((level * 127 / _swellVelocity).round(), 127);
-    if (_points.lastOrNull?.seconds == seconds) {
-      _points.removeLast();
-    }
-    if (_points.lastOrNull?.value != value) {
-      _points.add(ExpressionPoint(seconds, value));
-    }
-  }
-
-  Expression build() => _points.isEmpty
-      ? Expression.full
-      : Expression._([
-          ExpressionPoint(0, _points.first.value),
-          ..._points.skip(1),
-        ]);
 }
 
 /// The spans of every trill line, by staff, from the onset of the note it
@@ -829,8 +599,7 @@ final class PlaybackOptions {
   final Set<PartId> muted;
 }
 
-/// A compiled score. Immutable; recompile after an edit (cheap, see the
-/// library doc).
+/// A compiled score. Immutable.
 final class PlaybackScript {
   const PlaybackScript._(
     this._timeline,
@@ -930,47 +699,6 @@ final class PlaybackScript {
   }
 }
 
-/// The played bars of [script] as the clocks that time them, for a writer
-/// that places the script in notated time, as a MIDI file does.
-List<BarClock> barClocks(PlaybackScript script) => [
-  for (final bar in script._timeline) BarClock._(bar),
-];
-
-/// How one played bar passes time, measured from the first point of it
-/// that plays.
-final class BarClock {
-  BarClock._(this._bar);
-
-  final _Bar _bar;
-
-  /// The played bar this clock times.
-  PlayedBar get played => _bar.played;
-
-  /// How much of the bar plays: all of it, or the part a range keeps.
-  Length get length => _bar.from.until(_bar.to);
-
-  /// Where the tempo starts to hold or to move, first at zero and then in
-  /// order. Each lasts until the next, or until [length].
-  List<({Length at, bool steady})> get paces {
-    final steps = _bar.clock._steps;
-    final first =
-        _partition(steps.length, (i) => steps[i].from > _bar.from) - 1;
-    return [
-      for (final step in steps.skip(first))
-        if (step.from < _bar.to)
-          (
-            at: step.from <= _bar.from
-                ? Length.zero
-                : _bar.from.until(step.from),
-            steady: step.pace.steady,
-          ),
-    ];
-  }
-
-  /// Seconds of the script at [into] past the first point that plays.
-  double secondsAt(Length into) => _bar.secondsAt(_bar.from + into);
-}
-
 /// Where playback is at one moment of a script.
 final class PlaybackPoint {
   /// A point [offset] whole notes into [bar], with the [next] bar to play.
@@ -995,7 +723,6 @@ final class PlaybackNote {
     required this.start,
     required this.duration,
     required this.key,
-    required this.velocity,
     required this.channel,
     required this.source,
     this.cents = 0,
@@ -1016,15 +743,8 @@ final class PlaybackNote {
   /// MIDI key 0–127.
   final int key;
 
-  /// 0 or 50, the cents above [key] for a quarter tone. The player passes
-  /// it to `MidiOutput.noteOn`, and `scoreToMidi` writes it as a pitch bend.
+  /// 0 or 50, the cents above [key] for a quarter tone.
   final int cents;
-
-  /// The MIDI velocity, from the dynamic at the note and its accents. It is
-  /// 12 to 127, from [Dynamic.pppp] up to the cap. On a part that swells it
-  /// is at least 84, and its channel's [ChannelSetup.expression] carries the
-  /// level below that.
-  final int velocity;
 
   /// The MIDI channel, 0 to 15. Channel 9 plays percussion parts.
   final int channel;
@@ -1044,16 +764,7 @@ final class ChannelSetup {
     required this.part,
     required this.program,
     this.bank = 0,
-    this.expression = Expression.full,
   });
-
-  ChannelSetup _expressing(Expression expression) => ChannelSetup(
-    channel: channel,
-    part: part,
-    program: program,
-    bank: bank,
-    expression: expression,
-  );
 
   /// The MIDI channel, 0 to 15. A percussion part plays on 9, and pitched parts
   /// share channels in turn when there are more than 15.
@@ -1067,57 +778,6 @@ final class ChannelSetup {
 
   /// The sound bank, 0 or more, of the part's instrument.
   final int bank;
-
-  /// The channel's expression, MIDI controller 11, through the script. It
-  /// follows the dynamics for a part whose instrument has
-  /// [Instrument.singleNoteDynamics], unless another heard part shares the
-  /// channel, and is [Expression.full] otherwise.
-  final Expression expression;
-}
-
-/// A change of a channel's expression: [value] from [seconds] on.
-final class ExpressionPoint {
-  /// [value] from [seconds] of the script on.
-  const ExpressionPoint(this.seconds, this.value);
-
-  /// Seconds from the start of the script.
-  final double seconds;
-
-  /// 0 to 127, the value of MIDI controller 11.
-  final int value;
-}
-
-/// How loud a channel lets its notes sound through a script, as MIDI
-/// controller 11 (expression), held from each point to the next. It scales
-/// the notes already sounding too, so a held note follows it.
-///
-/// A level at or above a velocity of 84 is full expression, 127, and the
-/// note's velocity carries the rest. Below it the expression is the level
-/// times 127 / 84, and the note strikes at 84 or its accents' share above.
-/// So a note starts at about the loudness it would have on a part that does
-/// not swell, unless it has both an accent and a marcato, which the cap of
-/// 127 holds back.
-final class Expression {
-  const Expression._(this.points);
-
-  /// 127 throughout, as a channel with no expression plays.
-  static const full = Expression._([ExpressionPoint(0, 127)]);
-
-  /// In order of time, the first at 0, no two in a row with one value.
-  final List<ExpressionPoint> points;
-
-  /// The value at [seconds]. Before 0 it is the value at 0.
-  int at(double seconds) {
-    final after = _partition(points.length, (i) => points[i].seconds > seconds);
-    return points[after == 0 ? 0 : after - 1].value;
-  }
-
-  /// The first second after [seconds] where the value changes, or null
-  /// when it holds to the end.
-  double? nextAfter(double seconds) {
-    final after = _partition(points.length, (i) => points[i].seconds > seconds);
-    return after == points.length ? null : points[after].seconds;
-  }
 }
 
 /// One pass through a bar, and when in the script it plays.
@@ -1178,7 +838,6 @@ final class _Attack {
     required this.onset,
     required this.length,
     required this.note,
-    required this.stress,
     required this.gate,
     required this.joined,
     required this.source,
@@ -1189,9 +848,6 @@ final class _Attack {
 
   /// As played. Inside a figure only the last note keeps its tie.
   final Note note;
-
-  /// The factor on its dynamic's velocity.
-  final double stress;
 
   /// The share of [length] its marks make it sound, or null where none do.
   final double? gate;
@@ -1215,7 +871,6 @@ final class _Sounding {
     required this.joined,
     required this.key,
     required this.cents,
-    required this.velocity,
     required this.channel,
     required this.voice,
     required this.source,
@@ -1247,28 +902,22 @@ final class _Sounding {
   double overlap = 0;
   final int key;
   final int cents;
-  final int velocity;
   final int channel;
   final VoiceSlot voice;
   final EventRef source;
 
   _Lane get lane => (source.staff, voice);
 
-  /// The note as it sounds. A [pedal] that is down when the key is let go
-  /// holds it until the pedal lifts.
-  PlaybackNote played(_Pedal? pedal) {
-    final lift = pedal?.liftAfter(end - release);
-    return PlaybackNote(
-      start: start,
-      duration: lift == null ? end - start - release : lift - start,
-      overlap: lift == null ? overlap : 0,
-      key: key,
-      cents: cents,
-      velocity: velocity,
-      channel: channel,
-      source: source,
-    );
-  }
+  /// The note as it sounds.
+  PlaybackNote played() => PlaybackNote(
+    start: start,
+    duration: end - start - release,
+    overlap: overlap,
+    key: key,
+    cents: cents,
+    channel: channel,
+    source: source,
+  );
 }
 
 /// The first index in `[0, length)` where [reached] holds, given that it

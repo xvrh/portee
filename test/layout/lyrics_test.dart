@@ -2,19 +2,15 @@ import 'dart:math' as math;
 
 import 'package:portee/portee.dart';
 import 'package:portee/src/layout/bar_layout.dart';
-import 'package:portee/src/layout/breaking.dart';
 import 'package:portee/src/layout/lyrics.dart';
-import 'package:portee/src/layout/signatures.dart';
 import 'package:test/test.dart';
 
-import '../model/editor/editor.dart';
+import '../support/build.dart';
 import 'support/bars.dart';
 import 'support/fake_measurer.dart';
-import 'support/sheets.dart';
 
 const EngravingStyle style = EngravingStyle.standard;
 const FakeMeasurer text = FakeMeasurer();
-const SystemLead lead = SystemLead(parts: [], firstIndent: 6, indent: 2);
 
 /// The fake measurer's lyric metrics at the standard size of 2, and the
 /// room a syllable keeps on each side at that size.
@@ -965,37 +961,30 @@ void main() {
       SetLyric(eventOf(1301), 1, syllable('-re')),
     ]);
 
-    test('of a begin syllable with no later syllable in its lane rekeys only '
-        'its own system, which draws one hyphen after its text', () {
-      final layout = sheetOf(plain);
-      final updated = layout.update(begun);
-      final system = updated.systemAt(0);
+    test('of a begin syllable with no later syllable in its lane draws one '
+        'hyphen after its text and nothing on later systems', () {
+      final empty = sheetOf(plain);
+      final layout = sheetOf(begun);
+      final system = layout.systemAt(0);
       final hyphen = hyphensOn(system).single;
 
       expect(layout.systemCount, 6);
-      expect(updated.delta.rekeyed, {0});
       expect(
         hyphen.bounds.left,
         closeTo(syllableOn(system, 'do').bounds.right, 1e-9),
       );
       for (var i = 1; i < 6; i++) {
-        expect(updated.heightOf(i), layout.heightOf(i), reason: 'system $i');
-        expect(lyricText(updated.systemAt(i)), isEmpty, reason: 'system $i');
+        expect(layout.heightOf(i), empty.heightOf(i), reason: 'system $i');
+        expect(lyricText(layout.systemAt(i)), isEmpty, reason: 'system $i');
       }
-      expectSameSheet(updated, sheetOf(begun));
     });
 
-    test('of a syllable joining a word several systems back rekeys exactly '
-        'the systems between them, draws a hyphen on each, and an edit '
-        'elsewhere keeps them', () {
-      final layout = sheetOf(begun);
-      final untouched = layout.systemAt(5);
-      final updated = layout.update(joined);
+    test('of a syllable joining a word several systems back draws a hyphen '
+        'on each system between them', () {
+      final layout = sheetOf(joined);
 
-      expect(updated.delta.rekeyed, {0, 1, 2, 3, 4});
-      expect(identical(updated.systemAt(5), untouched), isTrue);
       for (var i = 0; i <= 4; i++) {
-        final system = updated.systemAt(i);
+        final system = layout.systemAt(i);
         expect(hyphensOn(system), isNotEmpty, reason: 'system $i');
         expect(
           hyphensOn(system).map((h) => h.origin.y).toSet(),
@@ -1003,25 +992,11 @@ void main() {
           reason: 'system $i',
         );
       }
-      expect(hyphensOn(updated.systemAt(5)), isEmpty);
+      expect(hyphensOn(layout.systemAt(5)), isEmpty);
       expect(
-        hyphensOn(updated.systemAt(4)).last.bounds.right,
-        lessThan(syllableOn(updated.systemAt(4), 're').bounds.left),
+        hyphensOn(layout.systemAt(4)).last.bounds.right,
+        lessThan(syllableOn(layout.systemAt(4), 're').bounds.left),
       );
-      expectSameSheet(updated, sheetOf(joined));
-
-      final further = updated.update(
-        after(joined, [SetLyric(eventOf(1701), 1, syllable('la'))]),
-      );
-
-      expect(further.delta.rekeyed, {5});
-      for (var i = 0; i <= 4; i++) {
-        expect(
-          identical(further.systemAt(i), updated.systemAt(i)),
-          isTrue,
-          reason: 'system $i',
-        );
-      }
     });
 
     test('is the fold of what each bar leaves open, where a rest ends an '
@@ -1057,75 +1032,6 @@ void main() {
       expect(extender.closing({}, bars[3]), LyricCarry.none);
       expect(extender.closing({}, bars[5]), extender);
       expect(extender.closing({}, bars[0]), LyricCarry.none);
-    });
-  });
-
-  group('breaking', () {
-    final plain = brokenBefore(
-      sungScore([
-        for (var bar = 0; bar < 18; bar++) [null, null, null, null],
-      ]),
-      [3, 6, 9, 12, 15],
-    );
-    final begun = after(plain, [
-      SetLyric(eventOf(101), 1, syllable('do-')),
-      SetLyric(eventOf(1301), 1, syllable('re')),
-    ]);
-    final joined = after(begun, [
-      SetLyric(eventOf(1301), 1, syllable('-re')),
-    ]);
-    List<BarLayout> layoutsOf(Score score) => [
-      for (final column in score.measures)
-        layoutBar(score.measureView(column.id), style, text),
-    ];
-    Breaks breaksOf(List<BarLayout> bars, {Breaks? previous}) => breakSystems(
-      bars: bars,
-      width: 100,
-      lead: lead,
-      style: style,
-      text: text,
-      previous: previous,
-    );
-
-    test('resumed after a change of carry alone equals a fresh break, and '
-        'keeps the plans whose carry stood', () {
-      final was = layoutsOf(begun);
-      final before = breaksOf(was);
-      // The sheet's bar cache keeps every other bar's layout by identity, and
-      // a system's key reads its bars by identity.
-      final bars = [...was]
-        ..[13] = layoutBar(joined.measureView(barId(13)), style, text);
-      final fresh = breaksOf(bars);
-      final resumed = breaksOf(bars, previous: before);
-
-      expect(before.plans, hasLength(6));
-      expect(bars[13].widths, was[13].widths);
-      expect(identical(resumed.starts, before.starts), isTrue);
-      expect(fresh.starts, before.starts);
-      for (var i = 0; i < 6; i++) {
-        expect(resumed.plans[i].key, fresh.plans[i].key, reason: 'system $i');
-        expect(resumed.plans[i].stretch, fresh.plans[i].stretch);
-        expect(resumed.plans[i].staffTops, fresh.plans[i].staffTops);
-        expect(resumed.plans[i].height, fresh.plans[i].height);
-        expect(
-          identical(resumed.plans[i], before.plans[i]),
-          i == 5,
-          reason: 'system $i',
-        );
-      }
-      expect(fresh.plans[0].key.carry, LyricCarry.none);
-      for (var i = 1; i <= 4; i++) {
-        expect(
-          fresh.plans[i].key.carry,
-          const LyricCarry({lane: OpenLyric.hyphen}),
-        );
-      }
-      expect(fresh.plans[4].key.carryOut, LyricCarry.none);
-      expect(before.plans[1].key.carry, LyricCarry.none);
-      expect(
-        fresh.plans[1].height,
-        before.plans[1].height + style.lyricGap + ascent + descent,
-      );
     });
   });
 }

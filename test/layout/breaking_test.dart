@@ -5,11 +5,10 @@ import 'package:portee/src/layout/assembly.dart';
 import 'package:portee/src/layout/bar_layout.dart';
 import 'package:portee/src/layout/breaking.dart';
 import 'package:portee/src/layout/chords.dart';
-import 'package:portee/src/layout/lyrics.dart';
 import 'package:portee/src/layout/signatures.dart';
 import 'package:test/test.dart';
 
-import '../model/editor/editor.dart';
+import '../support/build.dart';
 import 'support/bars.dart';
 import 'support/fake_measurer.dart';
 
@@ -55,14 +54,12 @@ Breaks breaksOf(
   double width, {
   SystemLead lead = lead,
   EngravingStyle style = style,
-  Breaks? previous,
 }) => breakSystems(
   bars: bars,
   width: width,
   lead: lead,
   style: style,
   text: const FakeMeasurer(),
-  previous: previous,
 );
 
 /// The natural width of a system of the units [from] to [to], by the rule on
@@ -100,18 +97,18 @@ List<int> startsOf(Breaks breaks) => [
 
 /// How wide the slices of [plan] are at its stretch.
 double springsOf(SystemPlan plan) => [
-  for (final unit in plan.key.units)
+  for (final unit in plan.spec.units)
     for (final slice in unit.slices)
       math.max(slice.rod, slice.ideal * plan.stretch),
 ].fold(0, (sum, width) => sum + width);
 
 /// Where the system of [plan] ends at its stretch.
 double endOf(SystemPlan plan) {
-  final units = plan.key.units;
+  final units = plan.spec.units;
   var x =
       plan.indent +
       units.first.widths.systemHead +
-      (plan.key.next?.widths.courtesy ?? 0) +
+      (plan.spec.next?.widths.courtesy ?? 0) +
       springsOf(plan);
   for (final (index, unit) in units.indexed) {
     x += unit.lead + (index == 0 ? 0 : unit.widths.inlineHead);
@@ -126,11 +123,6 @@ void main() {
     /// A sheet that takes three of [twelve]'s bars a system, with 5 to
     /// spare on the first.
     final sheet = naturalOf(foldBars(twelve, style), 0, 2) + 5;
-
-    /// Bar [index] of [twelve] laid out again with [count] notes.
-    BarLayout barOf(int index, int count) => layoutsOf(
-      barsOf([...List.filled(index, 4), count]),
-    )[index];
 
     test('a sheet wide enough takes every bar on one system', () {
       final breaks = breaksOf(twelve, 1000);
@@ -160,7 +152,6 @@ void main() {
           SetMeter(
             from: barId(12),
             meter: Meter.cut,
-            content: MeterContent.keepBars,
           ),
           SetBreak(barId(15), LayoutBreak.system),
         ],
@@ -246,7 +237,7 @@ void main() {
       expect(startsOf(plain).take(2), [0, 3]);
       expect(startsOf(breaks).take(2), [0, 3]);
       expect(courtesy, greaterThan(2));
-      expect(breaks.plans[0].key.next, same(bars[3]));
+      expect(breaks.plans[0].spec.next, same(bars[3]));
       expect(endOf(breaks.plans[0]), closeTo(sheet, 1e-9));
       expect(
         springsOf(breaks.plans[0]),
@@ -288,7 +279,7 @@ void main() {
     ]) {
       test('a clef change at a system\'s first bar puts its courtesy clef at '
           'the end of the system before, and one with no room sends the bar '
-          'before it on, resumed as fresh, with courtesySignatures '
+          'before it on, with courtesySignatures '
           '${engraving.courtesySignatures}', () {
         final plain = layoutsOf(barsOf(List.filled(12, 4)), style: engraving);
         final bars = layoutsOf(
@@ -303,151 +294,21 @@ void main() {
         );
         final roomy = breaksOf(bars, sheet, style: engraving);
         final tight = sheet - 4;
-        final previous = breaksOf(plain, tight, style: engraving);
-        final resumed = breaksOf(
-          bars,
-          tight,
-          style: engraving,
-          previous: previous,
-        );
 
         expect(bars[3].widths.courtesy, greaterThan(2));
         expect(startsOf(roomy).take(2), [0, 3]);
-        expect(roomy.plans[0].key.next, same(bars[3]));
+        expect(roomy.plans[0].spec.next, same(bars[3]));
         expect(endOf(roomy.plans[0]), closeTo(sheet, 1e-9));
-        expect(startsOf(previous).take(2), [0, 3]);
-        expect(startsOf(resumed).take(2), [0, 2]);
-        expect(resumed.starts, breaksOf(bars, tight, style: engraving).starts);
+        expect(
+          startsOf(breaksOf(plain, tight, style: engraving)).take(2),
+          [0, 3],
+        );
+        expect(
+          startsOf(breaksOf(bars, tight, style: engraving)).take(2),
+          [0, 2],
+        );
       });
     }
-
-    test('a courtesy that goes away lets the bar before it back into the '
-        'system it left', () {
-      final keyed = after(barsOf(List.filled(12, 4)), [
-        SetKey(from: barId(3), key: const KeySignature(2)),
-      ]);
-      final silent = after(keyed, [
-        SetKeyDisplay(barId(3), SignatureDisplay.noCourtesy),
-      ]);
-      final tight = sheet - 4;
-      final previous = breaksOf(layoutsOf(keyed), tight);
-      final bars = [...previous.units.map((unit) => unit.first)]
-        ..[3] = layoutsOf(silent)[3];
-      final resumed = breaksOf(bars, tight, previous: previous);
-
-      expect(startsOf(previous).take(2), [0, 2]);
-      expect(bars[3].widths.inlineHead, previous.units[3].widths.inlineHead);
-      expect(startsOf(resumed).take(2), [0, 3]);
-      expect(resumed.starts, breaksOf(bars, tight).starts);
-    });
-
-    test('a wider bar mid-score leaves every earlier system where it was', () {
-      final previous = breaksOf(twelve, sheet);
-      final bars = [...twelve]..[7] = barOf(7, 32);
-      final resumed = breaksOf(bars, sheet, previous: previous);
-
-      expect(startsOf(previous), [0, 3, 6, 9]);
-      expect(startsOf(resumed).take(3), [0, 3, 6]);
-      expect(startsOf(resumed), isNot(startsOf(previous)));
-      expect(resumed.starts, breaksOf(bars, sheet).starts);
-      expect(resumed.plans[0], same(previous.plans[0]));
-      expect(resumed.plans[1], same(previous.plans[1]));
-    });
-
-    test('a bar laid out again at the same widths rebreaks nothing, and only '
-        'its own system is planned again', () {
-      final previous = breaksOf(twelve, sheet);
-      final again = barOf(7, 4);
-      final bars = [...twelve]..[7] = again;
-      final resumed = breaksOf(bars, sheet, previous: previous);
-
-      expect(again, isNot(same(twelve[7])));
-      expect(again.widths, twelve[7].widths);
-      expect(identical(resumed.starts, previous.starts), isTrue);
-      expect(resumed.plans[2], isNot(same(previous.plans[2])));
-      expect(resumed.plans[2].stretch, previous.plans[2].stretch);
-      for (final system in [0, 1, 3]) {
-        expect(
-          resumed.plans[system],
-          same(previous.plans[system]),
-          reason: 'system $system',
-        );
-      }
-    });
-
-    test('the same bars break to the same list of starts', () {
-      final previous = breaksOf(twelve, sheet);
-      final resumed = breaksOf(twelve, sheet, previous: previous);
-
-      expect(identical(resumed.starts, previous.starts), isTrue);
-      for (final (index, plan) in resumed.plans.indexed) {
-        expect(plan, same(previous.plans[index]));
-      }
-    });
-
-    test('a bar that changes width without moving a break leaves the later '
-        'systems as they were', () {
-      final previous = breaksOf(twelve, sheet);
-      final bars = [...twelve]..[4] = barOf(4, 8);
-      final resumed = breaksOf(bars, sheet, previous: previous);
-
-      expect(bars[4].widths.body, greaterThan(twelve[4].widths.body));
-      expect(startsOf(resumed), [0, 3, 6, 9]);
-      expect(identical(resumed.starts, previous.starts), isFalse);
-      expect(resumed.plans[0], same(previous.plans[0]));
-      expect(resumed.plans[1].stretch, lessThan(previous.plans[1].stretch));
-      expect(resumed.plans[2], same(previous.plans[2]));
-      expect(resumed.plans[3], same(previous.plans[3]));
-    });
-
-    test('a narrower first bar of a system moves back to the system before '
-        'it', () {
-      final previous = breaksOf(twelve, sheet);
-      final bars = [...twelve]..[6] = barOf(6, 1);
-      final resumed = breaksOf(bars, sheet, previous: previous);
-
-      expect(startsOf(previous), [0, 3, 6, 9]);
-      expect(startsOf(resumed), [0, 3, 7, 10]);
-      expect(resumed.starts, breaksOf(bars, sheet).starts);
-      expect(resumed.plans[0], same(previous.plans[0]));
-    });
-
-    test('bars that lose their first bar, their last bar or every bar they '
-        'had break as they do afresh', () {
-      final previous = breaksOf(twelve.sublist(0, 10), sheet);
-
-      expect(startsOf(previous), [0, 3, 6, 9]);
-      for (final bars in [
-        twelve.sublist(1, 10),
-        twelve.sublist(0, 9),
-        twelve.sublist(10),
-      ]) {
-        final resumed = breaksOf(bars, sheet, previous: previous);
-
-        expect(resumed.starts, isNot(previous.starts));
-        expect(resumed.starts, breaksOf(bars, sheet).starts);
-      }
-    });
-
-    test('a new sheet width breaks again from the first bar', () {
-      final previous = breaksOf(twelve, sheet);
-      final wider = naturalOf(foldBars(twelve, style), 0, 3) + 5;
-      final resumed = breaksOf(twelve, wider, previous: previous);
-
-      expect(startsOf(resumed), [0, 4, 8]);
-      expect(resumed.width, wider);
-      expect(resumed.plans[0].key.width, wider);
-    });
-
-    test('a new lead breaks again from the first bar', () {
-      const wide = SystemLead(parts: [], firstIndent: 20, indent: 20);
-      final previous = breaksOf(twelve, sheet);
-      final resumed = breaksOf(twelve, sheet, lead: wide, previous: previous);
-
-      expect(startsOf(resumed), [0, 2, 4, 6, 8, 10]);
-      expect(resumed.starts, breaksOf(twelve, sheet, lead: wide).starts);
-      expect(resumed.lead, same(wide));
-    });
 
     test('a later system has its own indent to fill', () {
       const deep = SystemLead(parts: [], firstIndent: 25, indent: 0);
@@ -599,25 +460,6 @@ void main() {
       expect(foldBars(all, folding)[1].staves.single.above, restRunRise(style));
     });
 
-    test('two units are equal when they hold the same bar objects', () {
-      final again = layoutsOf(score);
-
-      expect(SingleBar(bars[3]), SingleBar(bars[3]));
-      expect(SingleBar(bars[3]), isNot(SingleBar(again[3])));
-      expect(
-        RestRun([bars[1], bars[2]], body: 12, countRise: 0),
-        RestRun([bars[1], bars[2]], body: 12, countRise: 0),
-      );
-      expect(
-        RestRun([bars[1], bars[2]], body: 12, countRise: 0),
-        isNot(RestRun([bars[1], again[2]], body: 12, countRise: 0)),
-      );
-      expect(
-        RestRun([bars[1], bars[2]], body: 12, countRise: 0),
-        isNot(RestRun([bars[1], bars[2], bars[4]], body: 12, countRise: 0)),
-      );
-    });
-
     test('a rest run is taken whole by one system', () {
       final rests = layoutsOf(barsOf([4, 0, 0, 0, 0, 0, 0, 4, 4]));
       final breaks = breaksOf(rests, 34, style: folding);
@@ -677,8 +519,8 @@ void main() {
       final breaks = breaksOf(twelve.sublist(0, 4), sheet);
 
       expect(startsOf(breaks), [0, 3]);
-      expect(breaks.plans[0].key.last, isFalse);
-      expect(breaks.plans[1].key.last, isTrue);
+      expect(breaks.plans[0].spec.last, isFalse);
+      expect(breaks.plans[1].spec.last, isTrue);
       expect(breaks.plans[1].stretch, 1);
       expect(endOf(breaks.plans[1]), lessThan(sheet * 0.75));
     });
@@ -716,7 +558,7 @@ void main() {
         style: const EngravingStyle(justifyLastSystemFrom: 0),
       );
 
-      expect(nearlyFull.plans.last.key.last, isTrue);
+      expect(nearlyFull.plans.last.spec.last, isTrue);
       expect(endOf(nearlyFull.plans.last), closeTo(sheet, 1e-9));
       expect(endOf(always.plans.last), closeTo(sheet, 1e-9));
     });
@@ -765,8 +607,8 @@ void main() {
         'indent', () {
       final breaks = breaksOf(twelve, sheet);
 
-      expect(breaks.plans[0].key.first, isTrue);
-      expect(breaks.plans[1].key.first, isFalse);
+      expect(breaks.plans[0].spec.first, isTrue);
+      expect(breaks.plans[1].spec.first, isFalse);
       expect(breaks.plans[0].indent, 6);
       expect(breaks.plans[1].indent, 2);
       expect(breaks.plans[0].labelAt.x, 6);
@@ -904,7 +746,7 @@ void main() {
       final plain = breaksOf(plainBars, wide).plans[0];
       final plan = breaksOf(bars, wide).plans[0];
 
-      expect(plan.key.next, same(bars[3]));
+      expect(plan.spec.next, same(bars[3]));
       expect(
         plain.staffTops[1] - plain.staffTops[0],
         closeTo(staffHeight + 1.632 + 4 + 1.392, 1e-9),
@@ -947,158 +789,6 @@ void main() {
         reason: 'the natural that cancels it',
       );
       expect(plan.staffTops, plain.staffTops);
-    });
-
-    test('a plan lists its bars and is found again by its key', () {
-      final breaks = breaksOf(twelve, sheet);
-      final key = breaks.plans[1].key;
-      final same = SystemKey(
-        units: [for (final bar in twelve.sublist(3, 6)) SingleBar(bar)],
-        next: twelve[6],
-        width: sheet,
-        lead: lead,
-        first: false,
-        last: false,
-        carry: LyricCarry.none,
-        carryOut: LyricCarry.none,
-      );
-
-      expect(breaks.plans[1].bars, [barId(3), barId(4), barId(5)]);
-      expect(same, key);
-      expect(same.hashCode, key.hashCode);
-      for (final other in [
-        SystemKey(
-          units: key.units,
-          next: twelve[7],
-          width: sheet,
-          lead: lead,
-          first: false,
-          last: false,
-          carry: LyricCarry.none,
-          carryOut: LyricCarry.none,
-        ),
-        SystemKey(
-          units: key.units,
-          next: key.next,
-          width: sheet + 1,
-          lead: lead,
-          first: false,
-          last: false,
-          carry: LyricCarry.none,
-          carryOut: LyricCarry.none,
-        ),
-        SystemKey(
-          units: key.units,
-          next: key.next,
-          width: sheet,
-          lead: flush,
-          first: false,
-          last: false,
-          carry: LyricCarry.none,
-          carryOut: LyricCarry.none,
-        ),
-        SystemKey(
-          units: key.units,
-          next: key.next,
-          width: sheet,
-          lead: lead,
-          first: true,
-          last: false,
-          carry: LyricCarry.none,
-          carryOut: LyricCarry.none,
-        ),
-        SystemKey(
-          units: key.units,
-          next: key.next,
-          width: sheet,
-          lead: lead,
-          first: false,
-          last: true,
-          carry: LyricCarry.none,
-          carryOut: LyricCarry.none,
-        ),
-        SystemKey(
-          units: [for (final bar in twelve.sublist(6, 9)) SingleBar(bar)],
-          next: key.next,
-          width: sheet,
-          lead: lead,
-          first: false,
-          last: false,
-          carry: LyricCarry.none,
-          carryOut: LyricCarry.none,
-        ),
-        SystemKey(
-          units: key.units.sublist(0, 2),
-          next: key.next,
-          width: sheet,
-          lead: lead,
-          first: false,
-          last: false,
-          carry: LyricCarry.none,
-          carryOut: LyricCarry.none,
-        ),
-        SystemKey(
-          units: key.units,
-          next: key.next,
-          width: sheet,
-          lead: lead,
-          first: false,
-          last: false,
-          carry: const LyricCarry({
-            (staff: StaffId(2000), voice: VoiceSlot.one, verse: 1):
-                OpenLyric.hyphen,
-          }),
-          carryOut: LyricCarry.none,
-        ),
-        SystemKey(
-          units: key.units,
-          next: key.next,
-          width: sheet,
-          lead: lead,
-          first: false,
-          last: false,
-          carry: LyricCarry.none,
-          carryOut: const LyricCarry({
-            (staff: StaffId(2000), voice: VoiceSlot.one, verse: 1):
-                OpenLyric.extender,
-          }),
-        ),
-      ]) {
-        expect(other, isNot(key));
-      }
-    });
-
-    test('a key holds its carries by value', () {
-      const lane = (staff: StaffId(2000), voice: VoiceSlot.one, verse: 1);
-      final breaks = breaksOf(twelve, sheet);
-      final key = breaks.plans[1].key;
-      final carried = SystemKey(
-        units: key.units,
-        next: key.next,
-        width: sheet,
-        lead: lead,
-        first: false,
-        last: false,
-        carry: const LyricCarry({lane: OpenLyric.hyphen}),
-        carryOut: const LyricCarry({lane: OpenLyric.extender}),
-      );
-      final again = SystemKey(
-        units: key.units,
-        next: key.next,
-        width: sheet,
-        lead: lead,
-        first: false,
-        last: false,
-        carry: LyricCarry(Map.of(carried.carry.open)),
-        carryOut: LyricCarry(Map.of(carried.carryOut.open)),
-      );
-
-      expect(again, carried);
-      expect(again.hashCode, carried.hashCode);
-      expect(
-        const LyricCarry({lane: OpenLyric.hyphen}),
-        isNot(const LyricCarry({lane: OpenLyric.extender})),
-      );
     });
   });
 }

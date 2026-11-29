@@ -1,12 +1,10 @@
-/// The rules a stored value keeps. Each function returns why its value
-/// breaks the rule, or null. The edits refuse with that message and the
-/// file readers fail with it at the value's path, so every way into a score
-/// accepts the same values.
+/// The rules a score's values keep. Each function returns why its value
+/// breaks the rule, or null. MusicXML import approximates a value that would
+/// break one, and names the rule in its warning.
 library;
 
 import 'events.dart';
 import 'pitch.dart';
-import 'refs.dart';
 import 'score.dart';
 import 'spanner_ends.dart';
 import 'time.dart';
@@ -39,11 +37,6 @@ String? repeatProblem(int times) =>
 /// Refuses a [bpm] that is not a finite number above 0.
 String? tempoProblem(double bpm) =>
     bpm > 0 && bpm.isFinite ? null : 'a tempo is a finite number above 0';
-
-/// Refuses a tempo line [factor] that is not a finite number above 0.
-String? factorProblem(double factor) => factor > 0 && factor.isFinite
-    ? null
-    : 'a factor is a finite number above 0';
 
 /// Refuses a negative [finger] number.
 String? fingerProblem(int finger) =>
@@ -97,32 +90,6 @@ String? pitchProblem(Pitch pitch) => pitch.midiKey >= 0 && pitch.midiKey <= 127
     ? null
     : 'a pitch lies within MIDI keys 0 to 127';
 
-/// Whether [instrument] takes a tone of the kind a note offers: a drum on a
-/// percussion staff, a pitch on a pitched one.
-String? toneKindProblem(Instrument instrument, {required bool isDrum}) {
-  if (isDrum == instrument.isPercussion) {
-    return null;
-  }
-  return isDrum
-      ? 'a pitched staff takes pitches'
-      : 'a percussion staff takes drums';
-}
-
-/// A pitch in the MIDI range on a pitched staff, or a drum of the part's
-/// kit on a percussion staff.
-String? toneProblem(Instrument instrument, Tone tone) => switch (tone) {
-  Pitch() => toneKindProblem(instrument, isDrum: false) ?? pitchProblem(tone),
-  Drum() =>
-    toneKindProblem(instrument, isDrum: true) ??
-        (instrument.soundOf(tone) == null ? 'the kit has no $tone' : null),
-};
-
-/// Refuses a [string] index, from 0, that [instrument] has no string for.
-String? stringProblem(Instrument instrument, int string) =>
-    string >= 0 && string < instrument.strings.length
-    ? null
-    : 'the instrument has no such string';
-
 /// The pauses, which hold time under them.
 const Set<Articulation> fermatas = {
   Articulation.fermata,
@@ -131,13 +98,6 @@ const Set<Articulation> fermatas = {
 
 /// Whether [marks] hold a pause.
 bool holdsPause(Set<Articulation> marks) => marks.any(fermatas.contains);
-
-/// The only articulations a rest can carry.
-const Set<Articulation> restMarks = fermatas;
-
-/// Refuses rest [marks] that hold anything but a fermata.
-String? restMarksProblem(Set<Articulation> marks) =>
-    restMarks.containsAll(marks) ? null : 'a rest holds only a fermata';
 
 /// Refuses [spanner] where it cannot stand in [score]: its ends out of
 /// order, or, for one that joins notes, both ends on one event, or an end
@@ -155,60 +115,6 @@ String? spannerProblem(Score score, Spanner spanner) {
 }
 
 const _endsAfterStart = 'a slur or glissando ends after it starts';
-
-/// [spanner] with each end it has on a chord stored where it is in
-/// [score], as MuseScore 4 stores a slur's chords and a glissando's notes.
-/// A slur's first end on a chord of its own voice moves to that chord's
-/// onset. Its last end on a chord that starts after its first point moves
-/// to that chord's onset and names the chord's voice when it is not the
-/// slur's own ([Slur.endVoice]). A glissando names the note of each end
-/// that is on a chord. Each end resolves in [score] where it did before, and
-/// a later edit of other notes does not move it. The same object when
-/// nothing changes, and for a spanner that does not join notes.
-Spanner endsHeld(Score score, Spanner spanner) {
-  if (!spanner.kind.joinsNotes) {
-    return spanner;
-  }
-  final ends = score.spannerEnds(spanner);
-  final SpannerEnds(startsOn: first, endsOn: last) = ends;
-  if (first == null || last == null || ends.collapsed) {
-    return spanner;
-  }
-  var from = spanner.first;
-  var to = spanner.last;
-  var kind = spanner.kind;
-  switch (kind) {
-    case Slur(:final dashed):
-      final own = spanner.voice ?? VoiceSlot.one;
-      if (first.voice == own && first.event is ChordEvent) {
-        from = ScorePoint(from.measure, first.onset);
-      }
-      final onset = ScorePoint(last.ref.measure, last.onset);
-      if (last.event is ChordEvent && score.compare(from, onset) < 0) {
-        to = onset;
-        kind = Slur(
-          dashed: dashed,
-          endVoice: last.voice == own ? null : last.voice,
-        );
-      }
-    case final Glissando line:
-      kind = Glissando(
-        from: ends.startNote?.id ?? line.from,
-        to: ends.endNote?.id ?? line.to,
-      );
-    default:
-  }
-  return kind == spanner.kind && from == spanner.first && to == spanner.last
-      ? spanner
-      : Spanner(
-          id: spanner.id,
-          kind: kind,
-          staff: spanner.staff,
-          voice: spanner.voice,
-          first: from,
-          last: to,
-        );
-}
 
 /// A spanner that joins notes ends after it starts; any other ends no
 /// sooner than it starts. The ends are bar indices and offsets so the rule
@@ -252,13 +158,4 @@ String? instrumentProblem(Instrument instrument) {
         ])
           pitchProblem(pitch),
       ].nonNulls.firstOrNull;
-}
-
-/// Refuses a [template] with no staff, with a clef count that differs from its
-/// staves, or with an instrument that [instrumentProblem] refuses.
-String? templateProblem(PartTemplate template) {
-  final PartTemplate(:instrument, :staves, :clefs) = template;
-  return staves < 1 || (clefs != null && clefs.length != staves)
-      ? 'a part needs a staff and a clef each'
-      : instrumentProblem(instrument);
 }

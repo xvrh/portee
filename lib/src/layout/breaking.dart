@@ -21,8 +21,6 @@ import 'text.dart';
 
 /// What a system takes whole. It is one bar, or a run of rest-only bars drawn
 /// as one multi-measure rest.
-///
-/// Two units are equal when they hold the same `BarLayout` objects.
 sealed class BreakUnit {
   const BreakUnit();
 
@@ -89,13 +87,6 @@ final class SingleBar extends BreakUnit {
 
   @override
   List<BarStaff> get staves => bar.staves;
-
-  @override
-  bool operator ==(Object other) =>
-      other is SingleBar && identical(other.bar, bar);
-
-  @override
-  int get hashCode => identityHashCode(bar);
 }
 
 /// Two or more rest-only bars drawn as one H-bar rest with their count
@@ -149,17 +140,6 @@ final class RestRun extends BreakUnit {
 
   @override
   double get lead => 0;
-
-  @override
-  bool operator ==(Object other) =>
-      other is RestRun &&
-      other.bars.length == bars.length &&
-      Iterable<int>.generate(
-        bars.length,
-      ).every((i) => identical(other.bars[i], bars[i]));
-
-  @override
-  int get hashCode => Object.hashAll(bars.map(identityHashCode));
 }
 
 /// One unit per bar, or with `style.multiMeasureRests` one [RestRun] per
@@ -204,15 +184,10 @@ List<BreakUnit> foldBars(List<BarLayout> bars, EngravingStyle style) {
   return units;
 }
 
-/// Everything a system's layout is a function of under one style and one
-/// text measurer. Equal keys give equal systems, so a plan and an assembled
-/// system are both reused by key.
-///
-/// Bars are compared by identity, because a BarLayout is replaced exactly when
-/// its bar was laid out again. [carry] and [carryOut] are compared by value.
-final class SystemKey {
-  /// Makes the key of a system of [units].
-  SystemKey({
+/// What one system is planned and assembled from.
+final class SystemSpec {
+  /// Makes the spec of a system of [units].
+  SystemSpec({
     required this.units,
     required this.next,
     required this.width,
@@ -234,7 +209,7 @@ final class SystemKey {
   /// The sheet's width in staff spaces.
   final double width;
 
-  /// What stands before the system's first bar. Compared by identity.
+  /// What stands before the system's first bar.
   final SystemLead lead;
 
   /// The first system prints full part names and has its own indent.
@@ -251,34 +226,6 @@ final class SystemKey {
   /// next system's [carry]. None on the last system, which carries nothing
   /// on. A final melisma's extender reads [next] instead.
   final LyricCarry carryOut;
-
-  @override
-  bool operator ==(Object other) =>
-      other is SystemKey &&
-      other.width == width &&
-      other.first == first &&
-      other.last == last &&
-      identical(other.lead, lead) &&
-      identical(other.next, next) &&
-      other.carry == carry &&
-      other.carryOut == carryOut &&
-      other.units.length == units.length &&
-      Iterable<int>.generate(
-        units.length,
-      ).every((i) => other.units[i] == units[i]);
-
-  /// Computed once. A key is hashed several times an update, by the plans
-  /// kept from the last break, the delta and the memo of assembled systems.
-  @override
-  late final int hashCode = Object.hash(
-    width,
-    first,
-    last,
-    identityHashCode(next),
-    carry,
-    carryOut,
-    Object.hashAll(units),
-  );
 }
 
 /// One staff of a planned system.
@@ -302,7 +249,7 @@ typedef PlannedStaff = ({
 final class SystemPlan {
   /// Makes a plan from what [planSystem] decided.
   const SystemPlan({
-    required this.key,
+    required this.spec,
     required this.width,
     required this.fit,
     required this.staves,
@@ -310,8 +257,8 @@ final class SystemPlan {
     required this.labelAt,
   });
 
-  /// The inputs the plan is a function of.
-  final SystemKey key;
+  /// What the plan was made from.
+  final SystemSpec spec;
 
   /// The sheet's width. It is wider only when the widest mark or the
   /// widest slice of a unit, with the part names and brace, the heads and
@@ -339,7 +286,7 @@ final class SystemPlan {
 
   /// The system's bars in score order.
   List<MeasureId> get bars => [
-    for (final unit in key.units)
+    for (final unit in spec.units)
       for (final bar in unit.bars) bar.measure,
   ];
 
@@ -347,18 +294,17 @@ final class SystemPlan {
   List<double> get staffTops => [for (final staff in staves) staff.top];
 
   /// x where the staves start.
-  double get indent => key.first ? key.lead.firstIndent : key.lead.indent;
+  double get indent => spec.first ? spec.lead.firstIndent : spec.lead.indent;
 }
 
-/// The result of line breaking, kept to resume from.
+/// The result of line breaking.
 typedef Breaks = ({
+  /// What was broken into systems.
   List<BreakUnit> units,
 
   /// The first bar of each system, in score order.
   List<MeasureId> starts,
   List<SystemPlan> plans,
-  double width,
-  SystemLead lead,
 });
 
 /// Breaks [bars] into systems [width] wide and plans each one.
@@ -368,61 +314,51 @@ typedef Breaks = ({
 /// page break is a system break, since the view has no pages). A unit
 /// wider than the sheet on its own gets a system to itself and is
 /// squeezed to the sheet as far as its notes and its widest mark allow.
-///
-/// Greedy is chosen over optimal breaking for stability. Where a system
-/// starts depends only on where the one before it started and on the
-/// widths from there. So an edit never moves an earlier system, and a
-/// re-run can stop early.
-///
-/// With [previous] at the same width and lead, breaking resumes:
-/// 1. Find the dirty units (see [_dirty]). With none, the old starts
-///    stand, as the same list.
-/// 2. Keep every old system before the one that holds the unit before the
-///    first dirty unit, and resume greedy at that system's start. That
-///    system is the earliest one whose end decision read a dirty unit.
-/// 3. Stop at the first new start that lies past the last dirty unit and
-///    was an old start. From there the units, their widths and the start
-///    are what they were, so greedy would repeat the old starts.
-///
-/// Plans are then made per system and reused by key, whether or not the
-/// starts were resumed.
-///
-/// [previous] must come from the same [style] and [text]. A key holds
-/// neither, so a plan made under another style would be taken for this one.
 Breaks breakSystems({
   required List<BarLayout> bars,
   required double width,
   required SystemLead lead,
   required EngravingStyle style,
   required TextMeasurer text,
-  Breaks? previous,
 }) {
   final units = foldBars(bars, style);
-  final resumable =
-      previous != null &&
-      previous.width == width &&
-      identical(previous.lead, lead);
-  final starts = _starts(
-    units,
-    width: width,
-    lead: lead,
-    previous: resumable ? previous : null,
-  );
-
-  final old = {
-    for (final plan in previous?.plans ?? const <SystemPlan>[]) plan.key: plan,
-  };
+  final starts = _starts(units, width: width, lead: lead);
   final indexOf = {
     for (final (index, unit) in units.indexed) unit.first.measure: index,
   };
   final bounds = [for (final start in starts) indexOf[start]!, units.length];
+  final edges = _carriedLyrics(units, bounds);
+  final plans = [
+    for (var system = 0; system < starts.length; system++)
+      planSystem(
+        SystemSpec(
+          units: units.sublist(bounds[system], bounds[system + 1]),
+          next: bounds[system + 1] < units.length
+              ? units[bounds[system + 1]].first
+              : null,
+          width: width,
+          lead: lead,
+          first: system == 0,
+          last: bounds[system + 1] == units.length,
+          carry: edges[system],
+          carryOut: edges[system + 1],
+        ),
+        style,
+        text,
+      ),
+  ];
+  return (units: units, starts: starts, plans: plans);
+}
 
-  // What is open at each system's edge. One pass forward folds what every
-  // bar leaves open. One pass backward finds the lanes whose next syllable
-  // joins a word, so a hyphen nothing joins is carried nowhere, and drops
-  // an extender the system's first bar does not hold.
+/// What is open at each system's edge, where [bounds] are the indices of the
+/// units that start a system, then the unit count. One pass forward folds what
+/// every bar leaves open. One pass backward finds the lanes whose next syllable
+/// joins a word, so a hyphen nothing joins is carried nowhere, and drops an
+/// extender the system's first bar does not hold.
+List<LyricCarry> _carriedLyrics(List<BreakUnit> units, List<int> bounds) {
+  final systems = bounds.length - 1;
   final open = <LyricCarry>[LyricCarry.none];
-  for (var system = 0; system < starts.length - 1; system++) {
+  for (var system = 0; system < systems - 1; system++) {
     var carry = open.last;
     for (final unit in units.getRange(bounds[system], bounds[system + 1])) {
       for (final bar in unit.bars) {
@@ -431,9 +367,9 @@ Breaks breakSystems({
     }
     open.add(carry);
   }
-  final edges = List.filled(starts.length + 1, LyricCarry.none);
+  final edges = List.filled(systems + 1, LyricCarry.none);
   final ahead = <LyricLane>{};
-  for (var system = starts.length - 1; system >= 0; system--) {
+  for (var system = systems - 1; system >= 0; system--) {
     for (var unit = bounds[system + 1] - 1; unit >= bounds[system]; unit--) {
       for (final bar in units[unit].bars.reversed) {
         for (final MapEntry(key: lane, value: here)
@@ -451,68 +387,18 @@ Breaks breakSystems({
       units[bounds[system]].first.lyrics,
     );
   }
-
-  final plans = <SystemPlan>[];
-  for (var system = 0; system < starts.length; system++) {
-    final to = bounds[system + 1];
-    final key = SystemKey(
-      units: units.sublist(bounds[system], to),
-      next: to < units.length ? units[to].first : null,
-      width: width,
-      lead: lead,
-      first: system == 0,
-      last: to == units.length,
-      carry: edges[system],
-      carryOut: edges[system + 1],
-    );
-    plans.add(old[key] ?? planSystem(key, style, text));
-  }
-  return (units: units, starts: starts, plans: plans, width: width, lead: lead);
+  return edges;
 }
 
 List<MeasureId> _starts(
   List<BreakUnit> units, {
   required double width,
   required SystemLead lead,
-  required Breaks? previous,
 }) {
   final starts = <MeasureId>[];
   var start = 0;
-  var lastDirty = units.length;
-  final old = previous?.starts ?? const <MeasureId>[];
-  var oldStarts = const <MeasureId>{};
-  if (previous != null) {
-    final dirty = _dirty(previous.units, units);
-    if (dirty.isEmpty) {
-      return previous.starts;
-    }
-    // Units before the first dirty one are the old units, index for index,
-    // because a clean unit has the predecessor it had.
-    final oldIndex = {
-      for (final (index, unit) in previous.units.indexed)
-        unit.first.measure: index,
-    };
-    // A system that backs off before a two-bar repeat read past its end
-    // into the pair and the courtesy after it, so the resume starts back
-    // past any pair that ends next to the dirt.
-    var before = math.max(dirty.first - 1, 0);
-    while (before > 0 &&
-        (units[before].last.holdsNext || units[before - 1].last.holdsNext)) {
-      before--;
-    }
-    final kept = [...old.takeWhile((id) => oldIndex[id]! <= before)];
-    starts.addAll(kept.take(kept.length - 1));
-    start = oldIndex[kept.last]!;
-    lastDirty = dirty.last;
-    oldStarts = old.toSet();
-  }
   while (start < units.length) {
-    final id = units[start].first.measure;
-    if (start > lastDirty && oldStarts.contains(id)) {
-      starts.addAll(old.skipWhile((was) => was != id));
-      break;
-    }
-    starts.add(id);
+    starts.add(units[start].first.measure);
     final room = width - (start == 0 ? lead.firstIndent : lead.indent);
     start = _endOf(units, start, room) + 1;
   }
@@ -555,44 +441,6 @@ int _endOf(List<BreakUnit> units, int start, double room) {
 
 double _courtesyAfter(List<BreakUnit> units, int index) =>
     index + 1 < units.length ? units[index + 1].widths.courtesy : 0;
-
-/// The indices in [fresh] of the units whose part in line breaking
-/// changed, ascending.
-///
-/// A unit is clean when [old] has a unit starting on the same bar with the
-/// same last bar, widths and `breakBefore`, the same unit before it, the
-/// same unit after it, and the same courtesy after it. The decision where
-/// a system ends reads its own units, the unit after its end, and the
-/// courtesy of the unit after that. With the courtesy counted against the
-/// unit before it, a system reads dirt from no unit past the one after its
-/// end, except where it backs off before a two-bar repeat, which the
-/// resume point in [breakSystems] steps back over. That is what makes the
-/// resume point exact.
-///
-/// Widths are compared by value, so a bar laid out again at the same
-/// widths is clean and the breaks stand.
-List<int> _dirty(List<BreakUnit> old, List<BreakUnit> fresh) {
-  final oldIndex = {
-    for (final (index, unit) in old.indexed) unit.first.measure: index,
-  };
-  MeasureId? idAt(List<BreakUnit> units, int index) =>
-      0 <= index && index < units.length ? units[index].first.measure : null;
-  return [
-    for (final (index, unit) in fresh.indexed)
-      if (switch (oldIndex[unit.first.measure]) {
-        null => true,
-        final was =>
-          old[was].last.measure != unit.last.measure ||
-              old[was].widths != unit.widths ||
-              old[was].breakBefore != unit.breakBefore ||
-              old[was].last.holdsNext != unit.last.holdsNext ||
-              idAt(old, was - 1) != idAt(fresh, index - 1) ||
-              idAt(old, was + 1) != idAt(fresh, index + 1) ||
-              _courtesyAfter(old, was) != _courtesyAfter(fresh, index),
-      })
-        index,
-  ];
-}
 
 /// The bars of the volta bracket over the first bar of [units], as
 /// `placeVoltas` joins them. Empty when that bar is under no volta.
@@ -656,12 +504,16 @@ Iterable<BarLayout> _firstBracket(List<BreakUnit> units) sync* {
   return (most(widthAt(padded(0)) <= room ? padded : crushed, room), room);
 }
 
-/// Plans the system of [key]. Its fit comes from the slices, and its staff
+/// Plans the system of [spec]. Its fit comes from the slices, and its staff
 /// tops and height from the bars' reach. Nothing is drawn.
-SystemPlan planSystem(SystemKey key, EngravingStyle style, TextMeasurer text) {
-  final units = key.units;
-  final next = key.next;
-  final indent = key.first ? key.lead.firstIndent : key.lead.indent;
+SystemPlan planSystem(
+  SystemSpec spec,
+  EngravingStyle style,
+  TextMeasurer text,
+) {
+  final units = spec.units;
+  final next = spec.next;
+  final indent = spec.first ? spec.lead.firstIndent : spec.lead.indent;
   var fixed =
       indent + units.first.widths.systemHead + (next?.widths.courtesy ?? 0);
   for (final unit in units) {
@@ -671,18 +523,18 @@ SystemPlan planSystem(SystemKey key, EngravingStyle style, TextMeasurer text) {
     fixed += unit.widths.inlineHead;
   }
   final slices = [for (final unit in units) ...unit.slices];
-  final room = key.width - fixed;
+  final room = spec.width - fixed;
   final Fit fit;
-  var width = key.width;
+  var width = spec.width;
   if (rodWidth(slices) > room) {
-    (fit, width) = _squeeze(units, key.width, fixed);
+    (fit, width) = _squeeze(units, spec.width, fixed);
   } else {
     final fill = stretchFor(slices, room);
     final ragged =
         !style.justify ||
-        key.last &&
+        spec.last &&
             fixed + naturalWidth(slices) <
-                key.width * style.justifyLastSystemFrom;
+                spec.width * style.justifyLastSystemFrom;
     fit = Fit.stretched(ragged ? math.min(fill, 1) : fill);
   }
 
@@ -725,14 +577,14 @@ SystemPlan planSystem(SystemKey key, EngravingStyle style, TextMeasurer text) {
       numberRise = under + number.descent;
     }
     reaches.add((above: above, below: below));
-    rows.add(lyricRows(lyrics, key.carry, staff.staff, style, text));
+    rows.add(lyricRows(lyrics, spec.carry, staff.staff, style, text));
   }
   // A part's name is centred on its staves. One taller than they are reaches
   // past them by the same amount at each end, and takes that room too. It
   // stands left of the staves, so the lyric rows under the last staff are
   // part of the room it has below.
-  for (final part in key.lead.parts) {
-    final name = part.nameOn(first: key.first);
+  for (final part in spec.lead.parts) {
+    final name = part.nameOn(first: spec.first);
     if (name == null) {
       continue;
     }
@@ -776,7 +628,7 @@ SystemPlan planSystem(SystemKey key, EngravingStyle style, TextMeasurer text) {
       ),
   ];
   return SystemPlan(
-    key: key,
+    spec: spec,
     width: width,
     fit: fit,
     staves: staves,

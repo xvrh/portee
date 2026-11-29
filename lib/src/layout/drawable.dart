@@ -186,10 +186,7 @@ enum InkRole {
 
 /// One thing to paint, in system space unless stated otherwise.
 ///
-/// Drawables are values. Two are equal when every field is equal. The
-/// incremental-layout tests compare an updated layout with a fresh one by
-/// that equality, and the system painter compares a bar-number label by it,
-/// so a label made again for an unchanged system does not repaint it.
+/// Drawables are values. Two are equal when every field is equal.
 sealed class Drawable {
   const Drawable({required this.ink, this.owner});
 

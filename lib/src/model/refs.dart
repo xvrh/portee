@@ -1,19 +1,8 @@
 /// Identity and addressing.
 ///
-/// Every durable entity carries a typed integer id. Ids come from one
-/// monotonic counter owned by the `EditSession`; nothing generates an id in a
-/// constructor, and nothing is random. Building the same score with the same
-/// edits yields the same ids, and ids round-trip through JSON unchanged.
-///
-/// Every kind of id draws from that one counter, so no two entities of a
-/// score share a value, whatever their kinds. `Score.blank` counts from 1 in
-/// document order, and `EditSession.start` resumes one past the largest id
-/// already in its score.
-///
-/// Undo does not rewind the counter, so an id is never reused within a
-/// session, even for an entity that an undone edit created. Anything that
-/// holds a stale id (a playback script, a highlight) can never alias a new
-/// entity.
+/// Every durable entity carries a typed integer id. MusicXML import counts
+/// them from 1, one counter for every kind, so no two entities of a score
+/// share a value, and reading a file twice gives the same ids.
 library;
 
 import 'time.dart';
@@ -67,13 +56,12 @@ enum VoiceSlot {
 }
 
 /// A point in notated time: a measure and a sounding offset from its start,
-/// in whole notes. Staff-independent. Tempo marks, range selections and
-/// spanner endpoints use it.
+/// in whole notes. Staff-independent. Tempo marks and spanner endpoints use
+/// it.
 ///
-/// Invariant (checked by the edits that consume it): `0 <= offset < length`
-/// of its bar, so the end of a bar is spelled as offset 0 of the next bar.
-/// The one exception is an exclusive range end (`RangeSelection.to`,
-/// `PlaybackOptions.to`), which may equal the bar length so a range can end
+/// `0 <= offset < length` of its bar, so the end of a bar is spelled as
+/// offset 0 of the next bar. The one exception is an exclusive range end
+/// (`PlaybackOptions.to`), which may equal the bar length so a range can end
 /// at the end of the score.
 final class ScorePoint {
   /// The point [offset] whole notes into bar [measure].
@@ -96,8 +84,7 @@ final class ScorePoint {
   String toString() => 'm${measure.value}@$offset';
 }
 
-/// A writing position: one voice of one staff at a point in time. The edit
-/// cursor is a [VoicePoint].
+/// One voice of one staff at a point in time.
 final class VoicePoint {
   /// The point [at] in [voice] of [staff].
   const VoicePoint({
@@ -114,10 +101,6 @@ final class VoicePoint {
 
   /// The bar and offset written at.
   final ScorePoint at;
-
-  /// The same staff and point in time, in [voice].
-  VoicePoint withVoice(VoiceSlot voice) =>
-      VoicePoint(staff: staff, voice: voice, at: at);
 
   @override
   bool operator ==(Object other) =>

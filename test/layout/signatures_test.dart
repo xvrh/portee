@@ -5,7 +5,7 @@ import 'package:portee/src/layout/signatures.dart';
 import 'package:portee/src/layout/spacing.dart';
 import 'package:test/test.dart';
 
-import '../model/editor/editor.dart';
+import '../support/build.dart';
 import 'support/bars.dart';
 import 'support/fake_measurer.dart';
 
@@ -466,7 +466,6 @@ void main() {
         SetMeter(
           from: barId(1),
           meter: Meter.cut,
-          content: MeterContent.keepBars,
         ),
       ]);
 
@@ -916,7 +915,7 @@ void main() {
     test('a bar start joins the barline before it only when its inline head '
         'has nothing after that barline', () {
       final plain = beatsScore(2, key: const KeySignature(1));
-      bool joins(List<Edit> edits) => layoutBar(
+      bool joins(List<Change> edits) => layoutBar(
         viewOf(after(plain, edits), 1),
         style,
         const FakeMeasurer(),
@@ -932,7 +931,6 @@ void main() {
           SetMeter(
             from: barId(1),
             meter: Meter.cut,
-            content: MeterContent.keepBars,
           ),
         ]),
         isFalse,

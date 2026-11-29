@@ -7,7 +7,7 @@
 library;
 
 export 'events.dart';
-export 'io/json.dart';
+export 'io/import_messages.dart';
 export 'io/musicxml_import.dart';
 export 'io/mxl.dart';
 export 'measure.dart';
@@ -15,8 +15,6 @@ export 'pitch.dart';
 export 'playback.dart'
     show
         ChannelSetup,
-        Expression,
-        ExpressionPoint,
         PlaybackCompiler,
         PlaybackNote,
         PlaybackOptions,
@@ -24,7 +22,7 @@ export 'playback.dart'
         PlaybackScript,
         PlayedBar;
 export 'refs.dart';
-export 'score.dart' hide BarRuns;
-export 'seq.dart' hide SeqRuns;
+export 'score.dart';
+export 'seq.dart';
 export 'time.dart';
 export 'views.dart';

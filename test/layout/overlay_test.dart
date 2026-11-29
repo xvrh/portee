@@ -1,8 +1,8 @@
 import 'package:portee/portee.dart';
 import 'package:test/test.dart';
 
-import '../model/editor/editor.dart';
 import '../model/support.dart' show hidePart;
+import '../support/build.dart';
 import 'support/bars.dart';
 import 'support/fake_measurer.dart';
 
@@ -14,15 +14,6 @@ Score threeSystems() => after(beatsScore(6, clefs: [Clef.treble, Clef.bass]), [
   const SetBreak(MeasureId(3002), LayoutBreak.system),
   const SetBreak(MeasureId(3004), LayoutBreak.system),
 ]);
-
-/// The box [index]'s system draws [ref] in, in sheet space.
-Box headBox(SheetLayout layout, int index, EventRef ref) => layout
-    .systemAt(index)
-    .boundsOf(ElementOwner(ref))!
-    .shift(
-      0,
-      layout.tops[index],
-    );
 
 double xOf(SheetLayout layout, int index, ScorePoint point) =>
     layout.systemAt(index).barOf(point.measure)!.time.xAt(point.offset);
@@ -38,22 +29,6 @@ void main() {
       expect(layout.systemCount, 3);
       expect(layout.firstBarOf(1), barId(2));
       expect(layout.firstBarOf(2), barId(4));
-    });
-
-    test('a ref made before SetMeter moved its event to another bar, on '
-        'another system, still gives the event\'s box', () {
-      final old = eventRef(204, bar: 1);
-      final rebarred = after(beatsScore(4), [
-        const SetMeter(from: MeasureId(3000), meter: Meter.threeFour),
-      ]);
-      final layout = sheetOf(rebarred, width: 40);
-      final found = rebarred.lookup(old)!;
-      expect(found.ref.measure, isNot(old.measure));
-      final index = layout.systemOfRef(old)!;
-      expect(index, layout.systemOf(found.ref.measure));
-      expect(index, isNot(layout.systemOf(old.measure)));
-      expect(layout.boundsOf(old), headBox(layout, index, found.ref));
-      expect(layout.boundsOf(found.ref), layout.boundsOf(old));
     });
 
     test(

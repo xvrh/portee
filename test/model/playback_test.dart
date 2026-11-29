@@ -3,7 +3,7 @@ import 'dart:math' show log;
 import 'package:portee/portee.dart';
 import 'package:test/test.dart';
 
-import 'editor/editor.dart';
+import '../support/build.dart';
 import 'support.dart';
 
 /// A blank 4/4 score of [bars] bars with [marks] applied, keyed by 1-based
@@ -108,26 +108,6 @@ Score beats(int bars, {List<PartTemplate> parts = const [morinKhuur]}) {
   return score;
 }
 
-/// [score] with [marks] as the dynamics of one staff in bar [bar], counted
-/// from 0.
-Score withDynamics(
-  Score score,
-  int bar,
-  Map<Moment, Dynamic> marks, {
-  int staff = 0,
-}) => changeBar(
-  score,
-  bar,
-  (column) => column.withStaff(
-    column.staves[staff].copyWith(
-      directions: Seq([
-        for (final MapEntry(key: offset, value: level) in marks.entries)
-          DynamicMark(offset, level),
-      ]),
-    ),
-  ),
-);
-
 /// [score] with a line or hairpin of [kind] on one staff, the first by
 /// default.
 Score withLine(
@@ -154,15 +134,6 @@ List<double> lengths(PlaybackScript script) => [
   for (final note in script.notesBetween(0, double.infinity)) ms(note.duration),
 ];
 
-/// [score] with a pedal line on one staff, the first by default. The line
-/// covers the voice-one event its [last] point falls in.
-Score pedalled(
-  Score score,
-  ScorePoint first,
-  ScorePoint last, {
-  int staff = 0,
-}) => withLine(score, const PedalLine(), first, last, staff: staff);
-
 /// [beats] with bar one at 60 quarters a minute, where a quarter lasts a
 /// second.
 Score at60(int bars, {List<PartTemplate> parts = const [morinKhuur]}) =>
@@ -187,18 +158,6 @@ Score withTempoLine(
   pointAt(score, to.$1, to.$2),
   staff: staff,
 );
-
-/// How loud each note starts, as [sounded].
-List<int> velocities(PlaybackScript script) => [
-  for (final note in script.notesBetween(0, double.infinity))
-    sounded(script, note),
-];
-
-/// Each source event id with how loud it starts, as [sounded].
-Map<int, int> loudness(PlaybackScript script) => {
-  for (final note in script.notesBetween(0, double.infinity))
-    note.source.id.value: sounded(script, note),
-};
 
 ChordEvent withMarks(ChordEvent chord, Set<Articulation> marks) =>
     chord.copyWith(articulations: marks);
@@ -574,19 +533,10 @@ void main() {
   group('measure repeats', () {
     /// [score] with each bar of [signs], counted from 0, under a sign
     /// repeating that many bars.
-    Score repeating(Score score, Map<int, int> signs) => signs.entries
-        .fold(
-          EditSession.start(score),
-          (session, sign) => applied(
-            session.run(
-              SetMeasureRepeat(
-                session.score.measures[sign.key].id,
-                bars: sign.value,
-              ),
-            ),
-          ),
-        )
-        .score;
+    Score repeating(Score score, Map<int, int> signs) => changed(score, [
+      for (final sign in signs.entries)
+        SetMeasureRepeat(score.measures[sign.key].id, bars: sign.value),
+    ]);
 
     List<int> heard(Score score) => [
       for (final note in notes(compiled(score))) note.$5,
@@ -686,99 +636,6 @@ void main() {
       );
     });
 
-    test('plays the dynamics of the bars it repeats', () {
-      final p = Dynamic.p.velocity;
-      final f = Dynamic.f.velocity;
-      final twoBars = repeating(
-        withDynamics(
-          withDynamics(beats(4), 0, {Moment.zero: Dynamic.p}),
-          1,
-          {Moment.zero: Dynamic.f},
-        ),
-        {2: 2},
-      );
-      final oneBar = repeating(
-        withDynamics(beats(2), 0, {
-          Moment.zero: Dynamic.p,
-          at(1, 2): Dynamic.f,
-        }),
-        {1: 1},
-      );
-
-      expect(velocities(compiled(twoBars)), [
-        for (final level in [p, f, p, f]) ...List.filled(4, level),
-      ]);
-      expect(velocities(compiled(oneBar)), [p, p, f, f, p, p, f, f]);
-    });
-
-    test('swells as the bar it repeats', () {
-      var score = withDynamics(beats(2), 0, {
-        Moment.zero: Dynamic.p,
-        at(3, 4): Dynamic.f,
-      });
-      score = withLine(
-        score,
-        const Hairpin(crescendo: true),
-        pointAt(score, 0, Moment.zero),
-        pointAt(score, 0, at(3, 4)),
-      );
-      final points = compiled(
-        repeating(score, {1: 1}),
-      ).channels.single.expression.points;
-      final first = [
-        for (final point in points)
-          if (point.seconds < 2.4) (ms(point.seconds), point.value),
-      ];
-
-      expect(first, hasLength(25));
-      expect([
-        for (final point in points)
-          if (point.seconds >= 2.4) (ms(point.seconds - 2.4), point.value),
-      ], first);
-    });
-
-    test('plays a dynamic written under the sign from where it stands, '
-        'through the rest of the signs', () {
-      final p = Dynamic.p.velocity;
-      final ff = Dynamic.ff.velocity;
-      final mid = withDynamics(
-        repeating(withDynamics(beats(2), 0, {Moment.zero: Dynamic.p}), {
-          1: 1,
-        }),
-        1,
-        {at(1, 2): Dynamic.ff},
-      );
-      final across = withDynamics(
-        repeating(withDynamics(beats(4), 0, {Moment.zero: Dynamic.p}), {
-          2: 2,
-        }),
-        2,
-        {Moment.zero: Dynamic.ff},
-      );
-
-      expect(velocities(compiled(mid)), [p, p, p, p, p, p, ff, ff]);
-      expect(velocities(compiled(across)), [
-        for (final level in [p, p, ff, ff]) ...List.filled(4, level),
-      ]);
-    });
-
-    test('replays the dynamics of a bar whose hairpin ends at the sign', () {
-      final score = withDynamics(beats(2), 0, {Moment.zero: Dynamic.f});
-      final faded = repeating(
-        withLine(
-          score,
-          const Hairpin(crescendo: false),
-          pointAt(score, 0, at(1, 2)),
-          pointAt(score, 0, at(3, 4)),
-        ),
-        {1: 1},
-      );
-
-      final heard = velocities(compiled(faded));
-
-      expect(heard.sublist(4), heard.sublist(0, 4));
-    });
-
     test('plays the slurs and trill lines of the bars it repeats', () {
       final score = beats(3);
       final slurred = repeating(
@@ -842,14 +699,14 @@ void main() {
   });
 
   group('notes', () {
-    test('plays each head at its time, 0.99 of its length, at mf', () {
-      final score = sessionWith([
+    test('plays each head at its time, 0.99 of its length', () {
+      final score = barsHolding([
         [
           quarters(1, 'C4 E4'),
           rest(2, NoteValue.quarter),
           halves(3, 'G4'),
         ],
-      ]).score;
+      ]);
       final script = compiled(score);
 
       expect(notes(script), [
@@ -857,18 +714,14 @@ void main() {
         (0.0, 0.594, 64, 0, 1),
         (1.2, 1.188, 67, 0, 3),
       ]);
-      expect(
-        {for (final note in script.notesBetween(0, 10)) sounded(script, note)},
-        {64},
-      );
     });
 
     test('a repeated bar sounds each note as long on the second pass as '
         'on the first', () {
       final score = changeBar(
-        sessionWith([
+        barsHolding([
           [quarters(1, 'C4'), halves(2, 'E4'), quarters(3, 'G4')],
-        ]).score,
+        ]),
         0,
         repeatEnd(),
       );
@@ -911,13 +764,13 @@ void main() {
 
     test('trills from the note a trill line starts inside, as the sheet '
         'draws it', () {
-      final score = sessionWith([
+      final score = barsHolding([
         [
           quarters(1, 'C4'),
           chordOf(2, 'E4', value: NoteValue.half),
           quarters(3, 'G4'),
         ],
-      ]).score;
+      ]);
       List<(double, int)> heard(Moment from) => [
         for (final (start, key, _) in attacks(
           compiled(
@@ -938,14 +791,14 @@ void main() {
 
     test('holds a tied note and trills the note it is tied to when a trill '
         'line starts there', () {
-      final score = sessionWith([
+      final score = barsHolding([
         [
           quarters(1, 'C4'),
           chordOf(2, 'E4', tie: true),
           quarters(3, 'E4'),
           quarters(4, 'G4'),
         ],
-      ]).score;
+      ]);
       final heard = attacks(
         compiled(
           withLine(
@@ -968,17 +821,17 @@ void main() {
     });
 
     test('trills a tied note on to its end when a trill line ends on it', () {
-      final tied = sessionWith([
+      final tied = barsHolding([
         [
           quarters(1, 'C4'),
           chordOf(2, 'E4', tie: true),
           quarters(3, 'E4'),
           quarters(4, 'G4'),
         ],
-      ]).score;
-      final held = sessionWith([
+      ]);
+      final held = barsHolding([
         [quarters(1, 'C4'), halves(2, 'E4'), quarters(4, 'G4')],
-      ]).score;
+      ]);
       List<(double, int)> heard(Score score) => [
         for (final (start, key, _) in attacks(
           compiled(
@@ -996,37 +849,15 @@ void main() {
       expect(heard(tied), heard(held));
     });
 
-    test('plays a trill line from inside a note the same after MusicXML out '
-        'and in', () {
-      final written = sessionWith([
-        [
-          quarters(1, 'C4'),
-          chordOf(2, 'E4', value: NoteValue.half),
-          quarters(3, 'G4'),
-        ],
-      ]).score;
-      final score = withLine(
-        written,
-        const TrillLine(),
-        pointAt(written, 0, at(1, 2)),
-        pointAt(written, 0, at(3, 4)),
-      );
-      List<(double, int)> heard(Score score) => [
-        for (final (start, key, _) in attacks(compiled(score))) (start, key),
-      ];
-
-      expect(heard(scoreFromMusicXml(scoreToMusicXml(score))), heard(score));
-    });
-
     test('merges a tie chain into one note from its first event', () {
-      final score = sessionWith([
+      final score = barsHolding([
         [
           chordOf(1, 'C4 E4', tie: true),
           quarters(2, 'C4'),
           halves(3, 'G4', tie: true),
         ],
         [wholes(4, 'G4')],
-      ]).score;
+      ]);
 
       expect(notes(compiled(score)), [
         (0.0, 1.188, 60, 0, 1),
@@ -1038,11 +869,11 @@ void main() {
     test('a long note is let go a hundredth of its length early, alone or '
         'as a tie chain', () {
       final score = changeBar(
-        sessionWith([
+        barsHolding([
           [wholes(1, 'C4')],
           [wholes(2, 'C4', tie: true)],
           [wholes(3, 'C4')],
-        ]).score,
+        ]),
         0,
         tempos([const TempoMark(offset: Moment.zero, tempo: Tempo(60))]),
       );
@@ -1056,7 +887,7 @@ void main() {
           chord.copyWith(articulations: {?mark});
       (double, double) heldE4(List<ChordEvent> events) {
         final (start, duration, _, _, _) = notes(
-          compiled(sessionWith([events]).score),
+          compiled(barsHolding([events])),
         ).singleWhere((n) => n.$3 == 64);
         return (start, duration);
       }
@@ -1234,14 +1065,14 @@ void main() {
     });
 
     test('a tie that meets a gap, a rest or another pitch lets go', () {
-      var score = sessionWith([
+      var score = barsHolding([
         [
           chordOf(1, 'E4', tie: true),
           rest(2, NoteValue.quarter),
           chordOf(3, 'E4', tie: true),
           quarters(4, 'F4'),
         ],
-      ]).score;
+      ]);
       score = fill(score, 0, [
         chordOf(5, 'C4', tie: true),
         Gap(len(1, 4)),
@@ -1260,11 +1091,11 @@ void main() {
     test('a tie across a barline lands on the bar played next', () {
       final score = changeBar(
         changeBar(
-          sessionWith([
+          barsHolding([
             [wholes(1, 'E4')],
             [wholes(2, 'C4', tie: true)],
             [wholes(3, 'C4')],
-          ]).score,
+          ]),
           1,
           ending([1], repeat: true),
         ),
@@ -1281,13 +1112,13 @@ void main() {
     });
 
     test('gives quarter tones their cents', () {
-      final score = sessionWith([
+      final score = barsHolding([
         [
           quarters(1, 'C+4 Ed4'),
           rest(2, NoteValue.quarter),
           rest(3, NoteValue.half),
         ],
-      ]).score;
+      ]);
 
       expect(
         [
@@ -1390,7 +1221,7 @@ void main() {
     });
 
     test('a range plays the notes that start in it', () {
-      final score = sessionWith([
+      final score = barsHolding([
         [
           chordOf(1, 'C4', tie: true),
           quarters(2, 'C4'),
@@ -1403,7 +1234,7 @@ void main() {
           quarters(7, 'B4'),
           quarters(8, 'C5'),
         ],
-      ]).score;
+      ]);
 
       expect(
         notes(
@@ -1427,14 +1258,14 @@ void main() {
 
     test('returns the notes that start in a window', () {
       final script = compiled(
-        sessionWith([
+        barsHolding([
           [
             quarters(1, 'C4'),
             quarters(2, 'D4'),
             quarters(3, 'E4'),
             quarters(4, 'F4'),
           ],
-        ]).score,
+        ]),
       );
 
       expect([for (final n in notes(script, 0.6, 1.8)) n.$5], [2, 3]);
@@ -1484,486 +1315,6 @@ void main() {
     });
   });
 
-  group('expression', () {
-    test("a dynamic sets its part's level from its time to the next", () {
-      var score = beats(2, parts: const [piano, clarinet]);
-      score = fill(score, 0, [wholes(31, 'C3')], staff: 1);
-      score = fill(score, 1, [wholes(32, 'C3')], staff: 1);
-      score = fill(score, 0, [wholes(41, 'D4')], staff: 2);
-      score = fill(score, 1, [wholes(42, 'D4')], staff: 2);
-      score = withDynamics(score, 0, {at(1, 2): Dynamic.p});
-      score = withDynamics(score, 1, {at(3, 4): Dynamic.pp});
-      score = withDynamics(score, 1, {at(1, 4): Dynamic.ff}, staff: 1);
-
-      expect(loudness(compiled(score)), {
-        11: 64,
-        31: 64,
-        41: 64,
-        12: 64,
-        13: 42,
-        14: 42,
-        21: 42,
-        32: 42,
-        42: 64,
-        22: 96,
-        23: 96,
-        24: 31,
-      });
-    });
-
-    test('a bar starts at the level written before it, not played', () {
-      var score = changeBar(beats(2), 1, repeatEnd());
-      score = withDynamics(score, 1, {Moment.zero: Dynamic.ff});
-
-      expect(velocities(compiled(score)), [
-        ...[64, 64, 64, 64, 96, 96, 96, 96],
-        ...[64, 64, 64, 64, 96, 96, 96, 96],
-      ]);
-    });
-
-    test('sf, sfz and rfz strike one chord, and fp strikes f and leaves p', () {
-      var score = beats(2);
-      score = withDynamics(score, 0, {
-        Moment.zero: Dynamic.sfz,
-        at(1, 2): Dynamic.fp,
-      });
-      score = withDynamics(score, 1, {
-        Moment.zero: Dynamic.sf,
-        at(1, 2): Dynamic.rfz,
-      });
-
-      expect(velocities(compiled(score)), [110, 64, 80, 42, 100, 42, 100, 42]);
-    });
-
-    test('a hairpin ramps from its start to the dynamic after it', () {
-      var score = beats(2);
-      score = withDynamics(score, 0, {Moment.zero: Dynamic.p});
-      score = withDynamics(score, 1, {Moment.zero: Dynamic.f});
-      score = withLine(
-        score,
-        const Hairpin(crescendo: true),
-        pointAt(score, 0, Moment.zero),
-        pointAt(score, 0, at(3, 4)),
-      );
-
-      expect(velocities(compiled(score)), [42, 52, 61, 71, 80, 80, 80, 80]);
-    });
-
-    test('a hairpin reaches a dynamic on its last chord', () {
-      var score = beats(2);
-      score = withDynamics(score, 0, {
-        Moment.zero: Dynamic.p,
-        at(3, 4): Dynamic.f,
-      });
-      score = withLine(
-        score,
-        const Hairpin(crescendo: true),
-        pointAt(score, 0, Moment.zero),
-        pointAt(score, 0, at(3, 4)),
-      );
-
-      expect(velocities(compiled(score)), [42, 55, 67, 80, 80, 80, 80, 80]);
-    });
-
-    test('a hairpin with no dynamic at its end moves one level', () {
-      var score = withDynamics(beats(3), 2, {at(1, 2): Dynamic.ff});
-      score = withLine(
-        score,
-        const Hairpin(crescendo: true),
-        pointAt(score, 1, Moment.zero),
-        pointAt(score, 1, Moment.zero),
-      );
-      score = withLine(
-        score,
-        const Hairpin(crescendo: false),
-        pointAt(score, 0, Moment.zero),
-        pointAt(score, 0, at(3, 4)),
-      );
-
-      expect(velocities(compiled(score)), [
-        ...[64, 62, 58, 56],
-        ...[53, 64, 64, 64],
-        ...[64, 64, 96, 96],
-      ]);
-    });
-
-    test('a hairpin moves one level when the dynamic after it is not in its '
-        'direction, and the dynamic then takes over', () {
-      List<int> played(Dynamic first, Dynamic next, {required bool crescendo}) {
-        var score = beats(2);
-        score = withDynamics(score, 0, {Moment.zero: first});
-        score = withDynamics(score, 1, {Moment.zero: next});
-        score = withLine(
-          score,
-          Hairpin(crescendo: crescendo),
-          pointAt(score, 0, Moment.zero),
-          pointAt(score, 0, at(3, 4)),
-        );
-        return velocities(compiled(score));
-      }
-
-      expect(played(Dynamic.f, Dynamic.p, crescendo: true), [
-        ...[80, 84, 88, 92],
-        ...[42, 42, 42, 42],
-      ]);
-      expect(played(Dynamic.f, Dynamic.f, crescendo: true), [
-        ...[80, 84, 88, 92],
-        ...[80, 80, 80, 80],
-      ]);
-      expect(played(Dynamic.p, Dynamic.f, crescendo: false), [
-        ...[42, 39, 36, 34],
-        ...[80, 80, 80, 80],
-      ]);
-    });
-
-    test('a hairpin stays within pppp and ffff', () {
-      var score = withDynamics(beats(2), 0, {Moment.zero: Dynamic.ffff});
-      score = withDynamics(score, 1, {Moment.zero: Dynamic.pppp});
-      score = withLine(
-        score,
-        const Hairpin(crescendo: true),
-        pointAt(score, 0, Moment.zero),
-        pointAt(score, 0, Moment.zero),
-      );
-      score = withLine(
-        score,
-        const Hairpin(crescendo: false),
-        pointAt(score, 1, Moment.zero),
-        pointAt(score, 1, Moment.zero),
-      );
-
-      expect(velocities(compiled(score)), [127, 127, 127, 127, 12, 12, 12, 12]);
-    });
-
-    test('the later of two overlapping hairpins wins', () {
-      var score = beats(2);
-      score = withLine(
-        score,
-        const Hairpin(crescendo: true),
-        pointAt(score, 0, Moment.zero),
-        pointAt(score, 1, at(3, 4)),
-      );
-      score = withLine(
-        score,
-        const Hairpin(crescendo: false),
-        pointAt(score, 1, Moment.zero),
-        pointAt(score, 1, at(3, 4)),
-      );
-
-      expect(velocities(compiled(score)), [64, 66, 68, 70, 64, 62, 58, 56]);
-    });
-
-    test('a compiler plays a hairpin added since its last compile', () {
-      final compiler = PlaybackCompiler();
-      var score = beats(1, parts: const [morinKhuur, clarinet]);
-      score = fill(score, 0, [
-        rest(4, NoteValue.quarter),
-        halves(5, 'D4'),
-        rest(6, NoteValue.quarter),
-      ], staff: 1);
-      compiler.compile(score);
-      score = withLine(
-        score,
-        const Hairpin(crescendo: true),
-        pointAt(score, 0, Moment.zero),
-        pointAt(score, 0, at(3, 4)),
-      );
-
-      expect(loudness(compiler.compile(score)), {
-        11: 64,
-        12: 68,
-        5: 64,
-        13: 72,
-        14: 76,
-      });
-    });
-
-    Score accents({required PartTemplate part}) {
-      var score = blankScore(parts: [part]);
-      score = fill(score, 0, [
-        withMarks(quarters(1, 'C4'), {Articulation.accent}),
-        withMarks(quarters(2, 'C4'), {Articulation.marcato}),
-        quarters(3, 'C4'),
-        withMarks(quarters(4, 'C4'), {
-          Articulation.accent,
-          Articulation.marcato,
-        }),
-      ]);
-      score = fill(score, 1, [
-        withMarks(quarters(5, 'C4'), {Articulation.accent}),
-        withMarks(quarters(6, 'C4'), {Articulation.marcato}),
-        rest(7, NoteValue.half),
-      ]);
-      return withDynamics(score, 1, {Moment.zero: Dynamic.ff});
-    }
-
-    test('accent and marcato strike harder, up to 127', () {
-      expect(velocities(compiled(accents(part: piano))), [
-        80,
-        96,
-        64,
-        120,
-        120,
-        127,
-      ]);
-    });
-
-    test('on a part that swells, the attack carries the accents, up to '
-        'velocity 127', () {
-      final script = compiled(accents(part: morinKhuur));
-
-      expect(
-        [for (final note in script.notesBetween(0, 10)) note.velocity],
-        [105, 126, 84, 127, 120, 127],
-      );
-      expect(velocities(script), [80, 96, 64, 97, 120, 127]);
-    });
-
-    test('articulations set how long the last note of a chain sounds', () {
-      var score = blankScore();
-      score = fill(score, 0, [
-        withMarks(quarters(1, 'C4'), {Articulation.staccato}),
-        withMarks(quarters(2, 'D4'), {Articulation.staccatissimo}),
-        withMarks(quarters(3, 'E4'), {Articulation.tenuto}),
-        withMarks(quarters(4, 'F4'), {
-          Articulation.staccato,
-          Articulation.tenuto,
-        }),
-      ]);
-      score = fill(score, 1, [
-        withMarks(halves(5, 'G4', tie: true), {Articulation.tenuto}),
-        withMarks(quarters(6, 'G4'), {
-          Articulation.staccato,
-          Articulation.accent,
-        }),
-        quarters(7, 'A4'),
-      ]);
-      final script = compiled(score);
-
-      expect(notes(script), [
-        (0.0, 0.3, 60, 0, 1),
-        (0.6, 0.15, 62, 0, 2),
-        (1.2, 0.6, 64, 0, 3),
-        (1.8, 0.45, 65, 0, 4),
-        (2.4, 1.5, 67, 0, 5),
-        (4.2, 0.594, 69, 0, 7),
-      ]);
-      expect(loudness(script)[5], 64);
-    });
-
-    test('a fermata holds its event twice as long in every part', () {
-      var score = blankScore(parts: const [morinKhuur, clarinet]);
-      score = fill(score, 0, [
-        withMarks(quarters(1, 'C4'), {Articulation.fermata}),
-        quarters(2, 'D4'),
-        halves(3, 'E4'),
-      ]);
-      score = fill(score, 0, [halves(4, 'C4'), halves(5, 'D4')], staff: 1);
-      score = fill(score, 1, [
-        const RestEvent(
-          id: EventId(6),
-          value: NoteValue.whole,
-          articulations: {Articulation.fermata},
-        ),
-      ]);
-      final muted = PlaybackOptions(muted: {score.parts.first.id});
-
-      expect(timings(score), [(0.0, 3.0), (3.0, 7.8)]);
-      expect(timings(score, muted), [(0.0, 3.0), (3.0, 7.8)]);
-      expect(notes(compiled(score)), [
-        (0.0, 1.188, 60, 0, 1),
-        (0.0, 1.782, 60, 1, 4),
-        (1.2, 0.594, 62, 0, 2),
-        (1.8, 1.188, 64, 0, 3),
-        (1.8, 1.188, 62, 1, 5),
-      ]);
-      expect(sources(compiled(score), 1), [1, 4]);
-    });
-
-    test('an inverted fermata holds its event as an upright one does', () {
-      Score held(Articulation fermata) => fill(blankScore(), 0, [
-        withMarks(quarters(1, 'C4'), {fermata}),
-        quarters(2, 'D4'),
-        halves(3, 'E4'),
-      ]);
-
-      expect(
-        timings(held(Articulation.invertedFermata)),
-        timings(held(Articulation.fermata)),
-      );
-      expect(
-        notes(compiled(held(Articulation.invertedFermata))),
-        notes(compiled(held(Articulation.fermata))),
-      );
-      expect(
-        timings(held(Articulation.fermata)),
-        isNot(
-          timings(
-            fill(blankScore(), 0, [
-              quarters(1, 'C4'),
-              quarters(2, 'D4'),
-              halves(3, 'E4'),
-            ]),
-          ),
-        ),
-      );
-    });
-  });
-
-  group('expression curve', () {
-    List<(double, int)> curve(PlaybackScript script) => [
-      for (final ExpressionPoint(:seconds, :value)
-          in script.channels.first.expression.points)
-        (ms(seconds), value),
-    ];
-
-    Score held(
-      int bars, {
-      bool tied = false,
-      Ornament? ornament,
-      PartTemplate part = morinKhuur,
-    }) {
-      var score = blankScore(parts: [part], bars: bars + 1);
-      for (var i = 0; i < bars; i++) {
-        final whole = wholes(i + 1, 'C4', tie: tied && i < bars - 1);
-        score = fill(score, i, [
-          if (ornament == null) whole else ornamented(whole, ornament),
-        ]);
-      }
-      return fill(score, bars, [wholes(bars + 1, 'C4')]);
-    }
-
-    Score swelled(Score score, int bars) {
-      final marked = withDynamics(
-        withDynamics(score, 0, {Moment.zero: Dynamic.p}),
-        bars,
-        {Moment.zero: Dynamic.f},
-      );
-      return withLine(
-        marked,
-        const Hairpin(crescendo: true),
-        pointAt(marked, 0, Moment.zero),
-        pointAt(marked, bars, Moment.zero),
-      );
-    }
-
-    void expectRising(List<(double, int)> points, int from, int to) {
-      expect(points.first, (0.0, from));
-      expect(points.last.$2, to);
-      for (final (i, point) in points.indexed.skip(1)) {
-        expect(point.$1, greaterThan(points[i - 1].$1));
-        expect(point.$2, greaterThan(points[i - 1].$2));
-      }
-    }
-
-    test('a held p whole note swells to f under a crescendo, in 24 steps', () {
-      final script = compiled(swelled(held(1), 1));
-
-      expect(
-        [for (final n in script.notesBetween(0, 10)) n.velocity],
-        [84, 84],
-      );
-      expect(velocities(script), [42, 80]);
-      final points = curve(script);
-      expect(points, hasLength(25));
-      expectRising(points, 64, 121);
-      expect(points[1], (0.1, 66));
-      expect(points.last, (2.4, 121));
-    });
-
-    test('two tied whole notes swell across the tie, a step a sixteenth', () {
-      final script = compiled(swelled(held(2, tied: true), 2));
-
-      expect(script.notesBetween(0, 10), hasLength(2));
-      expect(ms(script.notesBetween(0, 10).first.duration), 4.752);
-      final points = curve(script);
-      expect(points, hasLength(33));
-      expectRising(points, 64, 121);
-      expect(points.last, (4.8, 121));
-    });
-
-    test('a trill under a crescendo swells note by note', () {
-      final script = compiled(swelled(held(1, ornament: Ornament.trill), 1));
-      final trill = [
-        for (final note in script.notesBetween(0, 2.39)) sounded(script, note),
-      ];
-
-      expectRising(curve(script), 64, 121);
-      expect(trill.first, 42);
-      expect(trill.last, greaterThan(70));
-      for (final (i, level) in trill.indexed.skip(1)) {
-        expect(level, greaterThanOrEqualTo(trill[i - 1]));
-      }
-    });
-
-    test('a held fp eases from f to p in 0.4 seconds, in six steps', () {
-      final score = withDynamics(held(1), 0, {Moment.zero: Dynamic.fp});
-      final script = compiled(score);
-
-      expect(velocities(script), [80, 42]);
-      expect(curve(script), [
-        (0.0, 121),
-        (0.067, 111),
-        (0.133, 102),
-        (0.2, 92),
-        (0.267, 83),
-        (0.333, 73),
-        (0.4, 64),
-      ]);
-    });
-
-    test('sf holds its level until the next note starts, then the level '
-        'returns', () {
-      final score = withDynamics(beats(1), 0, {
-        Moment.zero: Dynamic.p,
-        at(1, 4): Dynamic.sf,
-      });
-      final script = compiled(score);
-
-      expect(velocities(script), [42, 100, 42, 42]);
-      expect(curve(script), [(0.0, 64), (0.6, 127), (1.2, 64)]);
-    });
-
-    test('a part that does not swell, a kit and parts sharing a channel '
-        'hold full expression', () {
-      final struck = swelled(held(1, part: piano), 1);
-      final shared = compiled(
-        withDynamics(
-          blankScore(parts: List.filled(17, morinKhuur), bars: 1),
-          0,
-          {Moment.zero: Dynamic.p},
-        ),
-      );
-
-      expect(curve(compiled(struck)), [(0.0, 127)]);
-      expect(velocities(compiled(struck)), [42, 80]);
-      expect(drums.instrument.singleNoteDynamics, isFalse);
-      expect(
-        {
-          for (final setup in shared.channels)
-            if (setup.channel == 0 || setup.channel == 1)
-              setup.expression.points.single.value,
-        },
-        {127},
-      );
-      expect(shared.channels[2].expression.points.single.value, 97);
-    });
-
-    test(
-      'a range that starts inside a crescendo starts at its level there',
-      () {
-        final score = swelled(held(1), 1);
-        final script = compiled(
-          score,
-          PlaybackOptions(from: pointAt(score, 0, at(1, 2))),
-        );
-
-        expect(curve(script).first, (0.0, 92));
-        expect(curve(script).last, (1.2, 121));
-      },
-    );
-  });
-
   group('ornaments', () {
     test('an acciaccatura takes a 64th from the start of its chord', () {
       final score = at80([
@@ -1985,7 +1336,6 @@ void main() {
         (0.844, 0.65, 64, 0, 2),
         (1.5, 1.485, 72, 0, 3),
       ]);
-      expect(loudness(script), {5: 64, 1: 80, 6: 64, 7: 64, 2: 64, 3: 64});
       expect(sources(script, 0.05), [1]);
     });
 
@@ -2172,13 +1522,13 @@ void main() {
         'its note and the note above', () {
       Score trilling(int tempo, {Set<Articulation> marks = const {}}) =>
           changeBar(
-            sessionWith([
+            barsHolding([
               [
                 withMarks(ornamented(quarters(1, 'E5'), Ornament.trill), marks),
                 rest(2, NoteValue.quarter),
                 rest(3, NoteValue.half),
               ],
-            ]).score,
+            ]),
             0,
             tempos([
               TempoMark(offset: Moment.zero, tempo: Tempo(tempo.toDouble())),
@@ -2210,10 +1560,10 @@ void main() {
     test('a compiler it has played on times a trill again when the tempo '
         'changes in another bar', () {
       final compiler = PlaybackCompiler();
-      final score = sessionWith([
+      final score = barsHolding([
         [rest(1, NoteValue.whole)],
         [ornamented(wholes(2, 'E5'), Ornament.trill)],
-      ]).score;
+      ]);
       int trilled(int tempo) => compiler
           .compile(
             changeBar(
@@ -2234,9 +1584,9 @@ void main() {
     test('a trill at a tempo near none plays a bounded count of notes, and '
         'still ends on the note above', () {
       final score = changeBar(
-        sessionWith([
+        barsHolding([
           [ornamented(wholes(1, 'E5'), Ornament.trill)],
-        ]).score,
+        ]),
         0,
         tempos(const [TempoMark(offset: Moment.zero, tempo: Tempo(0.001))]),
       );
@@ -2281,7 +1631,6 @@ void main() {
       ];
       expect(sounding.first, closeTo(0.075, 1e-9));
       expect(sounding.last, closeTo(0.5 * 0.075, 1e-9));
-      expect(velocities(script), [80, 64, 64, 64, 64, 64, 64, 64, 64, 64]);
     });
 
     test('the notes of a trill, a mordent, a turn or a tremolo sound into '
@@ -2349,14 +1698,14 @@ void main() {
     }) => [
       for (final note in compiled(
         changeBar(
-          sessionWith([
+          barsHolding([
             [
               ornamented(chordOf(1, 'A4', value: value), Ornament.trill),
               chordOf(2, 'B4', value: value, graces: closing),
               if (value == NoteValue.eighth) rest(3, NoteValue.quarter),
               rest(4, NoteValue.half),
             ],
-          ]).score,
+          ]),
           0,
           tempos([
             TempoMark(offset: Moment.zero, tempo: Tempo(tempo.toDouble())),
@@ -2867,209 +2216,6 @@ void main() {
     });
   });
 
-  group('pedal', () {
-    test('a pedal line holds what is let go under it until it lifts, and a '
-        'reused compiler hears it', () {
-      final compiler = PlaybackCompiler();
-      var score = at60(2);
-      expect(lengths(compiler.compile(score)), List.filled(8, 0.99));
-      score = pedalled(
-        score,
-        pointAt(score, 0, Moment.zero),
-        pointAt(score, 0, at(1, 2)),
-      );
-
-      // The line covers the third quarter, so the pedal lifts at second 3.
-      expect(lengths(compiler.compile(score)), [
-        ...[3, 2, 1, 0.99],
-        ...[0.99, 0.99, 0.99, 0.99],
-      ]);
-    });
-
-    test('a note let go after the lift, or as the pedal goes down, sounds '
-        'its own length', () {
-      var score = at60(1, parts: const [piano]);
-      score = fill(score, 0, [wholes(1, 'C5')]);
-      score = fill(score, 0, [
-        withMarks(quarters(2, 'D3'), {Articulation.tenuto}),
-        quarters(3, 'E3'),
-        quarters(4, 'F3'),
-        quarters(5, 'G3'),
-      ], staff: 1);
-      score = pedalled(
-        score,
-        pointAt(score, 0, at(1, 4)),
-        pointAt(score, 0, at(1, 2)),
-        staff: 1,
-      );
-
-      // The pedal is down from second 1 to second 3. The tenuto D3 is let
-      // go at second 1 and the whole note at 3.6.
-      expect(notes(compiled(score)), [
-        (0.0, 3.96, 72, 0, 1),
-        (0.0, 1.0, 50, 0, 2),
-        (1.0, 2.0, 52, 0, 3),
-        (2.0, 1.0, 53, 0, 4),
-        (3.0, 0.99, 55, 0, 5),
-      ]);
-    });
-
-    test('a pedal on one staff holds every staff of its part and no other '
-        'part', () {
-      var score = at60(1, parts: const [piano, clarinet]);
-      score = fill(score, 0, [
-        for (var beat = 1; beat <= 4; beat++) quarters(20 + beat, 'E4'),
-      ], staff: 2);
-      // The bass staff holds a bar rest, which the line covers whole.
-      score = pedalled(
-        score,
-        pointAt(score, 0, Moment.zero),
-        pointAt(score, 0, Moment.zero),
-        staff: 1,
-      );
-
-      expect(
-        [
-          for (final note in compiled(score).notesBetween(0, 10))
-            (note.channel, ms(note.duration)),
-        ],
-        [
-          ...[(0, 4.0), (1, 0.99)],
-          ...[(0, 3.0), (1, 0.99)],
-          ...[(0, 2.0), (1, 0.99)],
-          ...[(0, 1.0), (1, 0.99)],
-        ],
-      );
-    });
-
-    test('the pedal changes where one line ends and the next starts, in a '
-        'bar and at a barline', () {
-      // At 100 quarters a minute, where a quarter lasts 0.6 seconds.
-      var score = beats(2);
-      score = fill(score, 0, [
-        quarters(1, 'C4'),
-        quarters(2, 'D4'),
-        quarters(3, 'E4'),
-        withMarks(quarters(4, 'F4'), {Articulation.tenuto}),
-      ]);
-      score = fill(score, 1, [
-        withMarks(quarters(5, 'G4'), {Articulation.tenuto}),
-        quarters(6, 'A4'),
-        quarters(7, 'B4'),
-        quarters(8, 'C5'),
-      ]);
-      for (final (bar, first, last) in [
-        (0, at(1, 2), at(3, 4)),
-        (1, Moment.zero, Moment.zero),
-        (1, at(1, 4), at(1, 2)),
-      ]) {
-        score = pedalled(
-          score,
-          pointAt(score, bar, first),
-          pointAt(score, bar, last),
-        );
-      }
-
-      // Each tenuto note is let go as the pedal changes, at the barline and
-      // a quarter after it, and the line that starts there does not carry
-      // it on.
-      expect(lengths(compiled(score)), [
-        ...[0.594, 0.594, 1.2, 0.6],
-        ...[0.6, 1.2, 0.6, 0.594],
-      ]);
-    });
-
-    test('lines that overlap keep the pedal down to the later of their '
-        'ends', () {
-      final score = at60(1, parts: const [piano]);
-      Score lines((Moment, Moment) treble, Moment bass) => pedalled(
-        pedalled(
-          score,
-          pointAt(score, 0, treble.$1),
-          pointAt(score, 0, treble.$2),
-        ),
-        // The bass staff holds a bar rest, which a line covers to its end.
-        pointAt(score, 0, bass),
-        pointAt(score, 0, bass),
-        staff: 1,
-      );
-
-      expect(lengths(compiled(lines((Moment.zero, at(1, 4)), at(1, 4)))), [
-        ...[4, 3, 2, 1],
-      ]);
-      expect(lengths(compiled(lines((at(1, 4), at(1, 4)), Moment.zero))), [
-        ...[4, 3, 2, 1],
-      ]);
-    });
-
-    test('the pedal goes down on every pass and lifts where the music '
-        'jumps', () {
-      var score = changeBar(at60(2), 0, repeatEnd());
-      score = pedalled(
-        score,
-        pointAt(score, 0, at(1, 2)),
-        pointAt(score, 1, Moment.zero),
-      );
-
-      expect(played(score), ['1', '1#2', '2']);
-      expect(lengths(compiled(score)), [
-        // The repeat lifts the pedal at second 4.
-        ...[0.99, 0.99, 2, 1],
-        // The second time it stays down into bar 2, to second 9.
-        ...[0.99, 0.99, 3, 2],
-        ...[1, 0.99, 0.99, 0.99],
-      ]);
-    });
-
-    test('a range or a jump that lands under a pedal line starts with the '
-        'pedal down', () {
-      var score = at60(2);
-      score = pedalled(
-        score,
-        pointAt(score, 0, at(1, 2)),
-        pointAt(score, 1, at(3, 4)),
-      );
-      final repeated = changeBar(
-        changeBar(score, 1, repeatStart()),
-        1,
-        repeatEnd(),
-      );
-
-      expect(
-        lengths(
-          compiled(score, PlaybackOptions(from: pointAt(score, 1, at(1, 2)))),
-        ),
-        [2, 1],
-      );
-      expect(played(repeated), ['1', '2', '2#2']);
-      expect(lengths(compiled(repeated)), [
-        ...[0.99, 0.99, 6, 5],
-        ...[4, 3, 2, 1],
-        ...[4, 3, 2, 1],
-      ]);
-    });
-
-    test('a tie chain is held when its last note is let go under the '
-        'pedal', () {
-      var score = at60(2);
-      score = fill(score, 0, [halves(1, 'C4'), halves(2, 'D4', tie: true)]);
-      score = fill(score, 1, [halves(3, 'D4'), halves(4, 'E4')]);
-      score = pedalled(
-        score,
-        pointAt(score, 0, Moment.zero),
-        pointAt(score, 0, at(1, 2)),
-      );
-
-      // The pedal lifts at second 4, under the tied D4, which is let go at
-      // 5.6.
-      expect(notes(compiled(score)), [
-        (0.0, 4.0, 60, 0, 1),
-        (2.0, 3.96, 62, 0, 2),
-        (6.0, 1.98, 64, 0, 4),
-      ]);
-    });
-  });
-
   group('timing', () {
     test('times bars at 100 quarters a minute before any tempo mark', () {
       final script = compiled(blankScore());
@@ -3103,9 +2249,11 @@ void main() {
     });
 
     test('times a pickup by its length', () {
-      final score = applied(
-        blank().run(SetBarLength(idOf(blank(), 0), len(1, 4))),
-      ).score;
+      final blank = blankScore();
+      final score = SetBarLength(
+        blank.measures.first.id,
+        len(1, 4),
+      ).apply(blank);
 
       expect(timings(score), [(0.0, 0.6), (0.6, 3.0)]);
     });

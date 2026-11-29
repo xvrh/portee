@@ -54,8 +54,8 @@ final class EngravingStyle {
   /// and between the header and the first system, in staff spaces.
   final double systemGap;
 
-  /// Draw a run of rest-only bars as one bar with a count. Off by default
-  /// because an editor needs every bar visible to write into.
+  /// Draw a run of rest-only bars as one bar with a count. Off by default,
+  /// so every bar shows.
   final bool multiMeasureRests;
 
   /// Restate the time signature at the start of every system, as some
@@ -68,10 +68,8 @@ final class EngravingStyle {
 
   /// Stretch every system but the last to the full width, as printed music
   /// does. Off, every system keeps its natural width and stays ragged, and
-  /// [justifyLastSystemFrom] has no effect. An editor turns it off so that a
-  /// bar added at the end never respaces the bars before it, the line it
-  /// wraps from included. A system wider than the sheet is still compressed
-  /// to fit either way.
+  /// [justifyLastSystemFrom] has no effect. A system wider than the sheet is
+  /// still compressed to fit either way.
   final bool justify;
 
   /// With [justify], the last system is stretched to the full width only

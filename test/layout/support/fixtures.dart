@@ -4,7 +4,7 @@ library;
 
 import 'package:portee/portee.dart';
 
-import '../../model/editor/editor.dart';
+import '../../support/build.dart';
 
 /// Gate 2's first fixture, 500 bars of four staves.
 ///
@@ -25,7 +25,7 @@ Score spannerScore() => _ensemble(bars: 2000);
 /// for 4,499 spanners in all.
 Score slurredScore() => _ensemble(bars: 2000, phrased: true);
 
-/// The note gate 2 enters. It is a quarter at the start of bar [bar],
+/// The note gate 2 writes. It is a quarter at the start of bar [bar],
 /// counted from 1, in voice one of the top staff.
 EnterNote noteInBar(Score score, int bar) => EnterNote(
   at: VoicePoint(
@@ -36,13 +36,6 @@ EnterNote noteInBar(Score score, int bar) => EnterNote(
   tone: const Pitch(Step.a, 4),
   value: NoteValue.quarter,
 );
-
-/// The score [session] holds after [edit]. Throws when the model refuses
-/// the edit.
-Score scoreAfter(EditSession session, Edit edit) => switch (session.run(edit)) {
-  Applied(:final session) => session.score,
-  Refused(:final reason) => throw StateError('refused: $reason'),
-};
 
 const _voiceStaff = StaffId(2);
 const _violinStaff = StaffId(4);

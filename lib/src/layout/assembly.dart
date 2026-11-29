@@ -30,12 +30,12 @@ SystemLayout assembleSystem(
   EngravingStyle style,
   TextMeasurer text,
 ) {
-  final key = plan.key;
-  final units = key.units;
+  final spec = plan.spec;
+  final units = spec.units;
   final tops = plan.staffTops;
   final frames = frameUnits(plan);
   final last = frames.last;
-  final courtesy = key.next?.heads.courtesy ?? SplitHead.none;
+  final courtesy = spec.next?.heads.courtesy ?? SplitHead.none;
   final courtesyLeft = last.barline + units.last.slices.last.rod;
   final right = courtesyLeft + courtesy.after.width;
   // A stub arriving from an earlier system starts where the head glyphs end,
@@ -52,7 +52,7 @@ SystemLayout assembleSystem(
   ];
 
   final drawables = <Drawable>[
-    ...placeLead(key.lead, first: key.first, tops: tops, style: style),
+    ...placeLead(spec.lead, first: spec.first, tops: tops, style: style),
     for (final (index, staff) in units.first.staves.indexed)
       for (final step in staff.lines == 1 ? const [4] : const [0, 2, 4, 6, 8])
         LineDraw(
@@ -144,13 +144,13 @@ SystemLayout assembleSystem(
         );
     }
   }
-  if (key.next case final next?) {
+  if (spec.next case final next?) {
     drawHead(courtesy.before, last.right, next.measure);
     drawHead(courtesy.after, courtesyLeft, next.measure);
   }
   drawables
     ..addAll(
-      placeBarlines(edges, groups: key.lead.groups, tops: tops, style: style),
+      placeBarlines(edges, groups: spec.lead.groups, tops: tops, style: style),
     )
     ..addAll(
       placeTies(
@@ -187,9 +187,9 @@ SystemLayout assembleSystem(
         ],
         rows: staff.rows,
         baselines: lyricBaselines(staff.rows, staff.lyricsFrom, style),
-        carry: key.carry,
-        carryOut: key.carryOut,
-        next: key.next?.lyrics,
+        carry: spec.carry,
+        carryOut: spec.carryOut,
+        next: spec.next?.lyrics,
         left: headEnd,
         right: leaveBy[index],
         style: style,
@@ -225,7 +225,7 @@ SystemLayout assembleSystem(
 /// barline's x is decided. A barline stands after its bar's content and the
 /// room for any clef that the bar after it changes to.
 List<BarFrame> frameUnits(SystemPlan plan) {
-  final units = plan.key.units;
+  final units = plan.spec.units;
   final tops = plan.staffTops;
   final frames = <BarFrame>[];
   var x = plan.indent;
@@ -235,7 +235,7 @@ List<BarFrame> frameUnits(SystemPlan plan) {
         : unit.first.heads.inline.after.width;
     final next = index + 1 < units.length
         ? units[index + 1].first.heads.inline
-        : plan.key.next?.heads.courtesy;
+        : plan.spec.next?.heads.courtesy;
     final frame = BarFrame(
       left: x,
       xs: fitXs(

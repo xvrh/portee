@@ -1,9 +1,6 @@
-import 'dart:convert';
-
 import 'package:portee/portee.dart';
-import 'package:test/test.dart';
 
-import 'editor/editor.dart';
+import '../support/build.dart';
 
 /// One token per item: `F4/quarter`, `F4/quarter~` (tied),
 /// `F4/quarter~lv` (let-ring), `rest/half`, `measure-rest`, `gap 1/4`, and
@@ -43,11 +40,6 @@ VoicePoint point(
   voice: voice,
   at: ScorePoint(score.measures[bar].id, offset),
 );
-
-EditSession applied(EditOutcome outcome) => switch (outcome) {
-  Applied(:final session) => session,
-  Refused(:final reason) => throw StateError('refused: $reason'),
-};
 
 final f4 = Pitch.parse('F4');
 final g4 = Pitch.parse('G4');
@@ -94,12 +86,6 @@ Score scoreWith(List<VoiceItem> items) => Score(
 RestEvent rest(int id, NoteValue value) =>
     RestEvent(id: EventId(id), value: value);
 
-Score reloaded(Score score) =>
-    scoreFromJson(jsonDecode(jsonEncode(scoreToJson(score))));
-
-String saved(Score score) =>
-    '${const JsonEncoder.withIndent('  ').convert(scoreToJson(score))}\n';
-
 Tuplet tripletOfEighths(int id, List<Content> members) => Tuplet(
   id: TupletId(id),
   ratio: TupletRatio.triplet,
@@ -109,37 +95,6 @@ Tuplet tripletOfEighths(int id, List<Content> members) => Tuplet(
 
 Length len(int numerator, int denominator) =>
     Length(Fraction(numerator, denominator));
-
-EditSession blank({int bars = 2, Meter meter = Meter.fourFour}) =>
-    EditSession.start(
-      Score.blank(parts: const [morinKhuur], measureCount: bars, meter: meter),
-    );
-
-EditOutcome enter(
-  EditSession session,
-  VoicePoint at, {
-  Tone? tone,
-  NoteValue value = NoteValue.quarter,
-  Overfill overfill = Overfill.splitAndTie,
-}) => session.run(
-  EnterNote(at: at, tone: tone ?? f4, value: value, overfill: overfill),
-);
-
-EditSession enterAt(
-  EditSession session,
-  int barIndex,
-  Moment offset, {
-  Tone? tone,
-  NoteValue value = NoteValue.quarter,
-  VoiceSlot voice = VoiceSlot.one,
-}) => applied(
-  enter(
-    session,
-    point(session.score, barIndex, offset, voice: voice),
-    tone: tone,
-    value: value,
-  ),
-);
 
 ChordEvent chord(int id, Pitch pitch, NoteValue value) => ChordEvent(
   id: EventId(id),
@@ -229,8 +184,6 @@ ChordEvent hit(
   ]),
 );
 
-MeasureId idOf(EditSession session, int bar) => session.score.measures[bar].id;
-
 List<MeasureId> barIds(Score score) => [for (final c in score.measures) c.id];
 
 ScorePoint pointAt(Score score, int bar, Moment offset) =>
@@ -261,18 +214,15 @@ Score withOctaveLine(
   ]),
 );
 
-Score hidePart(Score score, int index) => applied(
-  EditSession.start(
-    score,
-  ).run(SetPartHidden(score.parts[index].id, hidden: true)),
-).score;
+Score hidePart(Score score, int index) =>
+    SetPartHidden(score.parts[index].id, hidden: true).apply(score);
 
 Score blankScore({
   List<PartTemplate> parts = const [morinKhuur],
   int bars = 2,
   Meter meter = Meter.fourFour,
   KeySignature key = KeySignature.cMajor,
-}) => Score.blank(parts: parts, measureCount: bars, meter: meter, key: key);
+}) => blankScoreOf(parts, bars: bars, meter: meter, key: key);
 
 Score withSlur(
   Score score,
@@ -348,37 +298,15 @@ ChordEvent chordOf(
   );
 }
 
-/// A session over one bar per entry of [bars], each holding its items in
-/// voice one of a morin khuur staff.
-EditSession sessionWith(List<List<VoiceItem>> bars) {
+/// A score of one bar per entry of [bars], each holding its items in voice
+/// one of a morin khuur staff.
+Score barsHolding(List<List<VoiceItem>> bars) {
   var score = blankScore(bars: bars.length);
   for (final (i, items) in bars.indexed) {
     score = fill(score, i, items);
   }
-  return EditSession.start(score);
+  return score;
 }
-
-EventRef eventRef(EditSession session, int id) =>
-    session.score.locate(EventId(id))!;
-
-Event eventOf(EditSession session, int id) =>
-    session.score.lookup(eventRef(session, id))!.event;
-
-ChordEvent chordIn(EditSession session, int id) =>
-    eventOf(session, id) as ChordEvent;
-
-Map<String, bool> tiesOf(EditSession session, int id) => {
-  for (final note in chordIn(session, id).notes) '${note.tone}': note.tie,
-};
-
-EditRefusal refusal(EditOutcome outcome) => switch (outcome) {
-  Refused(:final reason) => reason,
-  Applied() => throw StateError('applied'),
-};
-
-/// Whether [edit] applies to [session] and leaves its score as it was.
-bool changesNothing(EditSession session, Edit edit) =>
-    identical(applied(session.run(edit)).score, session.score);
 
 /// A staff direction as `offset kind`, for comparing.
 String mark(StaffDirection direction) =>
@@ -387,47 +315,6 @@ String mark(StaffDirection direction) =>
       TextMark(:final text, :final above) => '$text${above ? '' : ' below'}',
       ChordSymbol(:final root, :final quality, :final bass) => '${root.step.name}$quality${bass == null ? '' : '/${bass.step.name}'}',
     }}';
-
-/// How loud [note] starts: its velocity scaled by its channel's
-/// expression at its start, as a synthesizer's default modulators weigh
-/// them.
-int sounded(PlaybackScript script, PlaybackNote note) {
-  final expression = script.channels
-      .firstWhere((setup) => setup.channel == note.channel)
-      .expression;
-  return (note.velocity * expression.at(note.start) / 127).round();
-}
-
-/// Each note the score plays, as (start, duration, key, loudness), times
-/// in milliseconds and loudness as [sounded].
-List<(int, int, int, int)> heard(Score score) {
-  final script = PlaybackCompiler().compile(score);
-  return [
-    for (final note in script.notesBetween(0, double.infinity))
-      (
-        (note.start * 1000).round(),
-        (note.duration * 1000).round(),
-        note.key,
-        sounded(script, note),
-      ),
-  ];
-}
-
-/// Checks that [actual] plays [expected]: the same notes at the same
-/// velocities, with times within a millisecond, as rounding leaves them.
-void expectHeard(Score actual, Score expected, {String? reason}) {
-  final heardActual = heard(actual);
-  final heardExpected = heard(expected);
-  expect(heardActual, hasLength(heardExpected.length), reason: reason);
-  for (final (i, (start, duration, key, velocity)) in heardExpected.indexed) {
-    final (s, d, k, v) = heardActual[i];
-    expect(
-      (k, v, (s - start).abs() <= 1, (d - duration).abs() <= 1),
-      (key, velocity, true, true),
-      reason: '$reason, note $i',
-    );
-  }
-}
 
 /// One flute bar of MusicXML in which voice one ties a half C5 into a half
 /// C5 of voice two and goes on to D5, while voice two rests before its C5.

@@ -11,7 +11,7 @@ import '../pitch.dart';
 import '../refs.dart';
 import '../score.dart';
 import '../time.dart';
-import 'json.dart';
+import 'import_messages.dart';
 import 'musicxml_names.dart';
 
 /// The element or attribute a record came from. Its path is built only
@@ -66,7 +66,6 @@ final class DocumentRecord {
     required this.measures,
     required this.printed,
     required this.supportsAccidentals,
-    required this.writtenBeforeLetRing,
     required this.joins,
     required this.ids,
     required this.warnings,
@@ -88,10 +87,6 @@ final class DocumentRecord {
 
   /// The encoding declares that every accidental is written out.
   final bool supportsAccidentals;
-
-  /// This library wrote the file before it declared the let-ring mark. Such a
-  /// file holds the mark alone on each plain tie to no note.
-  final bool writtenBeforeLetRing;
 
   /// Whether each chord's beam joins the chord before, or null when the
   /// file leaves beams to the meter.
@@ -601,14 +596,10 @@ final class TimeAnchor extends Anchor {
 final class LineMark {
   /// A start of [kind] at [anchor]. [index] is its place among its part's
   /// marks.
-  LineMark.start(this.kind, this.anchor, this.index, {this.above})
-    : starts = true;
+  LineMark.start(this.kind, this.anchor, this.index) : starts = true;
 
   /// A stop at [anchor]. [index] is its place among its part's marks.
-  LineMark.stop(this.anchor, this.index)
-    : starts = false,
-      kind = null,
-      above = null;
+  LineMark.stop(this.anchor, this.index) : starts = false, kind = null;
 
   /// Whether it starts a spanner rather than stops one.
   final bool starts;
@@ -622,11 +613,6 @@ final class LineMark {
 
   /// Where it comes among its part's marks.
   final int index;
-
-  /// For a slur start with a placement and no orientation in a file this
-  /// library wrote, whether the placement is above. Export writes a placement
-  /// alone to mark a slur of its stop's voice.
-  final bool? above;
 }
 
 const _limit = 1000000000;
@@ -635,7 +621,7 @@ const _limit = 1000000000;
 const unstorable = 'a time too fine or too long to store';
 
 /// Whether both terms of [value] stay under a billion, so that one more
-/// operation on it cannot overflow and the JSON form can hold it.
+/// operation on it cannot overflow.
 bool storable(Fraction value) =>
     value.numerator.abs() < _limit && value.denominator < _limit;
 

@@ -8,9 +8,8 @@ import 'package:portee/src/layout/marks.dart';
 import 'package:portee/src/layout/spacing.dart';
 import 'package:test/test.dart';
 
-import '../model/editor/editor.dart';
-import '../model/random_edits.dart';
 import '../model/support.dart' as model;
+import '../support/random_score.dart';
 import 'support/bars.dart';
 import 'support/fake_measurer.dart';
 
@@ -277,47 +276,6 @@ const Map<Articulation, (Glyph above, Glyph below)> articulationGlyphs = {
   Articulation.marcato: (Glyph.articMarcatoAbove, Glyph.articMarcatoBelow),
   Articulation.harmonic: (Glyph.stringsHarmonic, Glyph.stringsHarmonic),
 };
-
-/// Every chord of [score] with a reference to it, tuplet members included.
-List<(EventRef, ChordEvent)> chordsOf(Score score) {
-  Iterable<ChordEvent> flat(Iterable<VoiceItem> items) => items.expand(
-    (item) => switch (item) {
-      ChordEvent() => [item],
-      Tuplet(:final members) => flat(members),
-      _ => const <ChordEvent>[],
-    },
-  );
-  return [
-    for (final column in score.measures)
-      for (final staff in column.staves)
-        for (final voice in staff.voices)
-          for (final chord in flat(voice.items))
-            (
-              EventRef(measure: column.id, staff: staff.staff, id: chord.id),
-              chord,
-            ),
-  ];
-}
-
-/// [score] with one more mark on one of its chords.
-Score withOneMoreMark(Score score, Random random) {
-  final chords = chordsOf(score);
-  if (chords.isEmpty) {
-    return score;
-  }
-  final (ref, chord) = pick(random, chords);
-  final note = NoteRef(ref, pick(random, chord.notes.toList()).id);
-  return edited(
-    score,
-    pick(random, [
-      SetArticulation(ref, pick(random, Articulation.values), present: true),
-      SetOrnament(ref, pick(random, Ornament.values)),
-      SetBowing(ref, pick(random, Bowing.values)),
-      SetFingering(note, random.nextInt(5)),
-      SetString(note, random.nextInt(2)),
-    ]),
-  );
-}
 
 bool hasMarks(Event event) =>
     event.articulations.isNotEmpty ||
@@ -1948,69 +1906,64 @@ void main() {
         kinds.update(kind, (n) => n + 1, ifAbsent: () => 1);
       }
 
-      for (final seed in [1, 2, 3, 4, 5, 6, 7]) {
-        final random = Random(seed);
-        var score = model.blankScore(
+      for (var seed = 0; seed < 1500; seed++) {
+        final score = randomScore(
+          Random(seed),
           parts: const [
             model.morinKhuur,
             model.clarinet,
             model.piano,
             model.drums,
           ],
-          bars: 4,
         );
-        for (var step = 0; step < 250; step++) {
-          final before = score;
-          score = withOneMoreMark(randomEditOrMore(before, random), random);
-          scores++;
-          for (final id in score.changesSince(before).relayout) {
-            final where = 'seed $seed, step $step, bar ${score.indexOf(id)}';
-            final view = score.measureView(id);
-            bars++;
-            for (final staff in view.staves) {
-              final marked = [
-                for (final voice in staff.voices)
-                  voice.events.where((timed) => hasMarks(timed.event)).length,
-              ];
-              twoVoiced += marked.where((n) => n > 0).length > 1 ? 1 : 0;
+        scores++;
+        for (final column in score.measures) {
+          final where = 'seed $seed, bar ${score.indexOf(column.id)}';
+          final view = score.measureView(column.id);
+          bars++;
+          for (final staff in view.staves) {
+            final marked = [
+              for (final voice in staff.voices)
+                voice.events.where((timed) => hasMarks(timed.event)).length,
+            ];
+            twoVoiced += marked.where((n) => n > 0).length > 1 ? 1 : 0;
+          }
+          for (final stretch in [1.0, 3.0]) {
+            final placed = place(view, stretch: stretch);
+            final found = markBoxes(placed);
+            expectNoOverlap(found, '$where, stretch $stretch');
+            if (stretch > 1) {
+              continue;
             }
-            for (final stretch in [1.0, 3.0]) {
-              final placed = place(view, stretch: stretch);
-              final found = markBoxes(placed);
-              expectNoOverlap(found, '$where, stretch $stretch');
-              if (stretch > 1) {
-                continue;
-              }
-              boxes += found.length;
-              final owned = <Object, int>{};
-              for (final (staff: _, :drawable) in placed.items) {
-                if (isMark(drawable)) {
-                  count(drawable);
-                  if (drawable.owner case ElementOwner(:final ref)) {
-                    final event = ref is NoteRef ? ref.event : ref;
-                    owned.update(event, (n) => n + 1, ifAbsent: () => 1);
-                  }
+            boxes += found.length;
+            final owned = <Object, int>{};
+            for (final (staff: _, :drawable) in placed.items) {
+              if (isMark(drawable)) {
+                count(drawable);
+                if (drawable.owner case ElementOwner(:final ref)) {
+                  final event = ref is NoteRef ? ref.event : ref;
+                  owned.update(event, (n) => n + 1, ifAbsent: () => 1);
                 }
               }
-              stacked += owned.values.where((n) => n > 2).length;
-              kinds.update(
-                'tuplet',
-                (n) => n + placed.tuplets.length,
-                ifAbsent: () => placed.tuplets.length,
-              );
-              brackets += placed.tuplets
-                  .where((tuplet) => tuplet.drawables.length > 1)
-                  .where((tuplet) => tuplet.drawables.last is LineDraw)
-                  .length;
             }
-            final pressed = place(view, stretch: 0);
-            for (final (staff: _, :box, :what) in markBoxes(pressed)) {
-              expect(
-                box.left >= -1e-6 && box.right <= pressed.frame.right + 1e-6,
-                isTrue,
-                reason: '$where: $what at $box leaves its bar',
-              );
-            }
+            stacked += owned.values.where((n) => n > 2).length;
+            kinds.update(
+              'tuplet',
+              (n) => n + placed.tuplets.length,
+              ifAbsent: () => placed.tuplets.length,
+            );
+            brackets += placed.tuplets
+                .where((tuplet) => tuplet.drawables.length > 1)
+                .where((tuplet) => tuplet.drawables.last is LineDraw)
+                .length;
+          }
+          final pressed = place(view, stretch: 0);
+          for (final (staff: _, :box, :what) in markBoxes(pressed)) {
+            expect(
+              box.left >= -1e-6 && box.right <= pressed.frame.right + 1e-6,
+              isTrue,
+              reason: '$where: $what at $box leaves its bar',
+            );
           }
         }
       }
@@ -2019,7 +1972,7 @@ void main() {
         '$scores scores, $bars bars, $boxes boxes, $brackets brackets, '
         '$stacked stacked, $twoVoiced two-voiced, $kinds',
       );
-      expect(scores, 1750);
+      expect(scores, 1500);
       expect(bars, greaterThan(4000));
       expect(boxes, greaterThan(20000));
       expect(brackets, greaterThan(300));

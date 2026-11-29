@@ -589,9 +589,7 @@ final class _Voices {
     const letRingTie = (tie: false, letRing: true);
     const untied = (tie: false, letRing: false);
     if (record.letRing) {
-      final plainForm =
-          record.tieElementStart || assembly.document.writtenBeforeLetRing;
-      return plainForm && !lands ? plainTie : letRingTie;
+      return record.tieElementStart && !lands ? plainTie : letRingTie;
     }
     return record.tieStart && lands ? plainTie : untied;
   }
