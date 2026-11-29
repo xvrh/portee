@@ -1163,8 +1163,12 @@ List<Drawable> placeSpanners(
 /// A dynamic joined to no hairpin stays where its bar put it.
 ///
 /// [bars] are the system's units in order, null for a multi-measure rest,
-/// which joins nothing across it.
-({Map<SpannerOwner, double> hairpins, double Function(BarItem) dynamicShift})
+/// which joins nothing across it. `dynamicShift` takes a bar's index in
+/// them and one of its items.
+({
+  Map<SpannerOwner, double> hairpins,
+  double Function(int, BarItem) dynamicShift,
+})
 alignDynamics(List<Framed<BarLayout>?> bars, {required EngravingStyle style}) {
   final middle = dynamicMiddle(style.font);
   final parent = <Object, Object>{};
@@ -1178,15 +1182,17 @@ alignDynamics(List<Framed<BarLayout>?> bars, {required EngravingStyle style}) {
 
   void join(Object a, Object b) => parent[find(a)] = find(b);
 
-  final dynamicYs = <BarItem, double>{};
+  // A dynamic has no owner, so equal ones differ only by their bar.
+  final dynamicYs = <(int, BarItem), double>{};
   for (final (index, bar) in bars.indexed) {
     if (bar == null) {
       continue;
     }
     for (final item in bar.of.items) {
       if (item.drawable case GlyphDraw(:final origin, ink: InkRole.dynamics)) {
-        dynamicYs[item] = origin.y + bar.frame.tops[item.staff] + middle;
-        join(item, (index, item.slice, item.staff));
+        dynamicYs[(index, item)] =
+            origin.y + bar.frame.tops[item.staff] + middle;
+        join((index, item), (index, item.slice, item.staff));
       }
     }
   }
@@ -1231,8 +1237,8 @@ alignDynamics(List<Framed<BarLayout>?> bars, {required EngravingStyle style}) {
   dynamicYs.forEach(lower);
   final held = {for (final owner in centres.keys) find(owner)};
   final shifts = {
-    for (final MapEntry(key: item, value: y) in dynamicYs.entries)
-      if (held.contains(find(item))) item: lines[find(item)]! - y,
+    for (final MapEntry(:key, value: y) in dynamicYs.entries)
+      if (held.contains(find(key))) key: lines[find(key)]! - y,
   };
   return (
     hairpins: {
@@ -1240,8 +1246,8 @@ alignDynamics(List<Framed<BarLayout>?> bars, {required EngravingStyle style}) {
     },
     // Assembly asks for every item, and hashing one hashes its drawable, so
     // only a dynamic is looked up.
-    dynamicShift: (item) =>
-        item.drawable.ink == InkRole.dynamics ? shifts[item] ?? 0 : 0,
+    dynamicShift: (bar, item) =>
+        item.drawable.ink == InkRole.dynamics ? shifts[(bar, item)] ?? 0 : 0,
   );
 }
 
