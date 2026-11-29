@@ -24,6 +24,7 @@ final class EngravingStyle {
     this.justify = true,
     this.justifyLastSystemFrom = 0.75,
     this.barNumbers = true,
+    this.partNames = true,
     this.quarterTones = QuarterToneGlyphs.steinZimmermann,
     this.stringNumbers = StringNumbers.circled,
     this.chordSymbols = ChordSymbolSpelling.asStored,
@@ -85,6 +86,13 @@ final class EngravingStyle {
   /// Number the first bar of every system.
   final bool barNumbers;
 
+  /// Name each part before its staves, by its full name on the first system
+  /// and its short name on later ones. Off, no system draws a name or keeps
+  /// room for one, which suits a line read by scrolling under a fixed marker
+  /// (`SheetLayout.oneLine`): its names would leave the view with the first
+  /// bar.
+  final bool partNames;
+
   /// Which glyph family spells quarter-tone accidentals.
   final QuarterToneGlyphs quarterTones;
 
@@ -115,6 +123,7 @@ final class EngravingStyle {
     bool? justify,
     double? justifyLastSystemFrom,
     bool? barNumbers,
+    bool? partNames,
     QuarterToneGlyphs? quarterTones,
     StringNumbers? stringNumbers,
     ChordSymbolSpelling? chordSymbols,
@@ -133,6 +142,7 @@ final class EngravingStyle {
     justify: justify ?? this.justify,
     justifyLastSystemFrom: justifyLastSystemFrom ?? this.justifyLastSystemFrom,
     barNumbers: barNumbers ?? this.barNumbers,
+    partNames: partNames ?? this.partNames,
     quarterTones: quarterTones ?? this.quarterTones,
     stringNumbers: stringNumbers ?? this.stringNumbers,
     chordSymbols: chordSymbols ?? this.chordSymbols,
@@ -155,6 +165,7 @@ final class EngravingStyle {
       other.justify == justify &&
       other.justifyLastSystemFrom == justifyLastSystemFrom &&
       other.barNumbers == barNumbers &&
+      other.partNames == partNames &&
       other.quarterTones == quarterTones &&
       other.stringNumbers == stringNumbers &&
       other.chordSymbols == chordSymbols;
@@ -177,6 +188,7 @@ final class EngravingStyle {
     justify,
     justifyLastSystemFrom,
     barNumbers,
+    partNames,
     quarterTones,
     stringNumbers,
     chordSymbols,

@@ -453,6 +453,45 @@ void main() {
       );
     });
 
+    test('without part names, no system draws one or keeps room for one, on '
+        'a sheet and on one line', () {
+      const short = PartTemplate(
+        name: 'Clarinet in B♭',
+        shortName: 'Cl.',
+        instrument: Instrument(key: 'clarinet-b-flat', program: 71),
+      );
+      const unnamed = EngravingStyle(partNames: false);
+      final score = ensemble(const [short, piano], 12);
+      final sheet = sheetOf(score, width: 100, style: unnamed);
+      final line = SheetLayout.oneLine(score, text: text, style: unnamed);
+      final named = SheetLayout.oneLine(score, text: text);
+      final solo = SheetLayout.oneLine(
+        ensemble(const [short], 2),
+        text: text,
+        style: unnamed,
+      );
+
+      expect(sheet.systemCount, greaterThan(1));
+      for (final system in [
+        sheet.systemAt(0),
+        sheet.systemAt(1),
+        line.systemAt(0),
+      ]) {
+        expect(
+          system.drawables.where((d) => d.ink == InkRole.partName),
+          isEmpty,
+        );
+        expect(glyphsOf(system, Glyph.brace), hasLength(1));
+        expect(system.bars.first.left, closeTo(braceWidth, 1e-9));
+      }
+      expect(namesOf(named.systemAt(0)), hasLength(2));
+      expect(
+        named.width - line.width,
+        closeTo(named.systemAt(0).bars.first.left - braceWidth, 1e-9),
+      );
+      expect(solo.systemAt(0).bars.first.left, 0);
+    });
+
     test('a name taller than its part takes its room from the system, half '
         'above the first staff of the part and half below the last', () {
       for (final (part, size) in const [(clarinet, 20.0), (piano, 40.0)]) {
