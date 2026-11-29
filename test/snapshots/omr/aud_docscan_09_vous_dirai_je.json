@@ -67,7 +67,7 @@
 ["timeSignature",4,null,"glyph","timeSig4",[11.184,18.796],1,1],
 ["timeSignature",4,null,"glyph","timeSig4",[11.184,20.796],1,1],
 ["rest",2,"event 5.2.6","glyph","restWhole",[17.455,5.264],1,1],
-["rest",4,"event 5.4.65","glyph","restQuarter",[14.814,19.796],1,1],
+["rest",4,"event 5.4.65","glyph","restQuarter",[14.814,20.796],1,1],
 ["tempo",2,null,"glyph","metNoteQuarterUp",[14.814,3.014],0.55,1],
 ["tempo",2,null,"text","= 92",[15.944,3.324],2.2,false,false,null,false,[15.944,1.564,21.224,3.764]],
 ["rest",2,"event 7.2.8","glyph","restWhole",[24.875,5.264],1,1],

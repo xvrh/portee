@@ -410,10 +410,36 @@ RULES = {
     "mark-beam": "articulation, fermata, ornament, tuplet number or text crossing a beam",
     "curve-note": "slur or tie crossing a notehead, accidental, dot or stem away from its ends",
     "hairpin-text": "hairpin over dynamics or text",
+    "head-head": "two noteheads drawn over each other, unless two voices may share the head "
+                 "(one place, glyph, pitch and number of dots, and not a whole note)",
+    "rest-head": "a rest over a notehead or another rest",
 }
 
 
-def lint(ink):
+def head_sharing(ink, notes):
+    """Whether two noteheads that overlap are one head two voices may share."""
+    midi = {n.get("id"): n.get("midi") for n in notes}
+    dots = defaultdict(set)
+    for i in ink:
+        if i["k"] == "dot" and i.get("o"):
+            dots[i["o"]].add(round(i["b"][0], 1))
+
+    def shared(a, b):
+        return (a.get("g") == b.get("g") and "Whole" not in (a.get("g") or "")
+                and all(abs(x - y) < 0.1 for x, y in zip(a["b"], b["b"]))
+                and len(dots.get(a.get("o"), ())) == len(dots.get(b.get("o"), ()))
+                and midi.get(a.get("nid")) == midi.get(b.get("nid")))
+
+    return shared
+
+
+def overlaps(a, b, x, y):
+    """Whether two boxes overlap by more than x across and y down."""
+    return min(a[2], b[2]) - max(a[0], b[0]) > x and min(a[3], b[3]) - max(a[1], b[1]) > y
+
+
+def lint(ink, notes):
+    shared = head_sharing(ink, notes)
     items = [i for i in ink if all(map(lambda v: v == v and abs(v) < 1e6, i["b"]))]
     for idx, i in enumerate(items):
         i["_i"] = idx
@@ -504,6 +530,17 @@ def lint(ink):
             for b in near(a):
                 if b["k"] in ("dynamics", "text") and shape_hits(b, a, 0.05):
                     hit("hairpin-text", b, a)
+        if k == "notehead":
+            # Heads a second apart may overlap by a stem's width.
+            for b in near(a):
+                if b["k"] == "notehead" and b["_i"] > a["_i"] and overlaps(a["b"], b["b"], 0.2, 0.1) \
+                        and not shared(a, b):
+                    hit("head-head", a, b)
+        if k == "rest":
+            for b in near(a):
+                other_rest = b["k"] == "rest" and b["_i"] > a["_i"] and a.get("o") != b.get("o")
+                if (b["k"] == "notehead" or other_rest) and overlaps(a["b"], b["b"], 0.1, 0.1):
+                    hit("rest-head", a, b)
     for i in items:
         i.pop("_i", None)
     return hits
@@ -597,7 +634,7 @@ def main():
             if ink and lay.get("ok"):
                 drawn, texts = drawn_marks(ink, e.get("staves") or 1)
                 r["marks"] = compare_marks(src.get("counts"), drawn, words, texts)
-                hits = lint(ink)
+                hits = lint(ink, notes)
                 r["lintHits"] = dict(Counter(h["rule"] for h in hits))
                 r["lint"] = spots(hits)
                 (piece_dir / f"lint.{name}.json").write_text(json.dumps(hits))

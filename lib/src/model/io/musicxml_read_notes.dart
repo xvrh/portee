@@ -332,11 +332,20 @@ extension on _BarReader {
           measure: rest.getAttribute('measure') == 'yes',
           rest: Source(rest),
           durationSource: at,
+          position: _restPosition(rest),
         )
         ..fermatas.addAll([
           for (final mark in _notations(note))
             if (mark.name == 'fermata') fermataOf(mark.getAttribute('type')),
         ]);
+
+  Pitch? _restPosition(XmlElement rest) {
+    final step = rest.getElement('display-step');
+    final octave = rest.getElement('display-octave');
+    return step == null || octave == null
+        ? null
+        : Pitch(_step(part.warnings, step), _octave(part.warnings, octave));
+  }
 
   /// Gives [chord] the graces waiting for it, its beam and its first note.
   void _readChord(_Lane lane, ChordRecord chord, XmlElement note, int index) {

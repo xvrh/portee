@@ -635,6 +635,33 @@ void engraved(Score score) {
 }
 
 void main() {
+  group('a rest the file places', () {
+    String rest(String step, int octave, {String of = '', String more = ''}) =>
+        '<note><rest$of><display-step>$step</display-step>'
+        '<display-octave>$octave</display-octave></rest>$more</note>';
+    const quarter = '<duration>4</duration><type>quarter</type>';
+
+    test('keeps its display-step and display-octave', () {
+      final score = imported(
+        flute([
+          [
+            opening(),
+            rest('E', 5, more: quarter),
+            note('rest', 4, 'quarter'),
+            note('C5', 8, 'half'),
+          ],
+          [rest('C', 4, of: ' measure="yes"', more: '<duration>16</duration>')],
+        ]),
+      );
+      final first = score.measures[0].staves[0].voice(VoiceSlot.one)!.items;
+      final second = score.measures[1].staves[0].voice(VoiceSlot.one)!.items;
+
+      expect((first[0] as RestEvent).position, const Pitch(Step.e, 5));
+      expect((first[1] as RestEvent).position, isNull);
+      expect((second.single as MeasureRest).position, const Pitch(Step.c, 4));
+    });
+  });
+
   group('scoreFromMusicXml', () {
     test('reads the showcase header, kit and bars', () {
       final score = scoreFromMusicXml(golden.readAsStringSync());

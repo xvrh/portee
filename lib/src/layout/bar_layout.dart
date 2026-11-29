@@ -244,41 +244,8 @@ BarLayout layoutBar(
   Side Function(Spanner)? curveSideOf,
 }) {
   final times = sliceTimes(view);
-  final chords = <EventId, PlacedChord>{};
   final reach = List<SliceReach>.filled(times.length, noReach);
-  for (final (staff, staffView) in view.staves.indexed) {
-    final lines = _linesOf(staffView);
-    for (final voice in staffView.voices) {
-      final sides = beamStemSides(voice, staffView);
-      for (final timed in voice.events) {
-        final slice = times.indexOf(timed.onset);
-        final event = timed.event;
-        if (event is ChordEvent) {
-          final plan = planChord(
-            timed: timed,
-            chord: event,
-            staff: staffView,
-            lines: lines,
-            stem: drawnStemSide(timed, staffView, sides),
-            beamed: sides.containsKey(event.id),
-            style: style,
-          );
-          chords[event.id] = (plan: plan, slice: slice, staff: staff);
-          reach[slice] = widest(reach[slice], plan.reach);
-        } else if (staffView.source.measureRepeat case final sign?) {
-          final end = times.length - 1;
-          for (final at in [slice, end]) {
-            reach[at] = widest(
-              reach[at],
-              measureRepeatReach(sign, at, end, style),
-            );
-          }
-        } else {
-          reach[slice] = widest(reach[slice], restReach(event, style));
-        }
-      }
-    }
-  }
+  final chords = _planEvents(view, times, reach, style);
   for (final staffView in view.staves) {
     for (final (:slice, :right) in letRingReach(staffView, chords)) {
       reach[slice] = widest(reach[slice], (left: 0, right: right));
@@ -369,8 +336,8 @@ BarLayout layoutBar(
   final rods = sliceXs(slices, 0, 0);
 
   final beams = <BeamPlan>[];
+  final rests = _placeRests(view, times, chords, style);
   for (final (staff, staffView) in view.staves.indexed) {
-    final lines = _linesOf(staffView);
     for (final voice in staffView.voices) {
       for (final timed in voice.events) {
         final placed = chords[timed.event.id];
@@ -386,16 +353,7 @@ BarLayout layoutBar(
             ),
           );
         } else if (placed == null) {
-          items.addAll(
-            placeRest(
-              timed: timed,
-              slice: times.indexOf(timed.onset),
-              staff: staff,
-              voiceCount: staffView.voices.length,
-              lines: lines,
-              style: style,
-            ),
-          );
+          items.addAll(rests[timed.event.id]!);
         } else {
           items
             ..addAll(placeChord(placed.plan, slice: placed.slice, staff: staff))
@@ -533,6 +491,106 @@ BarLayout layoutBar(
     volta: volta,
     lyrics: lyrics,
   );
+}
+
+/// Plans the chords of [view], those the voices of a staff start together
+/// as one, and widens [reach] to hold them and the rests.
+Map<EventId, PlacedChord> _planEvents(
+  MeasureView view,
+  List<Moment> times,
+  List<SliceReach> reach,
+  EngravingStyle style,
+) {
+  final chords = <EventId, PlacedChord>{};
+  void widen(int slice, SliceReach by) =>
+      reach[slice] = widest(reach[slice], by);
+  for (final (staff, staffView) in view.staves.indexed) {
+    final together = <int, List<ChordStart>>{};
+    for (final voice in staffView.voices) {
+      final sides = beamStemSides(voice, staffView);
+      for (final timed in voice.events) {
+        final slice = times.indexOf(timed.onset);
+        final event = timed.event;
+        if (event is ChordEvent) {
+          (together[slice] ??= []).add((
+            timed: timed,
+            chord: event,
+            stem: drawnStemSide(timed, staffView, sides),
+            beamed: sides.containsKey(event.id),
+          ));
+        } else if (staffView.source.measureRepeat case final sign?) {
+          final end = times.length - 1;
+          for (final at in [slice, end]) {
+            widen(at, measureRepeatReach(sign, at, end, style));
+          }
+        } else {
+          widen(slice, restReach(event, style));
+        }
+      }
+    }
+    for (final MapEntry(key: slice, value: starts) in together.entries) {
+      final plans = planChords(
+        starts,
+        staff: staffView,
+        lines: _linesOf(staffView),
+        style: style,
+      );
+      for (final plan in plans) {
+        chords[plan.chord.id] = (plan: plan, slice: slice, staff: staff);
+        widen(slice, plan.reach);
+      }
+    }
+  }
+  return chords;
+}
+
+/// The items of every rest of [view], by event, each clear of what the other
+/// voices of its staff draw beside it.
+Map<EventId, List<BarItem>> _placeRests(
+  MeasureView view,
+  List<Moment> times,
+  Map<EventId, PlacedChord> chords,
+  EngravingStyle style,
+) {
+  final rests = <EventId, List<BarItem>>{};
+  for (final (staff, staffView) in view.staves.indexed) {
+    final together = <int, List<TimedEvent>>{};
+    for (final voice in staffView.voices) {
+      for (final timed in voice.events) {
+        if (timed.event is! ChordEvent) {
+          (together[times.indexOf(timed.onset)] ??= []).add(timed);
+        }
+      }
+    }
+    // A voice alone has nothing beside its rests.
+    final here = staffView.voices.length < 2 || together.isEmpty
+        ? const <PlacedChord>[]
+        : [
+            for (final placed in chords.values)
+              if (placed.staff == staff) placed,
+          ];
+    for (final MapEntry(key: slice, value: starts) in together.entries) {
+      // A whole-bar rest stands anywhere along the bar, so every chord of
+      // the staff is beside it, at any x.
+      final whole = starts.any((timed) => timed.event is MeasureRest);
+      rests.addAll(
+        placeRests(
+          starts,
+          slice: slice,
+          staff: staff,
+          voiceCount: staffView.voices.length,
+          lines: _linesOf(staffView),
+          clef: staffView.source.clefAt(starts.first.onset),
+          beside: [
+            for (final placed in here)
+              if (whole || placed.slice == slice) ...placed.plan.boxes,
+          ],
+          style: style,
+        ),
+      );
+    }
+  }
+  return rests;
 }
 
 BarStaff _staffOf(
