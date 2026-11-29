@@ -615,6 +615,7 @@ List<Drawable> _placePieces(
   double left, {
   required List<(int, int)> groups,
   required List<double> tops,
+  required List<StaffId> staves,
   required EngravingStyle style,
 }) {
   final drawables = <Drawable>[];
@@ -626,7 +627,7 @@ List<Drawable> _placePieces(
     final width = _pieceWidth(piece, style);
     if (piece == _Piece.dots) {
       final box = style.font[Glyph.repeatDots].box;
-      for (final top in tops) {
+      for (final (index, top) in tops.indexed) {
         final origin = SpPoint(x - box.left, top + staffHeight);
         drawables.add(
           glyphAt(
@@ -634,7 +635,7 @@ List<Drawable> _placePieces(
             Glyph.repeatDots,
             origin,
             ink: InkRole.barline,
-          ),
+          ).onStaff(staves.elementAtOrNull(index)),
         );
       }
     } else {
@@ -645,6 +646,7 @@ List<Drawable> _placePieces(
             SpPoint(x + width / 2, tops[last] + staffHeight),
             thickness: width,
             ink: InkRole.barline,
+            staff: first == last ? staves.elementAtOrNull(first) : null,
             dash: switch (piece) {
               _Piece.dashed => LineDash.dashed,
               _Piece.dotted => LineDash.dotted,
@@ -710,6 +712,7 @@ List<Drawable> placeBarlines(
           frame.left + head - _headGap - startRepeatWidth(style),
           groups: groups,
           tops: tops,
+          staves: frame.staves,
           style: style,
         ),
       );
@@ -721,6 +724,7 @@ List<Drawable> placeBarlines(
           bars[index + 1].frame.left - _piecesWidth(_joinedRepeat, style) / 2,
           groups: groups,
           tops: tops,
+          staves: frame.staves,
           style: style,
         ),
       );
@@ -731,6 +735,7 @@ List<Drawable> placeBarlines(
           frame.barline,
           groups: groups,
           tops: tops,
+          staves: frame.staves,
           style: style,
         ),
       );
@@ -852,6 +857,7 @@ List<Drawable> placeLead(
   SystemLead lead, {
   required bool first,
   required List<double> tops,
+  required List<StaffId> staves,
   required EngravingStyle style,
 }) {
   final indent = first ? lead.firstIndent : lead.indent;
@@ -871,6 +877,9 @@ List<Drawable> placeLead(
           spec: spec,
           bounds: extent.boxAt(x, y),
           ink: InkRole.partName,
+          staff: part.firstStaff == part.lastStaff
+              ? staves[part.firstStaff]
+              : null,
         ),
       );
     }

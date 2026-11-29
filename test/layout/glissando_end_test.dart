@@ -41,10 +41,11 @@ double headMiddleY(
           .whereType<GlyphDraw>()
           .where(
             (glyph) =>
+                glyph.ink == InkRole.notehead &&
                 glyph.owner ==
-                ElementOwner(
-                  NoteRef(eventRef(score, bar, event), NoteId(note)),
-                ),
+                    ElementOwner(
+                      NoteRef(eventRef(score, bar, event), NoteId(note)),
+                    ),
           ),
   ].single.bounds;
   return (head.top + head.bottom) / 2;

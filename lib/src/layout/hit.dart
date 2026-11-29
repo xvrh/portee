@@ -36,8 +36,9 @@ final class SheetHit {
   final int staffStep;
 
   /// The note, event or spanner drawn within a finger's reach of the tap,
-  /// if any. A notehead gives a NoteRef, a rest, stem or flag gives an
-  /// EventRef, and a grace head gives its principal's EventRef. An element
+  /// if any. A notehead or an accidental gives a NoteRef, and a rest, stem
+  /// or flag an EventRef; a grace note's are of its principal's event. An
+  /// element
   /// wins over a spanner drawn at the same place. A slur or a tie is hit
   /// near its line only, so a tap on the staff under a slur's arc has no
   /// target.

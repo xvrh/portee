@@ -51,20 +51,19 @@ SystemLayout assembleSystem(
       clefStaves.contains(staff) ? last.right : courtesyLeft,
   ];
 
+  final staffIds = frames.first.staves;
   final drawables = <Drawable>[
-    ...placeLead(spec.lead, first: spec.first, tops: tops, style: style),
-    for (final (index, staff) in units.first.staves.indexed)
-      for (final step in staff.lines == 1 ? const [4] : const [0, 2, 4, 6, 8])
-        LineDraw(
-          SpPoint(plan.indent, tops[index] + yOfStep(step)),
-          SpPoint(right, tops[index] + yOfStep(step)),
-          thickness: style.font.defaults.staffLineThickness,
-          ink: InkRole.staffLine,
-        ),
+    ...placeLead(
+      spec.lead,
+      first: spec.first,
+      tops: tops,
+      staves: staffIds,
+      style: style,
+    ),
+    ..._staffLines(plan, right: right, style: style),
   ];
   final edges = <Framed<PlacedEdges>>[];
   final singles = <({BarLayout bar, BarFrame frame})>[];
-  final staffIds = [for (final staff in units.first.staves) staff.staff];
   final signatures = <SignatureHit, Box>{};
   void addSignature(Drawable drawable, int staff, ScorePoint at) {
     final kind = switch (drawable.ink) {
@@ -88,7 +87,9 @@ SystemLayout assembleSystem(
 
   void drawHead(BarHead head, double x, MeasureId measure) {
     for (final item in head.items) {
-      final drawable = item.drawable.shift(x, tops[item.staff]);
+      final drawable = item.drawable
+          .shift(x, tops[item.staff])
+          .onStaff(staffIds[item.staff]);
       drawables.add(drawable);
       addSignature(drawable, item.staff, ScorePoint(measure, Moment.zero));
     }
@@ -127,10 +128,12 @@ SystemLayout assembleSystem(
           );
         }
         for (final beam in bar.beams) {
-          drawables.addAll(placeBeam(beam, frame, style));
+          final staff = frame.staffAt(beam.first.staff);
+          drawables.addAll(_on(staff, placeBeam(beam, frame, style)));
         }
         for (final tuplet in bar.tuplets) {
-          drawables.addAll(placeTuplet(tuplet, frame, style));
+          final staff = frame.staffAt(tuplet.first.staff);
+          drawables.addAll(_on(staff, placeTuplet(tuplet, frame, style)));
         }
       case RestRun(:final bars):
         drawables.addAll(
@@ -139,6 +142,7 @@ SystemLayout assembleSystem(
             left: frame.xs.first,
             right: frame.right,
             tops: tops,
+            staves: staffIds,
             style: style,
           ),
         );
@@ -177,26 +181,17 @@ SystemLayout assembleSystem(
         [for (final (:bar, :frame) in singles) (of: bar.volta, frame: frame)],
         style: style,
       ),
-    );
-  for (final (index, staff) in plan.staves.indexed) {
-    drawables.addAll(
-      placeLyrics(
-        [
-          for (final (index, unit) in units.indexed)
-            (of: unit.first.lyrics, frame: frames[index]),
-        ],
-        rows: staff.rows,
-        baselines: lyricBaselines(staff.rows, staff.lyricsFrom, style),
-        carry: spec.carry,
-        carryOut: spec.carryOut,
-        next: spec.next?.lyrics,
+    )
+    ..addAll(
+      _lyrics(
+        plan,
+        frames,
         left: headEnd,
-        right: leaveBy[index],
+        right: leaveBy,
         style: style,
         text: text,
       ),
     );
-  }
 
   assert(
     drawables.every((drawable) => _inside(drawable.bounds, plan)),
@@ -221,12 +216,65 @@ SystemLayout assembleSystem(
   );
 }
 
+Iterable<Drawable> _on(StaffId? staff, List<Drawable> drawables) =>
+    drawables.map((drawable) => drawable.onStaff(staff));
+
+List<Drawable> _staffLines(
+  SystemPlan plan, {
+  required double right,
+  required EngravingStyle style,
+}) => [
+  for (final (index, staff) in plan.spec.units.first.staves.indexed)
+    for (final step in staff.lines == 1 ? const [4] : const [0, 2, 4, 6, 8])
+      LineDraw(
+        SpPoint(plan.indent, plan.staffTops[index] + yOfStep(step)),
+        SpPoint(right, plan.staffTops[index] + yOfStep(step)),
+        thickness: style.font.defaults.staffLineThickness,
+        ink: InkRole.staffLine,
+        staff: staff.staff,
+      ),
+];
+
+/// The lyrics of every staff, each cut at the [right] of its staff.
+Iterable<Drawable> _lyrics(
+  SystemPlan plan,
+  List<BarFrame> frames, {
+  required double left,
+  required List<double> right,
+  required EngravingStyle style,
+  required TextMeasurer text,
+}) sync* {
+  final spec = plan.spec;
+  final bars = [
+    for (final (index, unit) in spec.units.indexed)
+      (of: unit.first.lyrics, frame: frames[index]),
+  ];
+  for (final (index, staff) in plan.staves.indexed) {
+    yield* _on(
+      frames.first.staffAt(index),
+      placeLyrics(
+        bars,
+        rows: staff.rows,
+        baselines: lyricBaselines(staff.rows, staff.lyricsFrom, style),
+        carry: spec.carry,
+        carryOut: spec.carryOut,
+        next: spec.next?.lyrics,
+        left: left,
+        right: right[index],
+        style: style,
+        text: text,
+      ),
+    );
+  }
+}
+
 /// The frame of each unit of [plan], left to right. This is where each
 /// barline's x is decided. A barline stands after its bar's content and the
 /// room for any clef that the bar after it changes to.
 List<BarFrame> frameUnits(SystemPlan plan) {
   final units = plan.spec.units;
   final tops = plan.staffTops;
+  final staves = [for (final staff in units.first.staves) staff.staff];
   final frames = <BarFrame>[];
   var x = plan.indent;
   for (final (index, unit) in units.indexed) {
@@ -246,6 +294,7 @@ List<BarFrame> frameUnits(SystemPlan plan) {
         markRoom: unit.markRoom,
       ),
       tops: tops,
+      staves: staves,
       beforeBarline: next?.before.width ?? 0,
       holdFrom: plan.fit.squeezed ? x + head : null,
     );

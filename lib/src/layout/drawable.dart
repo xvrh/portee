@@ -12,13 +12,14 @@ sealed class Owner {
   const Owner();
 }
 
-/// A note or an event. A grace head is owned by its principal's event,
-/// because a grace chord has no reference of its own.
+/// A note or an event. A grace note is named through its principal's
+/// event, because a grace chord has no reference of its own.
 final class ElementOwner extends Owner {
   /// The owner for the note or event [ref] names.
   const ElementOwner(this.ref);
 
-  /// A `NoteRef` for a notehead, an `EventRef` for the rest of an event.
+  /// A `NoteRef` for a notehead and its accidental, an `EventRef` for the
+  /// rest of an event.
   final ElementRef ref;
 
   @override
@@ -188,7 +189,7 @@ enum InkRole {
 ///
 /// Drawables are values. Two are equal when every field is equal.
 sealed class Drawable {
-  const Drawable({required this.ink, this.owner});
+  const Drawable({required this.ink, this.owner, this.staff});
 
   /// Null for structure, which is staff lines, barlines, clefs and
   /// signatures, for a beam between two stems, and for a tuplet's number
@@ -198,11 +199,19 @@ sealed class Drawable {
   /// The kind of mark, which picks the colour.
   final InkRole ink;
 
+  /// The staff it is drawn on, above or below included. Null for what spans
+  /// staves (a brace, a barline joining them, the names of a part of several
+  /// staves) and for the header and bar numbers.
+  final StaffId? staff;
+
   /// The ink's box, in the drawable's own space.
   Box get bounds;
 
   /// The same drawable moved by [dx] and [dy] in its own space.
   Drawable shift(double dx, double dy);
+
+  /// The same drawable on [staff].
+  Drawable onStaff(StaffId? staff);
 
   /// How far a tap at [point] lies from the ink, in staff spaces. Zero on
   /// it. A stem is a tenth of a staff space wide, so hit testing allows a
@@ -222,6 +231,7 @@ final class GlyphDraw extends Drawable {
     this.scale = 1,
     this.stretch = 1,
     super.owner,
+    super.staff,
   });
 
   /// The glyph to draw.
@@ -242,6 +252,18 @@ final class GlyphDraw extends Drawable {
   final Box bounds;
 
   @override
+  GlyphDraw onStaff(StaffId? staff) => GlyphDraw(
+    glyph,
+    origin,
+    bounds: bounds,
+    scale: scale,
+    stretch: stretch,
+    owner: owner,
+    ink: ink,
+    staff: staff,
+  );
+
+  @override
   GlyphDraw shift(double dx, double dy) => GlyphDraw(
     glyph,
     origin.shift(dx, dy),
@@ -250,6 +272,7 @@ final class GlyphDraw extends Drawable {
     stretch: stretch,
     owner: owner,
     ink: ink,
+    staff: staff,
   );
 
   @override
@@ -261,11 +284,12 @@ final class GlyphDraw extends Drawable {
       other.scale == scale &&
       other.stretch == stretch &&
       other.owner == owner &&
+      other.staff == staff &&
       other.ink == ink;
 
   @override
   int get hashCode =>
-      Object.hash(glyph, origin, bounds, scale, stretch, owner, ink);
+      Object.hash(glyph, origin, bounds, scale, stretch, owner, ink, staff);
 }
 
 /// How a [LineDraw] is stroked. The painter picks the dash and dot lengths.
@@ -291,6 +315,7 @@ final class LineDraw extends Drawable {
     required super.ink,
     this.dash = LineDash.solid,
     super.owner,
+    super.staff,
   });
 
   /// One end of the line's centre segment.
@@ -323,6 +348,17 @@ final class LineDraw extends Drawable {
   }
 
   @override
+  LineDraw onStaff(StaffId? staff) => LineDraw(
+    from,
+    to,
+    thickness: thickness,
+    dash: dash,
+    owner: owner,
+    ink: ink,
+    staff: staff,
+  );
+
+  @override
   LineDraw shift(double dx, double dy) => LineDraw(
     from.shift(dx, dy),
     to.shift(dx, dy),
@@ -330,6 +366,7 @@ final class LineDraw extends Drawable {
     dash: dash,
     owner: owner,
     ink: ink,
+    staff: staff,
   );
 
   /// A sloped line is hit near its ink, not anywhere in its box. A
@@ -362,16 +399,22 @@ final class LineDraw extends Drawable {
       other.thickness == thickness &&
       other.dash == dash &&
       other.owner == owner &&
+      other.staff == staff &&
       other.ink == ink;
 
   @override
-  int get hashCode => Object.hash(from, to, thickness, dash, owner, ink);
+  int get hashCode => Object.hash(from, to, thickness, dash, owner, ink, staff);
 }
 
 /// A filled polygon, which is one beam or a beam hook.
 final class PolygonDraw extends Drawable {
   /// A polygon filled between [points].
-  const PolygonDraw(this.points, {required super.ink, super.owner});
+  const PolygonDraw(
+    this.points, {
+    required super.ink,
+    super.owner,
+    super.staff,
+  });
 
   /// Three corners or more.
   final List<SpPoint> points;
@@ -392,10 +435,15 @@ final class PolygonDraw extends Drawable {
   }
 
   @override
+  PolygonDraw onStaff(StaffId? staff) =>
+      PolygonDraw(points, owner: owner, ink: ink, staff: staff);
+
+  @override
   PolygonDraw shift(double dx, double dy) => PolygonDraw(
     [for (final p in points) p.shift(dx, dy)],
     owner: owner,
     ink: ink,
+    staff: staff,
   );
 
   @override
@@ -404,10 +452,11 @@ final class PolygonDraw extends Drawable {
       other.points.length == points.length &&
       other.points.indexed.every((point) => points[point.$1] == point.$2) &&
       other.owner == owner &&
+      other.staff == staff &&
       other.ink == ink;
 
   @override
-  int get hashCode => Object.hash(Object.hashAll(points), owner, ink);
+  int get hashCode => Object.hash(Object.hashAll(points), owner, ink, staff);
 }
 
 /// Text with its origin at the start of the baseline. [bounds] was measured
@@ -422,6 +471,7 @@ final class TextDraw extends Drawable {
     required super.ink,
     this.enclosed = false,
     super.owner,
+    super.staff,
   });
 
   /// The text to draw.
@@ -442,6 +492,18 @@ final class TextDraw extends Drawable {
   final Box bounds;
 
   @override
+  TextDraw onStaff(StaffId? staff) => TextDraw(
+    text,
+    origin,
+    spec: spec,
+    bounds: bounds,
+    enclosed: enclosed,
+    owner: owner,
+    ink: ink,
+    staff: staff,
+  );
+
+  @override
   TextDraw shift(double dx, double dy) => TextDraw(
     text,
     origin.shift(dx, dy),
@@ -450,6 +512,7 @@ final class TextDraw extends Drawable {
     enclosed: enclosed,
     owner: owner,
     ink: ink,
+    staff: staff,
   );
 
   @override
@@ -461,11 +524,12 @@ final class TextDraw extends Drawable {
       other.bounds == bounds &&
       other.enclosed == enclosed &&
       other.owner == owner &&
+      other.staff == staff &&
       other.ink == ink;
 
   @override
   int get hashCode =>
-      Object.hash(text, origin, spec, bounds, enclosed, owner, ink);
+      Object.hash(text, origin, spec, bounds, enclosed, owner, ink, staff);
 }
 
 /// One cubic centreline, which is a tie, a slur or a grace tie. The painter
@@ -485,6 +549,7 @@ final class CurveDraw extends Drawable {
     required super.ink,
     this.dashed = false,
     super.owner,
+    super.staff,
   });
 
   /// The first end of the centreline.
@@ -532,6 +597,20 @@ final class CurveDraw extends Drawable {
   );
 
   @override
+  CurveDraw onStaff(StaffId? staff) => CurveDraw(
+    start: start,
+    control1: control1,
+    control2: control2,
+    end: end,
+    endThickness: endThickness,
+    midThickness: midThickness,
+    dashed: dashed,
+    owner: owner,
+    ink: ink,
+    staff: staff,
+  );
+
+  @override
   CurveDraw shift(double dx, double dy) => CurveDraw(
     start: start.shift(dx, dy),
     control1: control1.shift(dx, dy),
@@ -542,6 +621,7 @@ final class CurveDraw extends Drawable {
     dashed: dashed,
     owner: owner,
     ink: ink,
+    staff: staff,
   );
 
   /// A curve is hit near its line, not anywhere in its box. A slur's box
@@ -570,6 +650,7 @@ final class CurveDraw extends Drawable {
       other.midThickness == midThickness &&
       other.dashed == dashed &&
       other.owner == owner &&
+      other.staff == staff &&
       other.ink == ink;
 
   @override
@@ -583,6 +664,7 @@ final class CurveDraw extends Drawable {
     dashed,
     owner,
     ink,
+    staff,
   );
 }
 
@@ -655,6 +737,7 @@ final class GlyphRunDraw extends Drawable {
     required this.bounds,
     required super.ink,
     super.owner,
+    super.staff,
   });
 
   /// The glyph to repeat.
@@ -673,6 +756,18 @@ final class GlyphRunDraw extends Drawable {
   final Box bounds;
 
   @override
+  GlyphRunDraw onStaff(StaffId? staff) => GlyphRunDraw(
+    glyph,
+    from: from,
+    to: to,
+    count: count,
+    bounds: bounds,
+    owner: owner,
+    ink: ink,
+    staff: staff,
+  );
+
+  @override
   GlyphRunDraw shift(double dx, double dy) => GlyphRunDraw(
     glyph,
     from: from.shift(dx, dy),
@@ -681,6 +776,7 @@ final class GlyphRunDraw extends Drawable {
     bounds: bounds.shift(dx, dy),
     owner: owner,
     ink: ink,
+    staff: staff,
   );
 
   @override
@@ -692,8 +788,10 @@ final class GlyphRunDraw extends Drawable {
       other.count == count &&
       other.bounds == bounds &&
       other.owner == owner &&
+      other.staff == staff &&
       other.ink == ink;
 
   @override
-  int get hashCode => Object.hash(glyph, from, to, count, bounds, owner, ink);
+  int get hashCode =>
+      Object.hash(glyph, from, to, count, bounds, owner, ink, staff);
 }

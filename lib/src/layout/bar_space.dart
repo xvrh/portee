@@ -4,6 +4,8 @@ library;
 
 import 'dart:math' as math;
 
+import '../model/model.dart';
+
 import 'drawable.dart';
 import 'geometry.dart';
 
@@ -76,6 +78,7 @@ final class BarFrame {
     required this.tops,
     this.beforeBarline = 0,
     this.holdFrom,
+    this.staves = const [],
   });
 
   /// x where the bar's head starts. That is the end of the barline before
@@ -87,6 +90,12 @@ final class BarFrame {
 
   /// y of each visible staff's top line.
   final List<double> tops;
+
+  /// The id of each visible staff, empty in a frame of bare positions.
+  final List<StaffId> staves;
+
+  /// The id of the visible staff at [index].
+  StaffId? staffAt(int index) => staves.elementAtOrNull(index);
 
   /// Room between the bar's end and its barline, for a clef that the next
   /// bar, or the next system's first bar, changes to before the barline.
@@ -131,9 +140,10 @@ final class BarFrame {
         : x;
   }
 
-  /// [item]'s drawable moved into system space.
-  Drawable place(BarItem item) =>
-      item.drawable.shift(xOf(item), tops[item.staff]);
+  /// [item]'s drawable moved into system space, on its staff.
+  Drawable place(BarItem item) => item.drawable
+      .shift(xOf(item), tops[item.staff])
+      .onStaff(staffAt(item.staff));
 }
 
 /// One concern's stubs from one bar, with the bar's frame. A system-time

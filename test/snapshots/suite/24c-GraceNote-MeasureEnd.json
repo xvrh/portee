@@ -16,20 +16,20 @@
 ["meter",2,"m3@0",[20.864,2.888,22.584,6.892]]
 ],
 "items": [
-["partName",null,"text","MusicXML Part",[0,5.492],2,false,false,null,false,[0,3.892,15.6,5.892]],
-["staffLine",null,"line",[16.6,6.892],[35.074,6.892],0.13,"solid"],
-["staffLine",null,"line",[16.6,5.892],[35.074,5.892],0.13,"solid"],
-["staffLine",null,"line",[16.6,4.892],[35.074,4.892],0.13,"solid"],
-["staffLine",null,"line",[16.6,3.892],[35.074,3.892],0.13,"solid"],
-["staffLine",null,"line",[16.6,2.892],[35.074,2.892],0.13,"solid"],
-["clef",null,"glyph","gClef",[17.35,5.892],1,1],
-["timeSignature",null,"glyph","timeSig4",[20.784,3.892],1,1],
-["timeSignature",null,"glyph","timeSig4",[20.784,5.892],1,1],
-["notehead","note 3.2.4.5","glyph","noteheadHalf",[24.414,3.392],1,1],
-["stem","event 3.2.4","line",[24.474,3.56],[24.474,6.892],0.12,"solid"],
-["notehead","note 3.2.6.7","glyph","noteheadHalf",[29.664,3.392],1,1],
-["stem","event 3.2.6","line",[29.724,3.56],[29.724,6.892],0.12,"solid"],
-["barline",null,"line",[34.994,2.892],[34.994,6.892],0.16,"solid"]
+["partName",2,null,"text","MusicXML Part",[0,5.492],2,false,false,null,false,[0,3.892,15.6,5.892]],
+["staffLine",2,null,"line",[16.6,6.892],[35.074,6.892],0.13,"solid"],
+["staffLine",2,null,"line",[16.6,5.892],[35.074,5.892],0.13,"solid"],
+["staffLine",2,null,"line",[16.6,4.892],[35.074,4.892],0.13,"solid"],
+["staffLine",2,null,"line",[16.6,3.892],[35.074,3.892],0.13,"solid"],
+["staffLine",2,null,"line",[16.6,2.892],[35.074,2.892],0.13,"solid"],
+["clef",2,null,"glyph","gClef",[17.35,5.892],1,1],
+["timeSignature",2,null,"glyph","timeSig4",[20.784,3.892],1,1],
+["timeSignature",2,null,"glyph","timeSig4",[20.784,5.892],1,1],
+["notehead",2,"note 3.2.4.5","glyph","noteheadHalf",[24.414,3.392],1,1],
+["stem",2,"event 3.2.4","line",[24.474,3.56],[24.474,6.892],0.12,"solid"],
+["notehead",2,"note 3.2.6.7","glyph","noteheadHalf",[29.664,3.392],1,1],
+["stem",2,"event 3.2.6","line",[29.724,3.56],[29.724,6.892],0.12,"solid"],
+["barline",2,null,"line",[34.994,2.892],[34.994,6.892],0.16,"solid"]
 ],
 "playedBars": [
 [3,1,0,2.4]

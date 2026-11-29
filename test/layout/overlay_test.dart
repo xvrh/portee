@@ -194,7 +194,8 @@ void main() {
       );
       final grace = only(
         (d) =>
-            d.ink == InkRole.notehead && d.owner == ElementOwner(eventRef(1)),
+            d.ink == InkRole.notehead &&
+            d.owner == ElementOwner(NoteRef(eventRef(1), const NoteId(50))),
       );
       final tie = only((d) => d.ink == InkRole.tie);
 

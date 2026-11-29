@@ -257,7 +257,6 @@ ChordPlan planChord({
       clef,
       style,
     );
-    final graceOwner = ElementOwner(timed.ref);
     final graceInk = _ChordInk.of(
       heads: graceHeads,
       lines: lines,
@@ -268,8 +267,8 @@ ChordPlan planChord({
       stemming: _stemmingOf(grace.value.base),
       slashed: grace.kind == GraceKind.acciaccatura,
       scale: style.graceScale,
-      owner: graceOwner,
-      headOwner: (_) => graceOwner,
+      owner: ElementOwner(timed.ref),
+      headOwner: (head) => ElementOwner(NoteRef(timed.ref, head.id)),
       style: style,
     );
     final gap = graces.isEmpty ? _graceGap : _graceSpacing;
@@ -302,8 +301,8 @@ ChordPlan planChord({
 /// nor flag. Its stem depends on the stretch, so `placeBeam` draws it at system
 /// time.
 ///
-/// A head is owned by its `NoteRef`. Everything else is owned by the
-/// event's `EventRef`.
+/// A head and its accidental are owned by the note's `NoteRef`. Everything
+/// else is owned by the event's `EventRef`.
 List<BarItem> placeChord(
   ChordPlan plan, {
   required int slice,
@@ -322,8 +321,10 @@ List<BarItem> placeChord(
 /// principal's slice, so it is a bar item and never crosses a barline.
 /// A slurred grace joins the principal below their lowest heads.
 ///
-/// A grace chord has no reference of its own, so every grace drawable,
-/// heads included, is owned by the principal's `EventRef`.
+/// A grace chord has no reference of its own, so its notes are named
+/// through the principal: a `NoteRef` of the principal's event and the
+/// grace note's id for heads, accidentals and ties, the principal's
+/// `EventRef` for the rest.
 List<BarItem> graceItems(
   ChordPlan plan, {
   required int slice,
@@ -352,7 +353,16 @@ List<BarItem> graceItems(
               note.tone,
             )?.shift(next.x, 0);
       items.add(
-        BarItem(slice, staff, graceTie(from, to, owner: owner, style: style)),
+        BarItem(
+          slice,
+          staff,
+          graceTie(
+            from,
+            to,
+            owner: ElementOwner(NoteRef(plan.timed.ref, note.id)),
+            style: style,
+          ),
+        ),
       );
     }
   }
@@ -579,6 +589,7 @@ List<Drawable> placeRestRun(
   required double left,
   required double right,
   required List<double> tops,
+  required List<StaffId> staves,
   required EngravingStyle style,
 }) {
   final font = style.font;
@@ -593,13 +604,19 @@ List<Drawable> placeRestRun(
     (width, glyph) => width + font[glyph].advance,
   );
   final drawables = <Drawable>[];
-  for (final top in tops) {
+  for (final (index, top) in tops.indexed) {
+    final staff = staves[index];
     final line = top + yOfStep(4);
     final leftEnd = SpPoint(from - leftBox.left, line);
     final rightEnd = SpPoint(to - rightBox.right, line);
     drawables
       ..add(
-        glyphAt(font, Glyph.restHBarLeft, leftEnd, ink: InkRole.rest),
+        glyphAt(
+          font,
+          Glyph.restHBarLeft,
+          leftEnd,
+          ink: InkRole.rest,
+        ).onStaff(staff),
       )
       ..add(
         LineDraw(
@@ -610,15 +627,23 @@ List<Drawable> placeRestRun(
           SpPoint(to - rightBox.width, line + (middle.top + middle.bottom) / 2),
           thickness: middle.height,
           ink: InkRole.rest,
+          staff: staff,
         ),
       )
       ..add(
-        glyphAt(font, Glyph.restHBarRight, rightEnd, ink: InkRole.rest),
+        glyphAt(
+          font,
+          Glyph.restHBarRight,
+          rightEnd,
+          ink: InkRole.rest,
+        ).onStaff(staff),
       );
     var x = (from + to - digitsWidth) / 2;
     for (final glyph in digits) {
       final origin = SpPoint(x, top + _countY);
-      drawables.add(glyphAt(font, glyph, origin, ink: InkRole.rest));
+      drawables.add(
+        glyphAt(font, glyph, origin, ink: InkRole.rest).onStaff(staff),
+      );
       x += font[glyph].advance;
     }
   }
@@ -795,7 +820,16 @@ double _flagReach(SmuflFont font, Glyph flag, bool up, double scale) {
 /// Accidentals that share one column left of a chord, because none of
 /// them overlaps another vertically.
 final class _AccidentalColumn {
-  final entries = <({List<Glyph> run, double y, double top, double bottom})>[];
+  final entries =
+      <
+        ({
+          List<Glyph> run,
+          Owner? owner,
+          double y,
+          double top,
+          double bottom,
+        })
+      >[];
   double width = 0;
 
   bool fits(double top, double bottom) => entries.every(
@@ -958,7 +992,13 @@ final class _ChordInk {
             return fresh;
           })();
       column
-        ..entries.add((run: run, y: y, top: top, bottom: bottom))
+        ..entries.add((
+          run: run,
+          owner: headOwner(head),
+          y: y,
+          top: top,
+          bottom: bottom,
+        ))
         ..width = math.max(column.width, width);
     }
     var edge = inkLeft - _accidentalGap * scale;
@@ -975,7 +1015,7 @@ final class _ChordInk {
               SpPoint(x, entry.y),
               ink: InkRole.accidental,
               scale: scale,
-              owner: owner,
+              owner: entry.owner,
             ),
           );
           x += box.left;

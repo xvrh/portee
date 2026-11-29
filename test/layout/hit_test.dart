@@ -252,25 +252,18 @@ void main() {
       expect(hit.at, ScorePoint(barId(0), at(1, 2)));
     });
 
-    test('a tap on a grace head gives the principal\'s EventRef', () {
+    test('a tap on a grace head gives its note of the principal\'s event', () {
       final layout = barSheet([
         chordOf(1, 'E4', graces: [graceOf(5, 'D4')]),
         chordOf(2, 'E4'),
         chordOf(3, 'E4', value: half),
       ]);
       final system = layout.systemAt(0);
-      final grace = system.drawables.whereType<GlyphDraw>().singleWhere(
-        (draw) =>
-            draw.owner == ElementOwner(eventRef(1)) &&
-            draw.glyph.name.startsWith('notehead'),
-      );
+      final note = ElementOwner(NoteRef(eventRef(1), const NoteId(50)));
+      final grace = headOf(system, note);
       expect(grace.scale, lessThan(1));
       final hit = layout.hitTest(sheetPoint(layout, 0, centreOf(grace.bounds)));
-      expect(hit!.target, ElementOwner(eventRef(1)));
-      expect(
-        hit.target,
-        isA<ElementOwner>().having((o) => o.ref, 'ref', isA<EventRef>()),
-      );
+      expect(hit!.target, note);
       expect(hit.at, ScorePoint(barId(0), Moment.zero));
     });
 
@@ -288,11 +281,9 @@ void main() {
         system,
         ElementOwner(NoteRef(eventRef(2), const NoteId(21))),
       );
-      final grace = system.drawables.whereType<GlyphDraw>().singleWhere(
-        (draw) =>
-            draw.owner == ElementOwner(eventRef(3)) &&
-            draw.scale < 1 &&
-            draw.glyph.name.startsWith('notehead'),
+      final grace = headOf(
+        system,
+        ElementOwner(NoteRef(eventRef(3), const NoteId(60))),
       );
       for (final (head, onset) in [(beside, at(1, 4)), (grace, at(1, 2))]) {
         final centre = centreOf(head.bounds);
@@ -927,8 +918,8 @@ void main() {
       }
     });
 
-    test('drawablesOf an event covers its notes\' heads with its stem, '
-        'accidental and ledger line, and of a note only that note\'s head', () {
+    test('drawablesOf an event covers its notes\' heads with its stem and '
+        'ledger line, and of a note only its head and accidental', () {
       final layout = barSheet([
         chordOf(1, 'C#4 E4'),
         chordOf(2, 'E4', value: dottedHalf),
@@ -942,12 +933,12 @@ void main() {
       final upperNote = system
           .drawablesOf(ElementOwner(NoteRef(eventRef(1), const NoteId(11))))
           .toList();
-      expect(lowerNote.map(name), ['noteheadBlack']);
+      expect(lowerNote.map(name), ['noteheadBlack', 'accidentalSharp']);
       expect(upperNote.map(name), ['noteheadBlack']);
       expect(event, containsAll([...lowerNote, ...upperNote]));
       expect(
         event.where((d) => d.owner == ElementOwner(eventRef(1))).map(name),
-        unorderedEquals(['line', 'line', 'accidentalSharp']),
+        unorderedEquals(['line', 'line']),
       );
       final other = system.drawablesOf(ElementOwner(eventRef(2))).toList();
       expect(other.map(name), ['noteheadHalf', 'augmentationDot', 'line']);

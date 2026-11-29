@@ -877,16 +877,23 @@ void main() {
       }
     });
 
-    test('every grace drawable is owned by the principal', () {
+    test('grace heads are their notes of the principal\'s event, and the '
+        'rest is the principal\'s', () {
       final view = barOf([
         chordOf(1, 'C5', graces: [graceOf(2, 'B4 D5')]),
       ]);
       final items = graceItems(planOf(view), slice: 0, staff: 0, style: style);
+      final drawables = items.map((i) => i.drawable);
+      final heads = headsIn(drawables).toList();
+      final ref = timedOf(view).ref;
 
-      expect(headsIn(items.map((i) => i.drawable)), hasLength(2));
+      expect(heads.map((head) => head.owner), [
+        ElementOwner(NoteRef(ref, const NoteId(20))),
+        ElementOwner(NoteRef(ref, const NoteId(21))),
+      ]);
       expect(
-        items.map((i) => i.drawable.owner),
-        everyElement(ElementOwner(timedOf(view).ref)),
+        drawables.where((d) => !heads.contains(d)).map((d) => d.owner),
+        everyElement(ElementOwner(ref)),
       );
     });
 
@@ -1027,18 +1034,23 @@ void main() {
   });
 
   group('ownership', () {
-    test('heads belong to their note and the rest to the event', () {
+    test('heads and accidentals belong to their note and the rest to the '
+        'event', () {
       final view = barOf([chordOf(1, 'C#4', value: dottedQuarter)]);
       final items = chordItems(view);
-      final ref = timedOf(view).ref;
-
-      expect(
-        (headsIn(items).single.owner! as ElementOwner).ref,
-        NoteRef(ref, const NoteId(10)),
+      final note = ElementOwner(
+        NoteRef(timedOf(view).ref, const NoteId(10)),
       );
-      for (final other in items.where((d) => !headsIn([d]).contains(d))) {
-        expect((other.owner! as ElementOwner).ref, ref);
-      }
+      final ofNote = items.where((d) => d.owner == note);
+
+      expect(ofNote.map((d) => (d as GlyphDraw).glyph), [
+        Glyph.noteheadBlack,
+        Glyph.accidentalSharp,
+      ]);
+      expect(
+        items.where((d) => d.owner != note).map((d) => d.owner),
+        everyElement(ElementOwner(timedOf(view).ref)),
+      );
     });
 
     test('placed items carry their slice and staff', () {

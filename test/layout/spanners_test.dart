@@ -268,20 +268,18 @@ void main() {
       ]);
       final system = sheetOf(score).systemAt(0);
       final tie = curvesOf(system).single;
-      final principal = ElementOwner(eventRef(score, 0, 1));
-      final graceHead = glyphsOf(
-        system,
-        owner: principal,
-      ).where((glyph) => glyph.glyph == Glyph.noteheadBlack).single;
+      final grace = NoteRef(eventRef(score, 0, 1), const NoteId(900));
+      final graceHead = headOf(system, grace);
 
       final principalHead = headOf(system, noteRef(score, 0, 1));
 
-      expect(tie.owner, principal);
-      expect(graceHead.scale, style.graceScale);
-      expect(tie.start.x, greaterThanOrEqualTo(graceHead.bounds.right));
+      expect(tie.owner, ElementOwner(grace));
+      final drawn = glyphsOf(system, owner: ElementOwner(grace)).single;
+      expect(drawn.scale, style.graceScale);
+      expect(tie.start.x, greaterThanOrEqualTo(graceHead.right));
       expect(
         principalHead.left - tie.end.x,
-        closeTo(tie.start.x - graceHead.bounds.right, 1e-9),
+        closeTo(tie.start.x - graceHead.right, 1e-9),
         reason: 'the tie clears both heads by the same gap',
       );
     });
@@ -294,12 +292,12 @@ void main() {
       ]);
       final system = sheetOf(score).systemAt(0);
       final tie = curvesOf(system).single;
-      final graceHead = glyphsOf(
+      final graceHead = headOf(
         system,
-        owner: ElementOwner(eventRef(score, 0, 1)),
-      ).where((glyph) => glyph.glyph == Glyph.noteheadBlack).single;
+        NoteRef(eventRef(score, 0, 1), const NoteId(900)),
+      );
 
-      expect(tie.start.x, greaterThanOrEqualTo(graceHead.bounds.right));
+      expect(tie.start.x, greaterThanOrEqualTo(graceHead.right));
       expect(
         tie.end.x - tie.start.x,
         closeTo(letRingLength * style.graceScale, 1e-9),
@@ -320,17 +318,14 @@ void main() {
       ]);
       final system = sheetOf(score).systemAt(0);
       final tie = curvesOf(system).single;
-      final [first, second] =
-          glyphsOf(
-              system,
-              owner: ElementOwner(eventRef(score, 0, 1)),
-            ).where((glyph) => glyph.glyph == Glyph.noteheadBlack).toList()
-            ..sort((a, b) => a.origin.x.compareTo(b.origin.x));
+      final principal = eventRef(score, 0, 1);
+      final first = headOf(system, NoteRef(principal, const NoteId(900)));
+      final second = headOf(system, NoteRef(principal, const NoteId(910)));
 
-      expect(tie.start.x, greaterThanOrEqualTo(first.bounds.right));
+      expect(tie.start.x, greaterThanOrEqualTo(first.right));
       expect(
-        second.bounds.left - tie.end.x,
-        closeTo(tie.start.x - first.bounds.right, 1e-9),
+        second.left - tie.end.x,
+        closeTo(tie.start.x - first.right, 1e-9),
         reason: 'the tie clears both grace heads by the same gap',
       );
     });

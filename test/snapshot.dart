@@ -8,17 +8,11 @@ import 'layout/support/fake_measurer.dart';
 /// that a change reads as a diff. Lengths are staff spaces and times seconds.
 String snapshotOf(String xml) {
   final (:score, :warnings) = importMusicXml(xml);
-  final layout = SheetLayout(
-    _asOneLine(score),
-    width: 1000000,
-    text: const FakeMeasurer(),
-    style: const EngravingStyle(justify: false),
-  );
-  final system = layout.systemAt(0);
+  final system = _oneLine(score).systemAt(0);
   final script = PlaybackCompiler().compile(score);
   final sections = <String, List<Object>>{
     'warnings': [for (final warning in warnings) '$warning'],
-    'size': [layout.systemCount, _n(system.width), _n(system.height)],
+    'size': [1, _n(system.width), _n(system.height)],
     'staves': [
       for (final s in system.staves) [s.staff.value, _n(s.top), s.lines],
     ],
@@ -43,12 +37,24 @@ String snapshotOf(String xml) {
   return '{\n${sections.entries.map(_section).join(',\n')}\n}\n';
 }
 
-Score _asOneLine(Score score) => score.copyWith(
-  meta: const ScoreMeta(),
-  measures: Seq([
-    for (final column in score.measures)
-      column.copyWith(breakBefore: () => null),
-  ]),
+/// The piece of [xml] and its layout as a reader draws it, on one line with
+/// no header.
+({Score score, SheetLayout layout}) oneLineOf(String xml) {
+  final score = scoreFromMusicXml(xml);
+  return (score: score, layout: _oneLine(score));
+}
+
+SheetLayout _oneLine(Score score) => SheetLayout(
+  score.copyWith(
+    meta: const ScoreMeta(),
+    measures: Seq([
+      for (final column in score.measures)
+        column.copyWith(breakBefore: () => null),
+    ]),
+  ),
+  width: 1000000,
+  text: const FakeMeasurer(),
+  style: const EngravingStyle(justify: false),
 );
 
 String _section(MapEntry<String, List<Object>> section) {
@@ -103,6 +109,7 @@ String? _owner(Owner? owner) => switch (owner) {
 
 List<Object?> _item(Drawable d) => [
   d.ink.name,
+  d.staff?.value,
   _owner(d.owner),
   ...switch (d) {
     GlyphDraw() => [

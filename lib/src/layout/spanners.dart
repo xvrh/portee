@@ -466,63 +466,62 @@ List<Drawable> placeTies(
   final drawables = <Drawable>[];
   for (final (index, (:of, :frame)) in bars.indexed) {
     for (final end in of) {
-      switch (end) {
-        case TieWithin(:final from, :final to):
-          drawables.add(
-            _tie(
-              frame.at(from),
-              frame.at(to),
-              side: end.side,
-              owner: end.owner,
-              style: style,
-            ),
-          );
-        case TieLeaving(:final from, :final to):
-          final start = frame.at(from);
-          var stop = SpPoint(right[from.staff] - inset, start.y);
-          if (bars.elementAtOrNull(index + 1) case (
-            of: final nextEnds,
-            frame: final nextFrame,
-          )) {
-            final arriving = nextEnds
-                .whereType<TieArriving>()
-                .where((end) => end.note == to)
-                .firstOrNull;
-            if (arriving != null) {
-              stop = nextFrame.at(arriving.to);
-            }
-          }
-          drawables.add(
-            _tie(start, stop, side: end.side, owner: end.owner, style: style),
-          );
-        case TieArriving(:final to) when index == 0:
-          final stop = frame.at(to);
-          drawables.add(
-            _tie(
-              SpPoint(left + inset, stop.y),
-              stop,
-              side: end.side,
-              owner: end.owner,
-              style: style,
-            ),
-          );
-        case TieArriving():
-          break;
-        case TieOpen(:final from):
-          final start = frame.at(from);
-          drawables.add(
-            _tie(
-              start,
-              SpPoint(start.x + letRingLength, start.y),
-              side: end.side,
-              owner: end.owner,
-              style: style,
-            ),
-          );
+      final run = _tieRun(bars, index, end, left, right, inset);
+      if (run case (:final from, :final to, :final staff)) {
+        final tie = _tie(
+          from,
+          to,
+          side: end.side,
+          owner: end.owner,
+          style: style,
+        );
+        drawables.add(tie.onStaff(frame.staffAt(staff)));
       }
     }
   }
   return drawables;
+}
+
+/// Where [end], of the bar at [index], draws its curve and on which staff,
+/// or null when the bar before drew it.
+({SpPoint from, SpPoint to, int staff})? _tieRun(
+  List<Framed<List<TieEnd>>> bars,
+  int index,
+  TieEnd end,
+  double left,
+  List<double> right,
+  double inset,
+) {
+  final frame = bars[index].frame;
+  switch (end) {
+    case TieWithin(:final from, :final to):
+      return (from: frame.at(from), to: frame.at(to), staff: from.staff);
+    case TieLeaving(:final from, :final to):
+      final start = frame.at(from);
+      var stop = SpPoint(right[from.staff] - inset, start.y);
+      if (bars.elementAtOrNull(index + 1) case (
+        of: final nextEnds,
+        frame: final nextFrame,
+      )) {
+        final arriving = nextEnds
+            .whereType<TieArriving>()
+            .where((end) => end.note == to)
+            .firstOrNull;
+        if (arriving != null) {
+          stop = nextFrame.at(arriving.to);
+        }
+      }
+      return (from: start, to: stop, staff: from.staff);
+    case TieArriving(:final to) when index == 0:
+      final stop = frame.at(to);
+      return (from: SpPoint(left + inset, stop.y), to: stop, staff: to.staff);
+    case TieArriving():
+      return null;
+    case TieOpen(:final from):
+      final start = frame.at(from);
+      final stop = SpPoint(start.x + letRingLength, start.y);
+      return (from: start, to: stop, staff: from.staff);
+  }
 }
 
 /// The tie of a grace note from its head [from] to the head [to] of the
@@ -1140,13 +1139,14 @@ List<Drawable> placeSpanners(
   Map<SpannerOwner, double> lines = const {},
 }) => [
   for (final run in _runs(bars))
-    ..._placeRun(
+    for (final drawable in _placeRun(
       run,
       left: left,
       right: right[run.first.piece.from.staff],
       style: style,
       line: lines[run.first.piece.owner],
-    ),
+    ))
+      drawable.onStaff(run.first.frame.staffAt(run.first.piece.from.staff)),
 ];
 
 /// The line each hairpin of a system is drawn on, and how far down each
@@ -1707,6 +1707,7 @@ List<Drawable> placeVoltas(
     final last = bracket.last;
     final x0 = first.frame.left;
     final x1 = last.frame.barline;
+    final staff = first.frame.staffAt(0);
     final dy =
         first.frame.tops.first +
         bracket.map((bar) => bar.of.dy).reduce(math.min);
@@ -1716,6 +1717,7 @@ List<Drawable> placeVoltas(
         SpPoint(x1, dy),
         thickness: thickness,
         ink: InkRole.volta,
+        staff: staff,
       ),
     );
     if (first.of.starts) {
@@ -1726,6 +1728,7 @@ List<Drawable> placeVoltas(
           SpPoint(hookX, dy + first.of.hook),
           thickness: thickness,
           ink: InkRole.volta,
+          staff: staff,
         ),
       );
       final extent = first.of.extent;
@@ -1738,6 +1741,7 @@ List<Drawable> placeVoltas(
           spec: style.specOf(TextRole.volta),
           bounds: extent.boxAt(x, baseline),
           ink: InkRole.volta,
+          staff: staff,
         ),
       );
     }
@@ -1749,6 +1753,7 @@ List<Drawable> placeVoltas(
           SpPoint(hookX, dy + last.of.hook),
           thickness: thickness,
           ink: InkRole.volta,
+          staff: staff,
         ),
       );
     }
