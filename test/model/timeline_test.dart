@@ -1,8 +1,9 @@
-import 'dart:math' show log;
+import 'dart:math' show Random, log;
 
 import 'package:portee/portee.dart';
 import 'package:test/test.dart';
 
+import '../layout/support/bars.dart' show graceOf;
 import '../support/build.dart';
 import 'support.dart';
 
@@ -41,6 +42,15 @@ MeasureColumn Function(MeasureColumn) navigation(
 
 MeasureColumn Function(MeasureColumn) tempos(List<TempoMark> marks) =>
     (c) => c.copyWith(tempos: Seq(marks));
+
+/// A return at the start of the bar: "a tempo", or "Tempo I" when [target]
+/// is the first.
+MeasureColumn Function(MeasureColumn) returning([
+  TempoReturnTarget target = TempoReturnTarget.lastMarked,
+]) =>
+    (c) => c.copyWith(
+      tempoReturns: Seq([TempoReturn(offset: Moment.zero, target: target)]),
+    );
 
 Timeline compiled(Score score) => Timeline(score);
 
@@ -234,6 +244,61 @@ Score twiceThroughEverything() {
   }
   score = withTempoLine(score, 0.5, (2, Moment.zero), (3, at(3, 4)));
   return changeBar(score, 3, repeatEnd());
+}
+
+/// The ids of the notes and grace notes written in bar [measure] of [score].
+Iterable<int> writtenIn(Score score, MeasureId measure) sync* {
+  final column = score.column(measure);
+  for (final staff in column.staves) {
+    for (final voice in staff.voices) {
+      for (final item in voice.items) {
+        if (item case ChordEvent(:final notes, :final graces)) {
+          yield* [for (final note in notes) note.id.value];
+          for (final grace in graces) {
+            yield* [for (final note in grace.notes) note.id.value];
+          }
+        }
+      }
+    }
+  }
+}
+
+/// Three bars of a piano, the second repeated, whose two voices of each staff
+/// hold quarters and halves of very few pitches, many tied and many led by
+/// grace notes.
+Score tiedAtRandom(Random random) {
+  var score = blankScore(parts: const [piano], bars: 3);
+  var id = 0;
+  bool chance(int percent) => random.nextInt(100) < percent;
+  String pitch() => const ['B#3', 'C4', 'D4'][random.nextInt(3)];
+  GraceChord grace() => graceOf(++id, pitch(), tie: chance(60));
+  Content event(NoteValue value) => chance(15)
+      ? rest(++id, value)
+      : chordOf(
+          ++id,
+          pitch(),
+          value: value,
+          tie: chance(60),
+          graces: [
+            if (chance(30)) grace(),
+            if (chance(10)) grace(),
+          ],
+        );
+  List<VoiceItem> voice() => [
+    for (var left = 4; left > 0;)
+      if (left > 1 && chance(40))
+        event((left -= 2, NoteValue.half).$2)
+      else
+        event((left -= 1, NoteValue.quarter).$2),
+  ];
+  for (var bar = 0; bar < 3; bar++) {
+    for (var staff = 0; staff < 2; staff++) {
+      for (final slot in [VoiceSlot.one, VoiceSlot.two]) {
+        score = fill(score, bar, voice(), staff: staff, slot: slot);
+      }
+    }
+  }
+  return changeBar(score, 1, repeatEnd());
 }
 
 void main() {
@@ -436,6 +501,191 @@ void main() {
       );
     });
 
+    test('a first ending reaches to the end repeat it stops short of', () {
+      expect(
+        played(
+          marked(5, {
+            1: repeatStart(),
+            2: ending([1]),
+            3: repeatEnd(),
+            4: ending([2]),
+          }),
+        ),
+        ['1', '2', '3', '1#2', '4', '5'],
+      );
+    });
+
+    test('an ending after a repeat played three times plays the third', () {
+      expect(
+        played(
+          marked(3, {
+            1: repeatEnd(3),
+            2: ending([3]),
+          }),
+        ),
+        ['1', '1#2', '1#3', '2', '3'],
+      );
+    });
+
+    test('takes a repeat for every pass its ending lists', () {
+      expect(
+        played(
+          marked(4, {
+            1: repeatStart(),
+            2: ending([1, 2, 3], repeat: true),
+            3: ending([4]),
+          }),
+        ),
+        ['1', '2', '1#2', '2#2', '1#3', '2#3', '1#4', '3', '4'],
+      );
+    });
+
+    test('plays three endings that close with a repeat each', () {
+      expect(
+        played(
+          marked(5, {
+            2: ending([1], repeat: true),
+            3: ending([2], repeat: true),
+            4: ending([3]),
+          }),
+        ),
+        ['1', '2', '1#2', '3', '1#3', '4', '5'],
+      );
+    });
+
+    test('plays endings with no repeat to go with them as written', () {
+      expect(
+        played(
+          marked(3, {
+            2: ending([1]),
+            3: ending([2]),
+          }),
+        ),
+        ['1', '2', '3'],
+      );
+      expect(
+        played(
+          marked(4, {
+            1: repeatEnd(),
+            3: ending([2]),
+          }),
+        ),
+        ['1', '1#2', '2', '3', '4'],
+      );
+    });
+
+    test('an ending numbered 1 after another opens endings of its own', () {
+      expect(
+        played(
+          marked(6, {
+            2: ending([1], repeat: true),
+            3: ending([2]),
+            4: ending([1], repeat: true),
+            5: ending([2]),
+          }),
+        ),
+        ['1', '2', '1#2', '3', '4', '5', '6'],
+      );
+    });
+
+    test('a jump back over endings with no repeat plays the last', () {
+      expect(
+        played(
+          marked(4, {
+            2: ending([1]),
+            3: ending([2]),
+            4: navigation([const Jump(JumpTarget.start)]),
+          }),
+        ),
+        ['1', '2', '4', '1#2', '3', '4#2'],
+      );
+    });
+
+    test('plays a first ending drawn as two brackets on the first pass '
+        'alone', () {
+      expect(
+        played(
+          marked(4, {
+            1: repeatStart(),
+            2: (c) => c.copyWith(volta: () => const Volta([1], open: true)),
+            3: ending([1], repeat: true),
+            4: ending([2]),
+          }),
+        ),
+        ['1', '2', '3', '1#2', '4'],
+      );
+    });
+
+    test('skips a first ending that a later repeat goes back over', () {
+      expect(
+        played(
+          marked(5, {
+            2: ending([1]),
+            4: ending([1], repeat: true),
+            5: ending([2]),
+          }),
+        ),
+        ['1', '2', '3', '4', '1#2', '3#2', '5'],
+      );
+    });
+
+    test("keeps a section's second ending out of the next section", () {
+      expect(
+        played(
+          marked(5, {
+            1: repeatEnd(),
+            2: ending([2]),
+            4: repeatEnd(3),
+            5: ending([3]),
+          }),
+        ),
+        ['1', '1#2', '2', '3', '4', '3#2', '4#2', '3#3', '4#3', '5'],
+      );
+    });
+
+    test('leaves a second ending after a repeat played three times to the '
+        'repeat that follows', () {
+      expect(
+        played(
+          marked(3, {
+            1: repeatEnd(3),
+            2: ending([2]),
+            3: repeatEnd(),
+          }),
+        ),
+        ['1', '1#2', '1#3', '3', '2', '3#2'],
+      );
+    });
+
+    test('plays endings as written up to a jump under the second', () {
+      expect(
+        played(
+          marked(3, {
+            2: ending([1]),
+            3: (c) => ending([2])(c).copyWith(
+              navigation: Seq(const [Jump(JumpTarget.start)]),
+            ),
+          }),
+        ),
+        ['1', '2', '3', '1#2', '3#2'],
+      );
+    });
+
+    test('after a jump, plays a last ending drawn as two brackets whole', () {
+      expect(
+        played(
+          marked(4, {
+            2: ending([1], repeat: true),
+            3: (c) => c.copyWith(volta: () => const Volta([2], open: true)),
+            4: (c) => ending([2])(c).copyWith(
+              navigation: Seq(const [Jump(JumpTarget.start)]),
+            ),
+          }),
+        ),
+        ['1', '2', '1#2', '3', '4', '1#3', '3#2', '4#2'],
+      );
+    });
+
     test('stops a runaway repeat at 64 times the bar count', () {
       expect(
         compiled(marked(1, {1: repeatEnd(1000)})).bars,
@@ -612,8 +862,8 @@ void main() {
       ]);
     });
 
-    test('a tie lands on its tone in another voice of its staff, and never '
-        'in another staff', () {
+    test('a tie lands on its tone in another voice of its staff before one of '
+        'another staff', () {
       var score = blankScore(parts: const [piano], bars: 1);
       score = fill(score, 0, [
         chordOf(1, 'C4', tie: true),
@@ -634,29 +884,261 @@ void main() {
       expect([for (final n in notes(compiled(score))) n.$4], [1, 6]);
     });
 
-    test('a tie that meets a gap, a rest or another pitch lets go', () {
-      var score = barsHolding([
+    test('a tie with no head of its pitch to come lets go', () {
+      final score = barsHolding([
         [
           chordOf(1, 'E4', tie: true),
           rest(2, NoteValue.quarter),
-          chordOf(3, 'E4', tie: true),
+          chordOf(3, 'C4', tie: true),
           quarters(4, 'F4'),
         ],
       ]);
-      score = fill(score, 0, [
-        chordOf(5, 'C4', tie: true),
-        Gap(len(1, 4)),
-        halves(6, 'C4'),
-      ], slot: VoiceSlot.two);
 
       expect(notes(compiled(score)), [
         (0.0, 0.6, 64, 1),
-        (0.0, 0.6, 60, 5),
-        (1.2, 0.6, 64, 3),
-        (1.2, 1.2, 60, 6),
+        (1.2, 0.6, 60, 3),
         (1.8, 0.6, 65, 4),
       ]);
     });
+
+    test('a tie held over other notes is one attack through them', () {
+      final score = barsHolding([
+        [
+          rest(1, NoteValue.half),
+          chordOf(2, 'E4', tie: true),
+          chordOf(3, 'G4', tie: true),
+        ],
+        [wholes(4, 'E4 G4')],
+      ]);
+
+      expect(notes(compiled(score)), [(1.2, 3.6, 64, 2), (1.8, 3.0, 67, 3)]);
+    });
+
+    test('a grace note tied into its principal is struck once, through it', () {
+      final score = barsHolding([
+        [
+          chordOf(
+            1,
+            'C4',
+            value: NoteValue.whole,
+            graces: [graceOf(90, 'C4', tie: true)],
+          ),
+        ],
+      ]);
+
+      final attack = compiled(score).attacks.single;
+
+      expect(attack.note.note, const NoteId(900));
+      expect(attack.tied.single.note, const NoteId(10));
+      expect(attack.duration, Fraction(4));
+    });
+
+    test(
+      'a grace note tied into a note of another voice that already sounds is '
+      'held by it, and so is what that note ties on to',
+      () {
+        var score = barsHolding([
+          [
+            rest(1, NoteValue.half),
+            chordOf(
+              2,
+              'F4',
+              value: NoteValue.half,
+              graces: [graceOf(90, 'B4'), graceOf(91, 'D4', tie: true)],
+            ),
+          ],
+          [rest(3, NoteValue.whole)],
+        ]);
+        score = fill(score, 0, [
+          Gap(len(1, 2)),
+          halves(4, 'D4', tie: true),
+        ], slot: VoiceSlot.two);
+        score = fill(score, 1, [wholes(5, 'D4')], slot: VoiceSlot.two);
+
+        final attack = compiled(score).attacks.singleWhere((a) => a.key == 62);
+
+        expect((attack.onset, attack.duration), (Fraction(2), Fraction(6)));
+        expect([for (final ref in attack.tied) ref.note.value], [910, 50]);
+      },
+    );
+
+    test('every written note is struck or held, over random bars of ties and '
+        'grace notes in two voices of two staves', () {
+      for (var seed = 0; seed < 400; seed++) {
+        final score = tiedAtRandom(Random(seed));
+        final timeline = Timeline(score);
+
+        expect(
+          [
+            for (final attack in timeline.attacks) ...[
+              attack.note.note.value,
+              for (final ref in attack.tied) ref.note.value,
+            ],
+          ]..sort(),
+          [
+            for (final bar in timeline.bars) ...writtenIn(score, bar.measure),
+          ]..sort(),
+          reason: 'seed $seed',
+        );
+      }
+    });
+
+    test('across a jump, a tie held over other notes does not hold into what '
+        'opens the bar jumped to', () {
+      final score = changeBar(
+        changeBar(
+          barsHolding([
+            [wholes(1, 'C4')],
+            [
+              chordOf(2, 'C4', tie: true),
+              quarters(3, 'D4'),
+              quarters(4, 'E4'),
+              quarters(5, 'F4'),
+            ],
+            [wholes(6, 'C4')],
+          ]),
+          0,
+          repeatStart(),
+        ),
+        1,
+        repeatEnd(),
+      );
+
+      expect(
+        [
+          for (final a in compiled(score).attacks)
+            if (a.key == 60) (a.onset, a.duration, source(a)),
+        ],
+        [
+          (Fraction(0), Fraction(4), 1),
+          (Fraction(4), Fraction(1), 2),
+          (Fraction(8), Fraction(4), 1),
+          (Fraction(12), Fraction(8), 2),
+        ],
+      );
+    });
+
+    test('a tie held over other notes does not hold into the notes a '
+        'measure-repeat sign plays again', () {
+      final score = changeBar(
+        fill(blankScore(), 0, [
+          chordOf(1, 'C4', tie: true),
+          quarters(2, 'D4'),
+          quarters(3, 'E4'),
+          quarters(4, 'F4'),
+        ]),
+        1,
+        (c) => c.withStaff(
+          c.staves.first.copyWith(measureRepeat: () => MeasureRepeat.oneBar),
+        ),
+      );
+
+      expect(
+        [
+          for (final a in compiled(score).attacks)
+            if (a.key == 60) (a.onset, a.duration),
+        ],
+        [(Fraction(0), Fraction(1)), (Fraction(4), Fraction(1))],
+      );
+    });
+
+    test('a tie into a grace note that ties on holds through it and its '
+        'principal', () {
+      final score = barsHolding([
+        [
+          halves(1, 'C4', tie: true),
+          chordOf(
+            2,
+            'C4',
+            value: NoteValue.half,
+            graces: [graceOf(90, 'C4', tie: true)],
+          ),
+        ],
+      ]);
+
+      final attack = compiled(score).attacks.single;
+
+      expect([for (final ref in attack.tied) ref.note.value], [900, 20]);
+      expect(attack.duration, Fraction(4));
+    });
+
+    test('a tie into a note that grace notes lead to holds through it', () {
+      final score = barsHolding([
+        [
+          halves(1, 'C4', tie: true),
+          chordOf(
+            2,
+            'C4',
+            value: NoteValue.half,
+            graces: [graceOf(90, 'D4')],
+          ),
+        ],
+      ]);
+
+      expect(
+        [for (final a in compiled(score).attacks) (a.key, a.duration)],
+        [(60, Fraction(4)), (62, Fraction(1, 16))],
+      );
+    });
+
+    test('a tie with no head of its pitch on its staff holds into another '
+        'staff of its part, whichever staff is first', () {
+      var score = blankScore(parts: const [piano], bars: 1);
+      score = fill(score, 0, [
+        rest(1, NoteValue.half),
+        halves(2, 'C4'),
+      ]);
+      score = fill(score, 0, [
+        halves(3, 'C4', tie: true),
+        rest(4, NoteValue.half),
+      ], staff: 1);
+
+      final attack = compiled(score).attacks.single;
+
+      expect(attack.note.note, const NoteId(30));
+      expect(attack.tied.single.note, const NoteId(20));
+      expect(attack.duration, Fraction(4));
+    });
+
+    test(
+      'across a jump, a tie lands only on what opens the bar played next',
+      () {
+        final score = changeBar(
+          barsHolding([
+            [
+              rest(1, NoteValue.half),
+              quarters(2, 'C4'),
+              rest(3, NoteValue.quarter),
+            ],
+            [
+              rest(4, NoteValue.half),
+              rest(5, NoteValue.quarter),
+              chordOf(6, 'C4', tie: true),
+            ],
+            [
+              rest(7, NoteValue.quarter),
+              quarters(8, 'C4'),
+              rest(9, NoteValue.half),
+            ],
+          ]),
+          1,
+          repeatEnd(),
+        );
+
+        expect(
+          [
+            for (final a in compiled(score).attacks)
+              (a.onset, a.duration, source(a)),
+          ],
+          [
+            (Fraction(2), Fraction(1), 2),
+            (Fraction(7), Fraction(1), 6),
+            (Fraction(10), Fraction(1), 2),
+            (Fraction(15), Fraction(3), 6),
+          ],
+        );
+      },
+    );
 
     test('a tie across a barline lands on the bar played next', () {
       final score = changeBar(
@@ -1250,6 +1732,102 @@ void main() {
         () => TempoLine(text: 'rit.', factor: 0 * 1.0),
         throwsA(isA<AssertionError>()),
       );
+    });
+  });
+
+  group('tempo returns', () {
+    test('go back to the marked tempo, so that one rit. does not add to '
+        'the next', () {
+      var score = slowing(3);
+      score = changeBar(score, 1, returning());
+      score = withTempoLine(score, 0.5, (1, Moment.zero), (1, at(3, 4)));
+      score = changeBar(score, 2, returning());
+
+      expect(timings(score), [
+        (0.0, 5.545),
+        (5.545, 11.09),
+        (11.09, 15.09),
+      ]);
+    });
+
+    test('go back to the last mark, or to the first for Tempo I', () {
+      final slow = changeBar(
+        at60(3),
+        1,
+        tempos([const TempoMark(offset: Moment.zero, tempo: Tempo(30))]),
+      );
+      final last = changeBar(slow, 2, returning());
+      final first = changeBar(slow, 2, returning(TempoReturnTarget.first));
+
+      expect(timings(last).last, (12.0, 20.0));
+      expect(timings(first).last, (12.0, 16.0));
+      expect(
+        first
+            .contextAt(first.staves.first.id, pointAt(first, 2, Moment.zero))
+            .tempo,
+        const Tempo(60),
+      );
+    });
+
+    /// [beats] with no tempo marked but 60 at the start of the bar at
+    /// [marked], and Tempo I at the start of the bar at [back].
+    Score openingUnmarked(
+      Score score, {
+      required int marked,
+      required int back,
+    }) {
+      var built = changeBar(score, 0, tempos(const []));
+      built = changeBar(
+        built,
+        marked,
+        tempos([const TempoMark(offset: Moment.zero, tempo: Tempo(60))]),
+      );
+      return changeBar(built, back, returning(TempoReturnTarget.first));
+    }
+
+    test('take Tempo I from the opening, not from a later section', () {
+      final score = openingUnmarked(beats(3), marked: 2, back: 1);
+
+      expect(timings(score), [(0.0, 2.4), (2.4, 4.8), (4.8, 8.8)]);
+    });
+
+    test('take Tempo I from the bar that follows a pickup', () {
+      final blank = beats(3);
+      final pickup = SetBarLength(
+        blank.measures.first.id,
+        len(1, 4),
+      ).apply(blank);
+      final score = openingUnmarked(pickup, marked: 1, back: 2);
+
+      expect(
+        score
+            .contextAt(score.staves.first.id, pointAt(score, 2, Moment.zero))
+            .tempo,
+        const Tempo(60),
+      );
+    });
+
+    test('end a line that runs past them', () {
+      var score = withTempoLine(
+        at60(2),
+        0.5,
+        (0, Moment.zero),
+        (1, at(3, 4)),
+      );
+      score = changeBar(score, 1, returning());
+
+      expect(timings(score), [(0.0, 5.545), (5.545, 9.545)]);
+    });
+
+    test('take the tempo of a mark beside them, which a line before does '
+        'not move toward', () {
+      final score = changeBar(
+        changeBar(slowing(2), 1, returning()),
+        1,
+        tempos([const TempoMark(offset: Moment.zero, tempo: Tempo(120))]),
+      );
+
+      expect(timings(score), [(0.0, 5.545), (5.545, 7.545)]);
     });
   });
 

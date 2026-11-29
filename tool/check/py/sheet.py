@@ -83,6 +83,8 @@ def quality_tables(name, q):
         f"{be['otherWay']} lean otherwise, {only_one(be, name)} |",
         f"| slur height (arch) | {sl['n']} slurs | {sizes(sl)} | {num(sl['off'])} sp | "
         f"{sl['flipped']} on the other side, {only_one(sl, name)} |",
+        f"\nThe line against Verovio's (median): {num(n['size']['height'])} × as tall, "
+        f"{num(n['size']['width'])} × as wide.",
     ]
     durations = quality.per_duration(q)
     shown = {d: v for d, v in durations.items() if v[0] >= 5} or durations
@@ -99,6 +101,8 @@ def quality_tables(name, q):
 
 # Per column of the differences table: its head, and one piece's value.
 COLUMNS = (
+    ("taller, %", lambda n: n["size"]["heightOver"], "{:.0f}"),
+    ("wider, %", lambda n: n["size"]["widthOver"], "{:.0f}"),
     ("room after a note, % off", lambda n: n["spacing"]["off"], "{:.0f}"),
     ("stem length, sp off", lambda n: n["stems"]["off"], "{:.2f}"),
     ("stems flipped", lambda n: n["stems"]["flipped"], "{}"),

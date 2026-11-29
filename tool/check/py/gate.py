@@ -16,7 +16,7 @@ from totals import summarize  # noqa: E402
 ENGINE = "portee"
 METRICS = ("failures", "written", "played", "timing", "barsWrong", "dropped", "extra", "collisions",
            "unmeasured", "spacingOff", "stemOff", "stemsFlipped", "beamOff", "slurOff", "slursFlipped",
-           "stemsUnmatched", "beamsUnmatched", "slursUnmatched")
+           "stemsUnmatched", "beamsUnmatched", "slursUnmatched", "taller", "wider")
 
 out = Path(sys.argv[1])
 baseline_path = Path(__file__).parent.parent / "baseline.json"

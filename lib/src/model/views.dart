@@ -139,6 +139,7 @@ final class StaffView {
     required this.accidentals,
     required this.ties,
     required this.tiedIn,
+    required this.respelledIn,
     required this.writtenPitches,
   });
 
@@ -166,16 +167,21 @@ final class StaffView {
   /// Accidental to print per note head. A note absent from the map prints
   /// none. Resolved across all voices of the staff with the standard rules:
   /// key signature; an accidental holds to the end of the bar at that staff
-  /// position and octave; a note tied in from the previous bar prints none;
-  /// [AccidentalRequest] overrides. Quarter tones follow the same rules.
+  /// position and octave; a note tied in from the previous bar under the same
+  /// spelling prints none; [AccidentalRequest] overrides. Quarter tones
+  /// follow the same rules.
   final Map<NoteId, AccidentalMark> accidentals;
 
-  /// Ties that start in this bar. A tie whose end is in the next bar has
-  /// [TieView.crossesBarline] set.
+  /// Ties that start in this bar, from grace heads too. A tie whose end is in
+  /// the next bar has [TieView.crossesBarline] set.
   final List<TieView> ties;
 
   /// Notes in this bar that a tie from the previous bar ends on.
   final List<NoteId> tiedIn;
+
+  /// Those of [tiedIn] spelled otherwise than the head their tie comes from,
+  /// which print accidentals as any note does.
+  final Set<NoteId> respelledIn;
 
   /// The pitch each note head prints at, graces included: concert pitch
   /// moved by the instrument's transposition and by any 8va line covering
@@ -339,9 +345,9 @@ final class TieView {
   /// The tied head, in this bar.
   final NoteId from;
 
-  /// Where the tie lands, possibly in the next bar. Null when the head lets
-  /// ring ([Note.letRing]) or no matching note follows. Either way, draw a
-  /// short let-ring tie.
+  /// Where the tie lands ([Note.tie]), possibly in the next bar or on another
+  /// staff of the part. Null when the head lets ring ([Note.letRing]) or no
+  /// matching note follows. Either way, draw a short let-ring tie.
   final NoteRef? to;
 
   /// The tie lands on a head in the next bar. False for a let-ring tie,

@@ -15,6 +15,7 @@ final class EngravingStyle {
     this.text = const {},
     this.graceScale = 0.66,
     this.staffGap = 4,
+    this.staffClearance = 1,
     this.lyricGap = 0.5,
     this.systemGap = 6,
     this.multiMeasureRests = false,
@@ -43,9 +44,13 @@ final class EngravingStyle {
   /// Size of grace notes relative to normal notes.
   final double graceScale;
 
-  /// Least clear space between the bottom of one staff's content and the
-  /// top of the next staff's content, in staff spaces.
+  /// Least room from one staff's bottom line to the next one's top line, in
+  /// staff spaces.
   final double staffGap;
+
+  /// Least clear space between what two neighbouring staves draw, where one
+  /// stands over the other, in staff spaces.
+  final double staffClearance;
 
   /// Clear space above each lyric row, in staff spaces.
   final double lyricGap;
@@ -101,6 +106,7 @@ final class EngravingStyle {
     Map<TextRole, TextSpec>? text,
     double? graceScale,
     double? staffGap,
+    double? staffClearance,
     double? lyricGap,
     double? systemGap,
     bool? multiMeasureRests,
@@ -118,6 +124,7 @@ final class EngravingStyle {
     text: text ?? this.text,
     graceScale: graceScale ?? this.graceScale,
     staffGap: staffGap ?? this.staffGap,
+    staffClearance: staffClearance ?? this.staffClearance,
     lyricGap: lyricGap ?? this.lyricGap,
     systemGap: systemGap ?? this.systemGap,
     multiMeasureRests: multiMeasureRests ?? this.multiMeasureRests,
@@ -139,6 +146,7 @@ final class EngravingStyle {
       _sameText(other.text, text) &&
       other.graceScale == graceScale &&
       other.staffGap == staffGap &&
+      other.staffClearance == staffClearance &&
       other.lyricGap == lyricGap &&
       other.systemGap == systemGap &&
       other.multiMeasureRests == multiMeasureRests &&
@@ -160,6 +168,7 @@ final class EngravingStyle {
     ),
     graceScale,
     staffGap,
+    staffClearance,
     lyricGap,
     systemGap,
     multiMeasureRests,

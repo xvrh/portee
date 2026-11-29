@@ -999,8 +999,13 @@ extension on _BarReader {
     ]) {
       switch (tie.getAttribute('type')) {
         case 'start':
-          record.tieStart = true;
-          record.tieElementStart = record.tieElementStart || tie.name == 'tie';
+          record.tieStart = Source(note);
+        case 'stop':
+          record.tieStop = true;
+        case 'continue':
+          record
+            ..tieStart = Source(note)
+            ..tieStop = true;
         case 'let-ring':
           record.letRing = true;
       }
