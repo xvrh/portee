@@ -15,8 +15,10 @@
     "stemOff": 9,
     "stemsFlipped": 0,
     "stemsUnmatched": 0,
+    "taller": 12,
     "timing": 0,
     "unmeasured": 0,
+    "wider": 5,
     "written": 0
   },
   "lieder": {
@@ -35,8 +37,10 @@
     "stemOff": 60,
     "stemsFlipped": 4,
     "stemsUnmatched": 14,
+    "taller": 46,
     "timing": 5,
     "unmeasured": 0,
+    "wider": 22,
     "written": 5
   },
   "omr": {
@@ -55,8 +59,10 @@
     "stemOff": 18,
     "stemsFlipped": 19,
     "stemsUnmatched": 94,
+    "taller": 20,
     "timing": 0,
     "unmeasured": 0,
+    "wider": 9,
     "written": 0
   },
   "ours": {
@@ -75,8 +81,10 @@
     "stemOff": 18,
     "stemsFlipped": 0,
     "stemsUnmatched": 0,
+    "taller": 8,
     "timing": 0,
     "unmeasured": 0,
+    "wider": 8,
     "written": 0
   },
   "suite": {
@@ -95,8 +103,10 @@
     "stemOff": 7,
     "stemsFlipped": 15,
     "stemsUnmatched": 44,
+    "taller": 10,
     "timing": 4,
     "unmeasured": 0,
+    "wider": 21,
     "written": 5
   }
 }

@@ -47,8 +47,9 @@ model or layout follows it:
    mismatches, dropped and extra markings, collision spots, and engraving
    quality, per corpus set; quality is how far spacing, stem lengths, beam
    slants and slur heights are from Verovio's, the stems and slurs on its
-   other side, the stems, beams and slurs only one of the two draws, and the
-   pieces left unmeasured);
+   other side, the stems, beams and slurs only one of the two draws, how much
+   taller and wider than Verovio's the line is, and the pieces left
+   unmeasured);
    on `ours`, `beginner` and `omr` the first four stay at zero. A number that
    must go up for a good reason is raised in `baseline.json` in the same
    commit, the reason in its message; one that went down is locked in with
