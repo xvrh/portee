@@ -48,7 +48,7 @@ extension on _BarReader {
       final kind = type.getAttribute('type');
       switch (name) {
         case 'dashes' when kind == 'start':
-          final text = words;
+          final text = words == null ? null : _oneSpaced(words);
           words = null;
           part.start(
             name,
@@ -61,7 +61,7 @@ extension on _BarReader {
             crescendo: kind == 'crescendo',
             above: direction.getAttribute('placement') == 'above',
           );
-          part.start(name, number, hairpin, anchor);
+          part.start(name, number, hairpin, anchor, source: Source(type));
         case 'octave-shift' when kind == 'up' || kind == 'down':
           part.start(
             name,
@@ -82,14 +82,8 @@ extension on _BarReader {
         case 'rehearsal':
           rehearsals.add((at: at, text: type.innerText));
         case 'dynamics':
-          final levels = Dynamic.values.asNameMap();
-          final level = type.childElements
-              .map((child) => levels[child.name])
-              .nonNulls
-              .firstOrNull;
-          if (level != null) {
-            final above = direction.getAttribute('placement') == 'above';
-            final mark = DynamicMark(at, level, above: above);
+          final above = direction.getAttribute('placement') == 'above';
+          if (_dynamics(type, at, above: above) case final mark?) {
             directions.add((staff: staff, direction: mark));
           }
       }
@@ -107,6 +101,56 @@ extension on _BarReader {
     if (at != cursor && offset?.getAttribute('sound') != 'yes') {
       nudges.add((cursor: cursor, drawn: anchor, from: from, to: _counts));
     }
+  }
+
+  /// The signs of [dynamics] as one marking with the words written with
+  /// them, or with no sign its words, below the staff unless [above].
+  StaffDirection? _dynamics(
+    XmlElement dynamics,
+    Moment at, {
+    required bool above,
+  }) {
+    final levels = Dynamic.values.asNameMap();
+    final signs = <Dynamic>[];
+    final before = <String>[];
+    final after = <String>[];
+    for (final child in dynamics.childElements) {
+      final written = child.name == 'other-dynamics'
+          ? child.innerText
+          : child.name;
+      if (levels[written.trim()] case final level?) {
+        if (after.isNotEmpty) {
+          _warn(
+            Source(child),
+            'words between dynamic signs; written after them',
+          );
+        }
+        signs.add(level);
+        continue;
+      }
+      if (_signLetters.hasMatch(written.trim())) {
+        _warn(Source(child), 'no such dynamic sign; written as words');
+      }
+      if (written.trim().isNotEmpty) {
+        (signs.isEmpty ? before : after).add(written);
+      }
+    }
+    final first = _joined(before).trim();
+    if (signs.isNotEmpty) {
+      return DynamicMark(
+        at,
+        signs.first,
+        more: signs.sublist(1),
+        before: _oneSpaced(first),
+        after: _oneSpaced(_joined(after)),
+        above: above,
+      );
+    }
+    if (first.isNotEmpty) {
+      return TextMark(at, first, above: above);
+    }
+    _warn(Source(dynamics), 'a dynamics with nothing to print; left out');
+    return null;
   }
 
   /// Moves each nudged direction to where it sounds. A dynamic or words
@@ -303,6 +347,22 @@ extension on _BarReader {
     return endings.toList()..sort();
   }
 }
+
+/// The letters dynamic signs are spelled with.
+final _signLetters = RegExp(r'^[fmnprsz]+$');
+
+/// [pieces] one after another, with a space wherever two would else run
+/// together.
+String _joined(List<String> pieces) => pieces.fold(
+  '',
+  (all, piece) =>
+      all.isEmpty || all.trimRight() != all || piece.trimLeft() != piece
+      ? '$all$piece'
+      : '$all $piece',
+);
+
+/// [words] on one line, with one space between any two of them.
+String _oneSpaced(String words) => words.trim().replaceAll(RegExp(r'\s+'), ' ');
 
 double _factor(String words) {
   final lower = words.toLowerCase();

@@ -1562,6 +1562,208 @@ void main() {
       );
     });
 
+    test('a hairpin starts after the words of the dynamic at its start, and '
+        'the words come down onto its line with the sign', () {
+      final notes = scoreOf([
+        [chordOf(1, 'G4'), for (var id = 2; id < 5; id++) chordOf(id, 'A3')],
+      ]);
+      final column = notes.measures.first;
+      final marked = notes.copyWith(
+        measures: notes.measures.replaceAt(
+          0,
+          column.withStaff(
+            column.staves.first.copyWith(
+              directions: Seq(const [
+                DynamicMark(Moment.zero, Dynamic.p, after: 'sempre'),
+              ]),
+            ),
+          ),
+        ),
+      );
+      final score = withSpanner(
+        marked,
+        const Hairpin(crescendo: true),
+        pointAt(marked, 0, Moment.zero),
+        pointAt(marked, 0, at(3, 4)),
+      );
+      final system = SheetLayout.oneLine(score, text: text).systemAt(0);
+      final p = dynamicOf(system, Glyph.dynamicPiano);
+      final words = textsOf(system, 'sempre').single;
+      final hairpin = linesOf(system, owner: spanner).toList();
+
+      expect(words.origin.y, closeTo(p.origin.y, 1e-9));
+      expect(
+        middleOf(hairpin, start: true),
+        closeTo(p.origin.y + middle, 1e-9),
+      );
+      expect(
+        hairpin.map((line) => line.from.x).reduce(min),
+        greaterThan(words.bounds.right),
+      );
+    });
+
+    test('a hairpin keeps a length between the words of a dynamic at its '
+        'start or end and its other end', () {
+      final notes = scoreOf([quartersOf(1, 'G4'), quartersOf(5, 'G4')]);
+      Score hairpinBeside(DynamicMark mark) {
+        final column = notes.measures.first;
+        final marked = notes.copyWith(
+          measures: notes.measures.replaceAt(
+            0,
+            column.withStaff(
+              column.staves.first.copyWith(directions: Seq([mark])),
+            ),
+          ),
+        );
+        return withSpanner(
+          marked,
+          const Hairpin(crescendo: true),
+          pointAt(marked, 0, Moment.zero),
+          pointAt(marked, 0, at(1, 4)),
+        );
+      }
+
+      for (final mark in [
+        DynamicMark(at(2, 4), Dynamic.f, before: 'molto più'),
+        const DynamicMark(Moment.zero, Dynamic.p, after: 'sempre e legato'),
+        DynamicMark(
+          at(2, 4),
+          Dynamic.f,
+          before: 'più',
+          more: const [Dynamic.p],
+        ),
+      ]) {
+        final system = SheetLayout.oneLine(
+          hairpinBeside(mark),
+          text: text,
+        ).systemAt(0);
+        final hairpin = linesOf(system, owner: spanner).first;
+        final words = system.drawables.whereType<TextDraw>().singleWhere(
+          (draw) => draw.ink == InkRole.dynamics,
+        );
+
+        expect(
+          hairpin.to.x - hairpin.from.x,
+          greaterThanOrEqualTo(3 - 1e-9),
+          reason: '${mark.before}${mark.after}',
+        );
+        expect(
+          hairpin.from.x >= words.bounds.right ||
+              hairpin.to.x <= words.bounds.left,
+          isTrue,
+          reason: 'the hairpin keeps off the words',
+        );
+      }
+    });
+
+    test('the lines of long words beside a dynamic all move with its sign '
+        'onto a hairpin', () {
+      // The hairpin passes under the second bar's low notes, so it lies
+      // below where the p and its words stand on their own.
+      final notes = scoreOf([quartersOf(1, 'G4'), quartersOf(5, 'C1')]);
+      final column = notes.measures.first;
+      final marked = notes.copyWith(
+        measures: notes.measures.replaceAt(
+          0,
+          column.withStaff(
+            column.staves.first.copyWith(
+              directions: Seq(const [
+                DynamicMark(
+                  Moment.zero,
+                  Dynamic.p,
+                  after: 'and so it goes on and so it goes on',
+                ),
+              ]),
+            ),
+          ),
+        ),
+      );
+      final score = withSpanner(
+        marked,
+        const Hairpin(crescendo: true),
+        pointAt(marked, 0, Moment.zero),
+        pointAt(marked, 1, at(3, 4)),
+      );
+      SystemLayout lineOf(Score score) =>
+          SheetLayout.oneLine(score, text: text).systemAt(0);
+      List<TextDraw> wordsOf(SystemLayout system) => [
+        for (final draw in system.drawables.whereType<TextDraw>())
+          if (draw.ink == InkRole.dynamics) draw,
+      ];
+      double aboveSign(SystemLayout system, TextDraw line) =>
+          dynamicOf(system, Glyph.dynamicPiano).origin.y - line.origin.y;
+
+      final alone = lineOf(marked);
+      final joined = lineOf(score);
+
+      expect(wordsOf(joined).length, greaterThan(1));
+      expect(
+        dynamicOf(joined, Glyph.dynamicPiano).origin.y,
+        greaterThan(dynamicOf(alone, Glyph.dynamicPiano).origin.y),
+      );
+      expect(
+        [for (final line in wordsOf(joined)) aboveSign(joined, line)],
+        [
+          for (final line in wordsOf(alone))
+            closeTo(aboveSign(alone, line), 1e-9),
+        ],
+      );
+      expect(aboveSign(joined, wordsOf(joined).last), closeTo(0, 1e-9));
+    });
+
+    test('above the staff, the further lines of words beside a dynamic go '
+        'towards the staff, and all stay in the system as a hairpin moves them '
+        'up', () {
+      // The hairpin passes over the second bar's high notes, so it lies
+      // above where the p and its words stand on their own.
+      final notes = scoreOf([quartersOf(1, 'G4'), quartersOf(5, 'C7')]);
+      final column = notes.measures.first;
+      final marked = notes.copyWith(
+        measures: notes.measures.replaceAt(
+          0,
+          column.withStaff(
+            column.staves.first.copyWith(
+              directions: Seq(const [
+                DynamicMark(
+                  Moment.zero,
+                  Dynamic.p,
+                  after: 'and so it goes on and so it goes on',
+                  above: true,
+                ),
+              ]),
+            ),
+          ),
+        ),
+      );
+      final score = withSpanner(
+        marked,
+        const Hairpin(crescendo: true, above: true),
+        pointAt(marked, 0, Moment.zero),
+        pointAt(marked, 1, at(3, 4)),
+      );
+      SystemLayout lineOf(Score score) =>
+          SheetLayout.oneLine(score, text: text).systemAt(0);
+      final alone = lineOf(marked);
+      final system = lineOf(score);
+      final p = dynamicOf(system, Glyph.dynamicPiano);
+      final words = [
+        for (final draw in system.drawables.whereType<TextDraw>())
+          if (draw.ink == InkRole.dynamics) draw,
+      ];
+
+      expect(
+        p.origin.y,
+        lessThan(dynamicOf(alone, Glyph.dynamicPiano).origin.y),
+      );
+      expect(words.length, greaterThan(1));
+      expect(words.first.origin.y, closeTo(p.origin.y, 1e-9));
+      expect(words.last.origin.y, greaterThan(p.origin.y));
+      for (final drawable in system.drawables) {
+        expect(drawable.bounds.top, greaterThanOrEqualTo(-1e-6));
+        expect(drawable.bounds.bottom, lessThanOrEqualTo(system.height + 1e-6));
+      }
+    });
+
     test('a hairpin moves the dynamic beside it and leaves an equal dynamic '
         'of another bar where it is', () {
       // Both p's are under a G4 on their bar's first beat. Only the second

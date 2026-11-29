@@ -311,7 +311,11 @@ Score barsHolding(List<List<VoiceItem>> bars) {
 /// A staff direction as `offset kind`, for comparing.
 String mark(StaffDirection direction) =>
     '${direction.offset.wholeNotes} ${switch (direction) {
-      DynamicMark(:final level) => level.name,
+      DynamicMark(:final before, :final signs, :final after) => [
+        before,
+        signs.map((sign) => sign.name).join('+'),
+        after,
+      ].where((part) => part.isNotEmpty).join(' '),
       TextMark(:final text, :final above) => '$text${above ? '' : ' below'}',
       ChordSymbol(:final root, :final quality, :final bass) => '${root.step.name}$quality${bass == null ? '' : '/${bass.step.name}'}',
     }}';

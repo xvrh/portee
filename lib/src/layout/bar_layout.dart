@@ -319,6 +319,7 @@ BarLayout layoutBar(
       reach,
       times: times,
       style: style,
+      spans: hairpinRoom(view, times: times, style: style, text: text),
     ),
   );
 
@@ -478,7 +479,7 @@ BarLayout layoutBar(
     lead: lead,
     slices: holding(slices, _tieReach(ties, slices.length)),
     markRoom: math.max(markRoom, _markRoom(items)),
-    staves: _staves(view, skylines, heads, items, spanners, style),
+    staves: _staves(view, skylines, heads, items, spanners, style, text),
     items: items,
     heads: heads,
     edges: edges,
@@ -630,6 +631,7 @@ List<BarStaff> _staves(
   List<BarItem> items,
   List<SpannerPiece> spanners,
   EngravingStyle style,
+  TextMeasurer text,
 ) => [
   for (final (staff, staffView) in view.staves.indexed)
     _staffOf(
@@ -637,7 +639,7 @@ List<BarStaff> _staves(
       staff,
       skylines,
       heads,
-      moved: _movedReach(staff, items, spanners, style),
+      moved: _movedReach(staff, items, spanners, style, text),
     ),
 ];
 
@@ -693,8 +695,9 @@ double _meetsNext(int staff, List<Skyline> skylines, BarHeads heads) {
   List<BarItem> items,
   List<SpannerPiece> spanners,
   EngravingStyle style,
+  TextMeasurer text,
 ) {
-  late final line = dynamicLineRoom(style.font);
+  late final line = dynamicLineRoom(style, text);
   var top = 0.0;
   var bottom = staffHeight;
   for (final item in items) {

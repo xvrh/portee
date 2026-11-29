@@ -603,10 +603,14 @@ final class TimeAnchor extends Anchor {
 final class LineMark {
   /// A start of [kind] at [anchor]. [index] is its place among its part's
   /// marks.
-  LineMark.start(this.kind, this.anchor, this.index) : starts = true;
+  LineMark.start(this.kind, this.anchor, this.index, {this.source})
+    : starts = true;
 
   /// A stop at [anchor]. [index] is its place among its part's marks.
-  LineMark.stop(this.anchor, this.index) : starts = false, kind = null;
+  LineMark.stop(this.anchor, this.index)
+    : starts = false,
+      kind = null,
+      source = null;
 
   /// Whether it starts a spanner rather than stops one.
   final bool starts;
@@ -620,6 +624,10 @@ final class LineMark {
 
   /// Where it comes among its part's marks.
   final int index;
+
+  /// The element of a start that is warned about when it is left out, or
+  /// null for one that is not.
+  final Source? source;
 }
 
 const _limit = 1000000000;
@@ -693,11 +701,21 @@ TempoMark tempoAt(TempoMark tempo, Moment offset) => TempoMark(
 /// [direction] at [offset] in its bar.
 StaffDirection directionAt(StaffDirection direction, Moment offset) =>
     switch (direction) {
-      DynamicMark(:final level, :final above) => DynamicMark(
-        offset,
-        level,
-        above: above,
-      ),
+      DynamicMark(
+        :final level,
+        :final more,
+        :final before,
+        :final after,
+        :final above,
+      ) =>
+        DynamicMark(
+          offset,
+          level,
+          more: more,
+          before: before,
+          after: after,
+          above: above,
+        ),
       TextMark(:final text, :final above) => TextMark(
         offset,
         text,

@@ -217,14 +217,21 @@ bool isMark(Drawable drawable) => switch (drawable) {
   _ => false,
 };
 
-typedef MarkBox = ({int staff, Box box, String what});
+typedef MarkBox = ({int staff, Box box, String what, GlyphDraw? sign});
 
 /// The box of every part of every mark of [placed] among its items, and one
 /// box per tuplet, round its number and its bracket.
 List<MarkBox> markBoxes(Placed placed) => [
   for (final (:staff, :drawable) in placed.items)
     if (isMark(drawable))
-      (staff: staff, box: drawable.bounds, what: '$drawable'),
+      (
+        staff: staff,
+        box: drawable.bounds,
+        what: '$drawable',
+        sign: drawable is GlyphDraw && drawable.ink == InkRole.dynamics
+            ? drawable
+            : null,
+      ),
   for (final (:stub, :drawables) in placed.tuplets)
     (
       staff: stub.first.staff,
@@ -232,8 +239,17 @@ List<MarkBox> markBoxes(Placed placed) => [
           .map((drawable) => drawable.bounds)
           .reduce((a, b) => a.union(b)),
       what: 'tuplet ${stub.digits} from slice ${stub.first.slice}',
+      sign: null,
     ),
 ];
+
+/// Whether [b] is set by the advance of [a], as the signs of one dynamic
+/// are, which the font joins.
+bool joinedSigns(GlyphDraw? a, GlyphDraw? b) =>
+    a != null &&
+    b != null &&
+    a.origin.y == b.origin.y &&
+    (b.origin.x - a.origin.x - font[a.glyph].advance).abs() < 1e-6;
 
 bool overlap(Box a, Box b) =>
     min(a.right, b.right) - max(a.left, b.left) > hair &&
@@ -245,7 +261,9 @@ void expectNoOverlap(List<MarkBox> boxes, String where) {
       final a = boxes[i];
       final b = boxes[j];
       expect(
-        a.staff == b.staff && overlap(a.box, b.box),
+        a.staff == b.staff &&
+            overlap(a.box, b.box) &&
+            !joinedSigns(a.sign, b.sign),
         isFalse,
         reason: '$where: ${a.what} at ${a.box} meets ${b.what} at ${b.box}',
       );
@@ -985,6 +1003,162 @@ void main() {
       expect(glyphs[Dynamic.sfz], Glyph.dynamicSforzato);
     });
 
+    test('the signs of the new levels are their own glyphs of the font', () {
+      expect(
+        [
+          for (final level in const [
+            Dynamic.fz,
+            Dynamic.sfp,
+            Dynamic.sffz,
+            Dynamic.rf,
+          ])
+            dynamicGlyph(level).codepoint,
+        ],
+        [0xE535, 0xE537, 0xE53B, 0xE53C],
+      );
+    });
+
+    test('the words of a dynamic stand on its baseline, before and after its '
+        'sign, which stays under the notehead', () {
+      final placed = place(
+        barWith(
+          [chordOf(1, 'A4', value: half), chordOf(2, 'A4', value: half)],
+          directions: [
+            DynamicMark(at(2, 4), Dynamic.f, before: 'più', after: 'sub.'),
+          ],
+        ),
+      );
+      final sign = glyphOf(placed, Glyph.dynamicForte);
+      final before = textOf(placed, 'più');
+      final after = textOf(placed, 'sub.');
+
+      expect(
+        sign.origin.x +
+            font[Glyph.dynamicForte].anchors[GlyphAnchor.opticalCenter]!.x,
+        closeTo(centreOf(headOf(placed, 2)), hair),
+      );
+      for (final words in [before, after]) {
+        expect(words.ink, InkRole.dynamics);
+        expect(words.spec, style.specOf(TextRole.expression));
+        expect(words.origin.y, sign.origin.y);
+      }
+      expect(sign.bounds.left - before.bounds.right, greaterThan(clear));
+      expect(after.bounds.left - sign.bounds.right, greaterThan(clear));
+      expect(after.bounds.right, lessThanOrEqualTo(placed.frame.right + hair));
+      expectBelow(before.bounds, headOf(placed, 2), 'the words');
+    });
+
+    test('words before a dynamic at the start of its bar begin inside the '
+        'bar, which they do not widen on the left', () {
+      MeasureView bar(String before) => barWith(
+        [chordOf(1, 'A4', value: half), chordOf(2, 'A4', value: half)],
+        directions: [
+          DynamicMark(Moment.zero, Dynamic.f, before: before),
+        ],
+      );
+      final plain = place(bar(''));
+      final placed = place(bar('molto più'));
+      final words = textOf(placed, 'molto più');
+      final sign = glyphOf(placed, Glyph.dynamicForte);
+
+      expect(placed.bar.lead, lessThanOrEqualTo(plain.bar.lead + hair));
+      expect(words.bounds.left, greaterThan(-placed.bar.lead));
+      expect(sign.bounds.left, greaterThan(words.bounds.right));
+    });
+
+    test('the signs of one dynamic stand side by side, centred together '
+        'under the notehead', () {
+      final placed = place(
+        barWith(
+          [chordOf(1, 'A4', value: half), chordOf(2, 'A4', value: half)],
+          directions: const [
+            DynamicMark(Moment.zero, Dynamic.f, more: [Dynamic.pp]),
+          ],
+        ),
+      );
+      final first = glyphOf(placed, Glyph.dynamicForte);
+      final second = glyphOf(placed, Glyph.dynamicPP);
+
+      expect(second.origin.y, first.origin.y);
+      expect(
+        second.origin.x - first.origin.x,
+        closeTo(font[Glyph.dynamicForte].advance, hair),
+      );
+      expect(
+        (first.bounds.left + second.bounds.right) / 2,
+        closeTo(centreOf(headOf(placed, 1)), hair),
+      );
+    });
+
+    test('words with line breaks print one line under another, above the '
+        'staff or below, and a break at an end prints no empty line', () {
+      for (final above in [true, false]) {
+        final placed = place(
+          barWith(
+            [chordOf(1, 'A4', value: whole)],
+            directions: [
+              TextMark(
+                Moment.zero,
+                'Second verse,\nthe second line\n',
+                above: above,
+              ),
+            ],
+          ),
+        );
+        final first = textOf(placed, 'Second verse,');
+        final second = textOf(placed, 'the second line');
+        final size = style.specOf(TextRole.expression).size;
+
+        expect(textsOf(placed), hasLength(2));
+        expect(second.origin.x, first.origin.x);
+        expect(second.origin.y - first.origin.y, closeTo(1.2 * size, hair));
+        if (above) {
+          expect(second.bounds.bottom, lessThan(-clear));
+        } else {
+          expect(first.bounds.top - staffHeight, greaterThan(clear));
+        }
+      }
+    });
+
+    test('a long line of words wraps at its spaces, so that it widens its bar '
+        'no further', () {
+      final sentence = List.filled(12, 'and so the verse goes on').join(' ');
+      final placed = place(
+        barWith(
+          [chordOf(1, 'A4', value: whole)],
+          directions: [TextMark(Moment.zero, sentence)],
+        ),
+      );
+      final lines = textsOf(placed).toList();
+
+      expect(lines.length, greaterThan(5));
+      expect(lines.map((line) => line.text).join(' '), sentence);
+      for (final line in lines) {
+        expect(line.bounds.width, lessThanOrEqualTo(32 + hair));
+      }
+      expect(placed.frame.right, lessThan(40));
+      expectNoOverlap(markBoxes(placed), 'the wrapped lines');
+    });
+
+    test(
+      'a wrapped line keeps the runs of spaces inside each of its lines',
+      () {
+        final placed = place(
+          barWith(
+            [chordOf(1, 'A4', value: whole)],
+            directions: const [
+              TextMark(Moment.zero, 'per    -    den    -    do    -    si'),
+            ],
+          ),
+        );
+
+        expect(textsOf(placed).map((line) => line.text), [
+          'per    -    den    -    do',
+          '-    si',
+        ]);
+      },
+    );
+
     test('a text mark stands above the staff, or below it when stored so, '
         'from its slice on', () {
       final placed = place(
@@ -1123,6 +1297,29 @@ void main() {
   });
 
   group('system marks', () {
+    test('a tempo mark of two lines has its metronome after the second', () {
+      final placed = place(
+        barWith(
+          [chordOf(1, 'A4', value: whole)],
+          tempos: const [
+            TempoMark(
+              offset: Moment.zero,
+              tempo: Tempo(96),
+              text: 'Allegro\ncon brio',
+            ),
+          ],
+        ),
+      );
+      final first = textOf(placed, 'Allegro');
+      final second = textOf(placed, 'con brio');
+      final note = glyphOf(placed, Glyph.metNoteQuarterUp);
+
+      expect(first.origin.y, lessThan(second.origin.y));
+      expect(note.bounds.left, greaterThan(second.bounds.right));
+      expect(note.bounds.bottom, closeTo(second.origin.y, near));
+      expect(second.bounds.bottom, lessThan(-clear));
+    });
+
     test('a tempo mark prints its words, its note and its number in a row '
         'above the top staff', () {
       final placed = place(
@@ -1780,7 +1977,7 @@ void main() {
         final boxes = markBoxes(placed);
 
         expect(boxes, isNotEmpty);
-        for (final (staff: _, :box, :what) in boxes) {
+        for (final (staff: _, :box, :what, sign: _) in boxes) {
           expect(box.left, greaterThanOrEqualTo(-hair), reason: what);
           expect(
             box.right,
@@ -1958,7 +2155,7 @@ void main() {
                 .length;
           }
           final pressed = place(view, stretch: 0);
-          for (final (staff: _, :box, :what) in markBoxes(pressed)) {
+          for (final (staff: _, :box, :what, sign: _) in markBoxes(pressed)) {
             expect(
               box.left >= -1e-6 && box.right <= pressed.frame.right + 1e-6,
               isTrue,

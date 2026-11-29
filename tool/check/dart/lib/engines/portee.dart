@@ -83,9 +83,21 @@ class PorteeEngine implements Engine {
     final svg = SvgOut('file://$assets/Bravura.otf');
     final heads = <NoteId, (double, double)>{};
     final graceHeads = <EventId, int>{};
+    final signs = _signMarks(system.drawables);
     final across = _tiesAcrossStaves(score);
     for (final d in system.drawables) {
-      _draw(out, svg, d, top0, staffIndex, heads, graceHeads, system, across);
+      _draw(
+        out,
+        svg,
+        d,
+        top0,
+        staffIndex,
+        heads,
+        graceHeads,
+        system,
+        signs,
+        across,
+      );
     }
     final f = svg.finish();
     out
@@ -126,6 +138,29 @@ class PorteeEngine implements Engine {
         'to': [for (final note in to.notes) '${note.id.value}'],
       });
     }
+  }
+
+  /// A mark for each sign of the dynamics. A sign set by the advance of the
+  /// one before shares its mark, since the font joins the two.
+  static Map<Drawable, String> _signMarks(List<Drawable> drawables) {
+    final marks = <Drawable, String>{};
+    GlyphDraw? last;
+    var count = 0;
+    for (final sign in drawables.whereType<GlyphDraw>()) {
+      if (sign.ink != InkRole.dynamics) continue;
+      final joined =
+          last != null &&
+          sign.origin.y == last.origin.y &&
+          (sign.origin.x -
+                      last.origin.x -
+                      EngravingStyle.standard.font[last.glyph].advance)
+                  .abs() <
+              1e-6;
+      if (!joined) count++;
+      marks[sign] = 'd$count';
+      last = sign;
+    }
+    return marks;
   }
 
   static String? _owner(Owner? o) => switch (o) {
@@ -192,7 +227,8 @@ class PorteeEngine implements Engine {
       case InkRole.fingering || InkRole.stringNumber:
         return 'other';
       case InkRole.dynamics:
-        return 'dynamics';
+        // The words written with a dynamic are checked as words.
+        return d is TextDraw ? 'text' : 'dynamics';
       case InkRole.expression:
         return 'text';
       case InkRole.tempo:
@@ -237,6 +273,7 @@ class PorteeEngine implements Engine {
     Map<NoteId, (double, double)> heads,
     Map<EventId, int> graceHeads,
     SystemLayout system,
+    Map<Drawable, String> signs,
     Map<NoteId, NoteId> across,
   ) {
     final kind = _kind(d);
@@ -247,7 +284,7 @@ class PorteeEngine implements Engine {
       SpannerOwner() => owner,
       ElementOwner(ref: final NoteRef ref) when kind == 'tie' =>
         'tie${(across[ref.note] ?? ref.note).value}',
-      _ => null,
+      _ => signs[d],
     };
     final b = d.bounds;
     final box = [b.left, b.top - top0, b.right, b.bottom - top0];

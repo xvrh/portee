@@ -122,7 +122,7 @@ enum InkRole {
 
   // Directions over a staff.
 
-  /// A dynamic.
+  /// A dynamic, with the words written with it.
   dynamics,
 
   /// A text direction.
