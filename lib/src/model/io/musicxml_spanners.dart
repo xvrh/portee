@@ -13,11 +13,10 @@ import '../voice_walk.dart';
 import 'musicxml_records.dart';
 
 /// The spanners [document] pairs, on [score]'s bars. They come part by
-/// part, each part's in the order that writes its marks back as the file
-/// has them.
+/// part, each part's in the order of [_inStackingOrder].
 List<Spanner> spannersOf(Score score, DocumentRecord document) => [
   for (final part in document.parts)
-    for (final placed in _inWritingOrder([
+    for (final placed in _inStackingOrder([
       for (final pair in _pairs(part))
         ?_Placing(score, document, part).place(pair),
     ]))
@@ -359,13 +358,12 @@ final class _Placing {
   }
 }
 
-/// [placed] in the order the file states them: the marks that share a place
-/// constrain the list, as do the spanners that start together, by their
-/// numbers. Spanner ids follow this order. A slur starts with the event that carries
-/// its start, which for one that starts in a gap of its voice is earlier
-/// than its first point. Where nothing constrains two spanners, the one
-/// that starts first in the file comes first.
-List<_Placed> _inWritingOrder(List<_Placed> placed) {
+/// [placed] in the order layout stacks them, the ones before nearer the
+/// notes. Marks that share a place are taken in the order the file states
+/// them, and spanners that start together by their numbers. Where nothing
+/// constrains two spanners, the one that starts first in the file comes
+/// first. Spanner ids follow this order.
+List<_Placed> _inStackingOrder(List<_Placed> placed) {
   int byStart(int a, int b) =>
       placed[a].record.start.index - placed[b].record.start.index;
   final after = [for (final _ in placed) <int>{}];
