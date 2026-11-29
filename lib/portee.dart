@@ -4,7 +4,8 @@
 /// `importMusicXml` (or `importMusicXmlBytes`) reads a file into a `Score`;
 /// `SheetLayout.oneLine` lays it out as the line a reader scrolls, in staff
 /// spaces, taking text extents from a `TextMeasurer` the caller passes;
-/// `Timeline` times it.
+/// `Timeline` times it, and `LineTrack` maps its time to the line's x and
+/// back.
 library;
 
 export 'src/layout/layout.dart';

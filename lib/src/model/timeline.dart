@@ -35,7 +35,7 @@ final class Timeline {
   /// name those written notes.
   factory Timeline(Score score) => _Unrolling(score).run();
 
-  const Timeline._(this.attacks, this._played, this.totalSeconds);
+  Timeline._(this.attacks, this._played, this.totalSeconds);
 
   /// Every attack of every note, by onset, then in staff and voice order.
   final List<Attack> attacks;
@@ -81,22 +81,41 @@ final class Timeline {
     ];
   }
 
-  /// When [point] is first reached. Null when its bar never plays.
-  double? secondsAt(ScorePoint point) {
+  /// Each bar's passes, in the order they play.
+  late final Map<MeasureId, List<_Bar>> _passes = () {
+    final passes = <MeasureId, List<_Bar>>{};
     for (final bar in _played) {
-      if (bar.column.id == point.measure &&
-          point.offset < Moment.zero + bar.column.length) {
-        return bar.secondsAt(point.offset);
-      }
+      (passes[bar.played.measure] ??= []).add(bar);
     }
-    return null;
+    return passes;
+  }();
+
+  /// When [point] is reached on [pass] through its bar, which counts as
+  /// [PlayedBar.pass] does: the first time through by default. Null when the
+  /// bar plays fewer times, or never.
+  double? secondsAt(ScorePoint point, {int pass = 1}) {
+    final passes = _passes[point.measure] ?? const [];
+    if (pass < 1 || pass > passes.length) {
+      return null;
+    }
+    final bar = passes[pass - 1];
+    return point.offset < Moment.zero + bar.column.length
+        ? bar.secondsAt(point.offset)
+        : null;
   }
+
+  /// When playback is [offset] whole notes into [bar], one of [bars], on that
+  /// bar's own pass. It undoes [pointAt]: the offset is a double, so it
+  /// reaches every moment between onsets. [offset] is in
+  /// `[0, length]`, the bar's length in whole notes.
+  double secondsInto(PlayedBar bar, double offset) =>
+      _played[bar.index].secondsAtWholes(offset);
 
   /// Where playback is at [seconds], for drawing a playhead. It is the
   /// inverse of the clock that times every note, on every pass, so it
-  /// follows fermatas, tempo lines and tempo marks inside a bar. On the
-  /// first pass it undoes [secondsAt]. Null outside `[0, totalSeconds)`.
-  /// The instant a bar starts belongs to that bar.
+  /// follows fermatas, tempo lines and tempo marks inside a bar. It undoes
+  /// [secondsAt] on every pass, and [secondsInto]. Null outside
+  /// `[0, totalSeconds)`. The instant a bar starts belongs to that bar.
   PlaybackPoint? pointAt(double seconds) {
     final at = _playingIndex(seconds);
     if (at == null) {
@@ -224,6 +243,9 @@ final class _Bar {
   final List<_Chord> chords;
 
   double secondsAt(Moment offset) => played.start + clock.at(offset);
+
+  double secondsAtWholes(double offset) =>
+      played.start + clock.atWholes(offset);
 
   /// Whole notes into the bar at [seconds] of the timeline.
   double wholesAt(double seconds) => clock.wholesAt(seconds - played.start);

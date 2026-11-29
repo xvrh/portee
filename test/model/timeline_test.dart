@@ -1624,6 +1624,22 @@ void main() {
         closeTo(9.6, 1e-9),
       );
     });
+
+    test('says when a point is reached on each pass, and nothing past its '
+        'bar\'s last', () {
+      final score = marked(3, {2: repeatEnd()});
+      final timeline = compiled(score);
+      final point = pointAt(score, 1, at(1, 4));
+
+      expect(timeline.secondsAt(point), closeTo(3.0, 1e-9));
+      expect(timeline.secondsAt(point, pass: 2), closeTo(7.8, 1e-9));
+      expect(timeline.secondsAt(point, pass: 3), isNull);
+      expect(timeline.secondsAt(point, pass: 0), isNull);
+      expect(
+        timeline.secondsAt(pointAt(score, 2, Moment.zero), pass: 2),
+        isNull,
+      );
+    });
   });
 
   group('tempo lines', () {
@@ -1835,18 +1851,16 @@ void main() {
     test('gives back each point secondsAt places, on every pass', () {
       final score = twiceThroughEverything();
       final timeline = compiled(score);
-      final firstStart = <MeasureId, double>{};
 
       expect(played(score), ['1', '2', '3', '4', '1#2', '2#2', '3#2', '4#2']);
       for (final bar in timeline.bars) {
-        // Tempo is read in notated order, so a bar is timed alike on every
-        // pass, and secondsAt gives the time into it as well as the first
-        // time it is reached.
-        final first = firstStart.putIfAbsent(bar.measure, () => bar.start);
         for (var k = 0; k < 64; k++) {
-          final into =
-              timeline.secondsAt(ScorePoint(bar.measure, at(k, 64)))! - first;
-          final point = timeline.pointAt(bar.start + into)!;
+          final point = timeline.pointAt(
+            timeline.secondsAt(
+              ScorePoint(bar.measure, at(k, 64)),
+              pass: bar.pass,
+            )!,
+          )!;
 
           expect(
             (point.bar.measure, point.bar.pass),
@@ -1855,6 +1869,54 @@ void main() {
           );
           expect(point.offset, closeTo(k / 64, 1e-9));
         }
+      }
+    });
+
+    test('is undone by secondsInto between onsets, on every pass', () {
+      final score = twiceThroughEverything();
+      final timeline = compiled(score);
+
+      for (var ms = 0; ms < timeline.totalSeconds * 1000; ms += 7) {
+        final point = timeline.pointAt(ms / 1000)!;
+
+        expect(
+          timeline.secondsInto(point.bar, point.offset),
+          closeTo(ms / 1000, 1e-9),
+          reason: '$ms ms',
+        );
+      }
+    });
+
+    test('is reached by secondsInto at each pass\'s attacks and bar ends', () {
+      final score = twiceThroughEverything();
+      final timeline = compiled(score);
+
+      for (final note in timeline.attacks) {
+        final onset = score.lookup(note.note.event)!.onset;
+
+        expect(
+          timeline.secondsInto(note.bar, onset.wholeNotes.toDouble()),
+          closeTo(note.start, 1e-9),
+        );
+      }
+      for (final bar in timeline.bars) {
+        expect(timeline.secondsInto(bar, 0), bar.start);
+        expect(
+          timeline.secondsInto(bar, bar.length.toDouble() / 4),
+          closeTo(bar.end, 1e-9),
+        );
+      }
+    });
+
+    test('is reached by secondsInto under a rit. as the pace integrates', () {
+      final timeline = compiled(slowing(2));
+      final first = timeline.bars.first;
+
+      for (final wholes in [0.1, 0.5, 0.9, 1.0]) {
+        expect(
+          timeline.secondsInto(first, wholes),
+          closeTo(slowingSeconds(wholes), 1e-9),
+        );
       }
     });
 
