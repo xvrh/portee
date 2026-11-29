@@ -229,6 +229,7 @@ final class _Draw {
     more: [if (level == Dynamic.f) Dynamic.pp],
     before: level == Dynamic.mf ? 'molto più' : '',
     after: level == Dynamic.p ? 'sempre' : '',
+    above: level == Dynamic.mf,
   );
 
   StaffDirection _direction(Moment offset) => switch (random.nextInt(3)) {
@@ -413,7 +414,7 @@ final class _Draw {
       Slur(dashed: true),
       Slur(side: SlurSide.below),
       Hairpin(crescendo: true),
-      Hairpin(crescendo: false),
+      Hairpin(crescendo: false, above: true),
       OctaveLine(OctaveShift.up8),
       OctaveLine(OctaveShift.down8),
       PedalLine(),

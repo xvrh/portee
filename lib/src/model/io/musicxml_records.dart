@@ -175,6 +175,7 @@ final class BarRecord {
     required this.clefs,
     required this.directions,
     required this.tempos,
+    required this.tempoReturns,
     required this.rehearsals,
     required this.navigation,
     required this.barline,
@@ -207,6 +208,9 @@ final class BarRecord {
   /// The tempo marks a `<metronome>` or a `tempo` attribute of `<sound>`
   /// states.
   final List<TempoMark> tempos;
+
+  /// The returns to a tempo the words of its directions ask for.
+  final List<TempoReturn> tempoReturns;
 
   /// Each `<rehearsal>`, with its text and time.
   final List<({Moment at, String text})> rehearsals;
@@ -490,11 +494,12 @@ sealed class NoteRecord {
   /// The id minted for the note.
   final NoteId id;
 
-  /// A `<tie>` or `<tied>` of type `start` is on the note.
-  bool tieStart = false;
+  /// The `<note>`, when a `<tie>` or `<tied>` of type `start` or `continue`
+  /// is on it.
+  Source? tieStart;
 
-  /// A `<tie>` of type `start` is on the note.
-  bool tieElementStart = false;
+  /// A `<tie>` or `<tied>` of type `stop` or `continue` is on the note.
+  bool tieStop = false;
 
   /// A `<tie>` or `<tied>` of type `let-ring` is on the note.
   bool letRing = false;
@@ -691,8 +696,21 @@ TempoMark tempoAt(TempoMark tempo, Moment offset) => TempoMark(
 /// [direction] at [offset] in its bar.
 StaffDirection directionAt(StaffDirection direction, Moment offset) =>
     switch (direction) {
-      DynamicMark(:final level, :final more, :final before, :final after) =>
-        DynamicMark(offset, level, more: more, before: before, after: after),
+      DynamicMark(
+        :final level,
+        :final more,
+        :final before,
+        :final after,
+        :final above,
+      ) =>
+        DynamicMark(
+          offset,
+          level,
+          more: more,
+          before: before,
+          after: after,
+          above: above,
+        ),
       TextMark(:final text, :final above) => TextMark(
         offset,
         text,

@@ -8,12 +8,13 @@ typedef _Nudge = ({
   _Counts to,
 });
 
-typedef _Counts = ({int directions, int tempos, int rehearsals});
+typedef _Counts = ({int directions, int tempos, int returns, int rehearsals});
 
 extension on _BarReader {
   _Counts get _counts => (
     directions: directions.length,
     tempos: tempos.length,
+    returns: tempoReturns.length,
     rehearsals: rehearsals.length,
   );
 
@@ -56,7 +57,10 @@ extension on _BarReader {
             anchor,
           );
         case 'wedge' when kind == 'crescendo' || kind == 'diminuendo':
-          final hairpin = Hairpin(crescendo: kind == 'crescendo');
+          final hairpin = Hairpin(
+            crescendo: kind == 'crescendo',
+            above: direction.getAttribute('placement') == 'above',
+          );
           part.start(name, number, hairpin, anchor, source: Source(type));
         case 'octave-shift' when kind == 'up' || kind == 'down':
           part.start(
@@ -100,7 +104,7 @@ extension on _BarReader {
   }
 
   /// The signs of [dynamics] as one marking with the words written with
-  /// them. With no sign it is its words, below the staff unless [above].
+  /// them, or with no sign its words, below the staff unless [above].
   StaffDirection? _dynamics(
     XmlElement dynamics,
     Moment at, {
@@ -139,6 +143,7 @@ extension on _BarReader {
         more: signs.sublist(1),
         before: _oneSpaced(first),
         after: _oneSpaced(_joined(after)),
+        above: above,
       );
     }
     if (first.isNotEmpty) {
@@ -175,6 +180,12 @@ extension on _BarReader {
       }
       for (var i = from.tempos; i < to.tempos; i++) {
         tempos[i] = tempoAt(tempos[i], onAny);
+      }
+      for (var i = from.returns; i < to.returns; i++) {
+        tempoReturns[i] = TempoReturn(
+          offset: onAny,
+          target: tempoReturns[i].target,
+        );
       }
       for (var i = from.rehearsals; i < to.rehearsals; i++) {
         rehearsals[i] = (at: onAny, text: rehearsals[i].text);
@@ -241,8 +252,8 @@ extension on _BarReader {
   }
 
   /// Reads the navigation and tempo marks of a `<sound>` and, inside a
-  /// direction, of its [types]. Returns whether one of them took the
-  /// direction's [words].
+  /// direction, of its [types], and the tempo its [words] go back to. Returns
+  /// whether a mark took the words.
   bool _marks(
     XmlElement? sound, {
     required Moment at,
@@ -252,6 +263,9 @@ extension on _BarReader {
     final mark = _navigation(sound, types, words);
     if (mark != null) {
       navigation.add(mark);
+    }
+    if (tempoReturnIn(words ?? '') case final target?) {
+      tempoReturns.add(TempoReturn(offset: at, target: target));
     }
     final tempo = _tempo(types, sound);
     if (tempo != null) {

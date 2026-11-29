@@ -4,6 +4,7 @@ library;
 import 'dart:math';
 
 import 'events.dart';
+import 'marked_tempo.dart';
 import 'measure.dart';
 import 'measure_view.dart';
 import 'pitch.dart';
@@ -63,8 +64,8 @@ String? _shapeProblem(
 /// - [spanners]: marks that cross barlines (slurs, hairpins, 8va lines,
 ///   pedal, trill lines), anchored to [ScorePoint]s.
 ///
-/// Ties are not spanners: a tie always joins adjacent events of one voice, so
-/// it is a flag on the starting [Note] and its end is derived.
+/// Ties are not spanners: where a tie ends follows from the notes after it, so
+/// it is a flag on the starting [Note] and its end is derived ([Note.tie]).
 ///
 /// Equality is identity. Two scores are "the same" only if they are the same
 /// object.
@@ -374,17 +375,18 @@ final class Score {
     );
   }
 
-  Tempo _tempoAt(int index, Moment offset) {
-    for (var i = index; i >= 0; i--) {
-      final mark = measures[i].tempos
-          .where((mark) => i < index || mark.offset <= offset)
-          .lastOrNull;
-      if (mark != null) {
-        return mark.tempo;
-      }
-    }
-    return Tempo.unmarked;
-  }
+  late final List<MarkedTempo> _markedTempos = markedTempos(measures);
+
+  Tempo _tempoAt(int index, Moment offset) =>
+      _markedTempos
+          .where(
+            (place) =>
+                place.bar < index ||
+                place.bar == index && place.offset <= offset,
+          )
+          .lastOrNull
+          ?.tempo ??
+      Tempo.unmarked;
 
   /// Everything layout needs to draw bar [id]. It is built on the first ask
   /// and kept: a later ask gives the same object, so laying the score out
@@ -741,19 +743,23 @@ final class Slur extends SpannerKind {
 
 /// A crescendo or diminuendo wedge.
 final class Hairpin extends SpannerKind {
-  /// A crescendo when [crescendo], else a diminuendo.
-  const Hairpin({required this.crescendo});
+  /// A crescendo when [crescendo], else a diminuendo, below the staff unless
+  /// [above].
+  const Hairpin({required this.crescendo, this.above = false});
 
   /// The wedge opens toward its end (crescendo) rather than closing
   /// (diminuendo).
   final bool crescendo;
 
-  @override
-  bool operator ==(Object other) =>
-      other is Hairpin && other.crescendo == crescendo;
+  /// Whether it prints above the staff.
+  final bool above;
 
   @override
-  int get hashCode => crescendo.hashCode;
+  bool operator ==(Object other) =>
+      other is Hairpin && other.crescendo == crescendo && other.above == above;
+
+  @override
+  int get hashCode => Object.hash(crescendo, above);
 }
 
 /// 8va, 8vb, 15ma, 15mb, 22ma, 22mb. Notes under it keep their sounding

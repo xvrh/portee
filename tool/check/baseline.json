@@ -15,29 +15,33 @@
     "stemOff": 9,
     "stemsFlipped": 0,
     "stemsUnmatched": 0,
+    "taller": 12,
     "timing": 0,
     "unmeasured": 0,
+    "wider": 5,
     "written": 0
   },
   "lieder": {
     "barsWrong": 0,
     "beamOff": 9,
     "beamsUnmatched": 202,
-    "collisions": 37,
-    "dropped": 14,
+    "collisions": 28,
+    "dropped": 11,
     "extra": 7,
     "failures": 0,
-    "played": 5,
-    "slurOff": 41,
-    "slursFlipped": 42,
+    "played": 2,
+    "slurOff": 40,
+    "slursFlipped": 43,
     "slursUnmatched": 38,
     "spacingOff": 27,
     "stemOff": 60,
     "stemsFlipped": 4,
     "stemsUnmatched": 14,
-    "timing": 5,
+    "taller": 28,
+    "timing": 2,
     "unmeasured": 0,
-    "written": 5
+    "wider": 22,
+    "written": 4
   },
   "omr": {
     "barsWrong": 0,
@@ -55,8 +59,10 @@
     "stemOff": 18,
     "stemsFlipped": 19,
     "stemsUnmatched": 94,
+    "taller": 10,
     "timing": 0,
     "unmeasured": 0,
+    "wider": 9,
     "written": 0
   },
   "ours": {
@@ -75,8 +81,10 @@
     "stemOff": 17,
     "stemsFlipped": 0,
     "stemsUnmatched": 0,
+    "taller": 9,
     "timing": 0,
     "unmeasured": 0,
+    "wider": 6,
     "written": 0
   },
   "suite": {
@@ -95,8 +103,10 @@
     "stemOff": 7,
     "stemsFlipped": 15,
     "stemsUnmatched": 44,
+    "taller": 9,
     "timing": 4,
     "unmeasured": 0,
+    "wider": 20,
     "written": 5
   }
 }

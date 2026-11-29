@@ -9,6 +9,8 @@ import 'bar_space.dart';
 import 'beams.dart';
 import 'chords.dart';
 import 'curve_side.dart';
+import 'drawable.dart';
+import 'geometry.dart';
 import 'lyrics.dart';
 import 'marks.dart';
 import 'signatures.dart';
@@ -162,7 +164,20 @@ bool _same<T>(List<T> a, List<T> b) =>
 
 /// One visible staff of a bar, with how far content reaches above its top line
 /// and below its bottom line, in staff spaces.
-typedef BarStaff = ({StaffId staff, int lines, double above, double below});
+///
+/// `meetsNext` is the room the staff under it needs to clear what both draw
+/// in this bar, see [Skyline.meets], 0 for the last. `hung` is how far below
+/// the bottom line the bar's dynamics and hairpins reach, and `raised` how
+/// far above the top line they and its chord symbols do, 0 without one.
+typedef BarStaff = ({
+  StaffId staff,
+  int lines,
+  double above,
+  double below,
+  double meetsNext,
+  double hung,
+  double raised,
+});
 
 /// A bar's widths in staff spaces, known before its system is.
 ///
@@ -279,11 +294,7 @@ BarLayout layoutBar(
       }
     }
   }
-  for (final staffView in view.staves) {
-    for (final (:slice, :right) in letRingReach(staffView, chords)) {
-      reach[slice] = widest(reach[slice], (left: 0, right: right));
-    }
-  }
+  holdTieRoom(view, chords, reach);
   final lyrics = lyricsOf(view, chords, style, text);
   for (final syllable in lyrics.syllables) {
     reach[syllable.slice] = widest(reach[syllable.slice], syllable.reach);
@@ -405,6 +416,7 @@ BarLayout layoutBar(
                 placed.plan,
                 slice: placed.slice,
                 staff: staff,
+                ties: staffView.ties,
                 style: style,
               ),
             );
@@ -424,26 +436,15 @@ BarLayout layoutBar(
     }
   }
 
-  final skylines = [for (final _ in view.staves) Skyline()];
-  for (final item in items) {
-    final x = item.centred ? (xs[item.slice] + xs.last) / 2 : xs[item.slice];
-    skylines[item.staff].add(item.drawable.bounds.shift(x, 0));
-  }
-  for (final beam in beams) {
-    beam.boxes.forEach(skylines[beam.first.staff].add);
-  }
-
-  final ties = [
-    for (final (staff, staffView) in view.staves.indexed)
-      ...tieEnds(
-        staffView,
-        chords,
-        skylines[staff],
-        staff: staff,
-        xs: xs,
-        left: -lead,
-      ),
-  ];
+  final skylines = _skylines(view.staves.length, items, beams, xs);
+  final ties = barTieEnds(
+    view,
+    chords,
+    skylines,
+    xs: xs,
+    left: -lead,
+    style: style,
+  );
   final tuplets = <TupletStub>[];
   for (final (staff, staffView) in view.staves.indexed) {
     final skyline = skylines[staff];
@@ -520,10 +521,7 @@ BarLayout layoutBar(
     lead: lead,
     slices: holding(slices, _tieReach(ties, slices.length)),
     markRoom: math.max(markRoom, _markRoom(items)),
-    staves: [
-      for (final (staff, staffView) in view.staves.indexed)
-        _staffOf(staffView, staff, skylines[staff], heads),
-    ],
+    staves: _staves(view, skylines, heads, items, spanners, style, text),
     items: items,
     heads: heads,
     edges: edges,
@@ -536,19 +534,123 @@ BarLayout layoutBar(
   );
 }
 
+/// The outline of each of [count] staves as its chords and beams draw it.
+List<Skyline> _skylines(
+  int count,
+  List<BarItem> items,
+  List<BeamPlan> beams,
+  List<double> xs,
+) {
+  final skylines = [for (var staff = 0; staff < count; staff++) Skyline()];
+  for (final item in items) {
+    final x = item.centred ? (xs[item.slice] + xs.last) / 2 : xs[item.slice];
+    skylines[item.staff].add(item.drawable.bounds.shift(x, 0));
+  }
+  for (final beam in beams) {
+    beam.boxes.forEach(skylines[beam.first.staff].add);
+  }
+  return skylines;
+}
+
+List<BarStaff> _staves(
+  MeasureView view,
+  List<Skyline> skylines,
+  BarHeads heads,
+  List<BarItem> items,
+  List<SpannerPiece> spanners,
+  EngravingStyle style,
+  TextMeasurer text,
+) => [
+  for (final (staff, staffView) in view.staves.indexed)
+    _staffOf(
+      staffView,
+      staff,
+      skylines,
+      heads,
+      moved: _movedReach(staff, items, spanners, style, text),
+    ),
+];
+
 BarStaff _staffOf(
   StaffView view,
   int staff,
-  Skyline skyline,
-  BarHeads heads,
-) {
+  List<Skyline> skylines,
+  BarHeads heads, {
+  required ({double above, double below}) moved,
+}) {
+  final skyline = skylines[staff];
   final reach = headReach(_drawnHeads(heads), staff);
   return (
     staff: view.source.staff,
     lines: _linesOf(view),
-    above: math.max(skyline.above, reach.above),
-    below: math.max(skyline.below, reach.below),
+    above: [skyline.above, reach.above, moved.above].reduce(math.max),
+    below: [skyline.below, reach.below, moved.below].reduce(math.max),
+    meetsNext: staff + 1 < skylines.length
+        ? _meetsNext(staff, skylines, heads)
+        : 0,
+    hung: moved.below,
+    raised: moved.above,
   );
+}
+
+/// [Skyline.meets] for [staff] and the one under it, with the clefs, keys and
+/// meters that change inside the system. The system's own head is drawn only
+/// on a system's first bar, which planning takes care of.
+double _meetsNext(int staff, List<Skyline> skylines, BarHeads heads) {
+  final upper = skylines[staff];
+  final lower = skylines[staff + 1];
+  var room = upper.meets(lower);
+  final changes = [heads.inline.before, heads.inline.after];
+  if (changes.every((head) => head.items.isEmpty)) {
+    return room;
+  }
+  final over = headReach(changes, staff).below;
+  final under = headReach(changes, staff + 1).above;
+  if (over > 0) {
+    room = math.max(room, over + lower.above);
+  }
+  if (under > 0) {
+    room = math.max(room, upper.below + under);
+  }
+  return room;
+}
+
+/// How far the marks of [staff] that a system may move away from it, the
+/// dynamics, hairpins and chord symbols, reach past it on each side. A
+/// dynamic counts with all it may need on the line of another one.
+({double above, double below}) _movedReach(
+  int staff,
+  List<BarItem> items,
+  List<SpannerPiece> spanners,
+  EngravingStyle style,
+  TextMeasurer text,
+) {
+  late final line = dynamicLineRoom(style, text);
+  var top = 0.0;
+  var bottom = staffHeight;
+  for (final item in items) {
+    final drawable = item.drawable;
+    if (item.staff != staff) {
+      continue;
+    }
+    if (drawable is GlyphDraw && drawable.ink == InkRole.dynamics) {
+      final middle = drawable.origin.y + dynamicMiddle(style.font);
+      if (middle < 0) {
+        top = math.min(top, middle - line.rise);
+      } else {
+        bottom = math.max(bottom, middle + line.depth);
+      }
+    } else if (drawable.ink == InkRole.chordSymbol) {
+      top = math.min(top, drawable.bounds.top);
+    }
+  }
+  for (final piece in spanners) {
+    if (piece.kind is Hairpin && piece.from.staff == staff) {
+      top = math.min(top, piece.limit);
+      bottom = math.max(bottom, piece.limit);
+    }
+  }
+  return (above: -top, below: bottom - staffHeight);
 }
 
 /// The heads the bar draws on its own system, wherever it lands there. A
@@ -589,7 +691,7 @@ List<SliceReach> _tieReach(List<TieEnd> ties, int count) {
         hold(to);
       case TieLeaving(:final from) || TieOpen(:final from):
         hold(from);
-      case TieArriving(:final to):
+      case TieArriving(:final to) || TieInto(:final to):
         hold(to);
     }
   }

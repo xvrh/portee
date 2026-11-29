@@ -20,7 +20,7 @@ import 'drawable.dart';
 import 'geometry.dart';
 import 'glyphs.dart';
 import 'ink.dart';
-import 'marks.dart' show dynamicDepth, dynamicMiddle, dynamicSpan;
+import 'marks.dart' show dynamicDepth, dynamicMiddle, dynamicRise, dynamicSpan;
 import 'slurs.dart';
 import 'smufl_font.dart';
 import 'spacing.dart';
@@ -37,6 +37,9 @@ const double slurRise = 2;
 
 /// The length of a let-ring tie, which has no head to land on.
 const double letRingLength = 1.5;
+
+/// The least length spacing leaves a tie that stops before an accidental.
+const double _shortestTie = 1;
 
 /// Clear space between a head's edge and the end of a tie or a glissando.
 const double _tieGap = 0.2;
@@ -162,6 +165,25 @@ final class TieArriving extends TieEnd {
   int get hashCode => Object.hash(note, to, owner, side);
 }
 
+/// The end of a tie from another staff of this bar: a stub before its head.
+final class TieInto extends TieEnd {
+  /// Makes the stub into a head.
+  const TieInto({required this.to, required super.owner, required super.side});
+
+  /// Where the stub ends, beside its head.
+  final BarAnchor to;
+
+  @override
+  bool operator ==(Object other) =>
+      other is TieInto &&
+      other.to == to &&
+      other.owner == owner &&
+      other.side == side;
+
+  @override
+  int get hashCode => Object.hash(to, owner, side);
+}
+
 /// No head to land on, which is a let-ring tie of [letRingLength].
 final class TieOpen extends TieEnd {
   /// Makes a let-ring tie.
@@ -185,18 +207,46 @@ final class TieOpen extends TieEnd {
   int get hashCode => Object.hash(from, owner, side);
 }
 
+/// The tie ends of every staff of a bar, each staff's reserving its room.
+List<TieEnd> barTieEnds(
+  MeasureView view,
+  Map<EventId, PlacedChord> chords,
+  List<Skyline> skylines, {
+  required List<double> xs,
+  required double left,
+  required EngravingStyle style,
+}) => [
+  for (final (staff, staffView) in view.staves.indexed)
+    ..._tieEnds(
+      staffView,
+      chords,
+      skylines,
+      staff: staff,
+      xs: xs,
+      left: left,
+      style: style,
+    ),
+];
+
 /// The tie ends of one staff of a bar, from `StaffView.ties` and
-/// `StaffView.tiedIn`. Each anchor is the head's edge at its vertical
-/// middle, a little outside it. Each end reserves [tieRise] in [skyline]
-/// from its head to the bar's edge, or between its two heads. [left] is the
-/// bar's content start in bar space, where an arriving half tie begins.
-List<TieEnd> tieEnds(
+/// `StaffView.tiedIn`. Each anchor is at the head's vertical middle, a little
+/// outside the head, or outside the accidental of a head a tie lands on. A
+/// tie's end may be on another staff of the part. Each end reserves [tieRise]
+/// in the skyline of its staff from its head to the bar's edge, or between
+/// its two heads; a tie to another staff is a let-ring length of tie at each
+/// head. [left] is the bar's content start in bar space, where an arriving
+/// half tie begins.
+///
+/// The ties of grace notes that stay at their principal are drawn with them
+/// (`graceItems`).
+List<TieEnd> _tieEnds(
   StaffView view,
   Map<EventId, PlacedChord> chords,
-  Skyline skyline, {
+  List<Skyline> skylines, {
   required int staff,
   required List<double> xs,
   required double left,
+  required EngravingStyle style,
 }) {
   if (view.ties.isEmpty && view.tiedIn.isEmpty) {
     return const [];
@@ -204,8 +254,8 @@ List<TieEnd> tieEnds(
   final holders = _holders(view, chords);
 
   double x(BarAnchor anchor) => xs[anchor.slice] + anchor.dx;
-  void reserve(double x0, double x1, double y, Side side) {
-    skyline.reserve(
+  void reserve(double x0, double x1, double y, Side side, {int? on}) {
+    skylines[on ?? staff].reserve(
       side,
       x0,
       x1,
@@ -216,10 +266,11 @@ List<TieEnd> tieEnds(
 
   final ends = <TieEnd>[];
   for (final tie in view.ties) {
-    final placed = holders[tie.from]!;
-    final side = _tieSide(placed.plan, tie.from);
-    final owner = ElementOwner(NoteRef(placed.plan.timed.ref, tie.from));
-    final from = _tieAnchor(placed, tie.from, staff: staff, leaving: true);
+    final start = _tieStart(tie, holders[tie.from]!, style: style);
+    if (start == null) {
+      continue;
+    }
+    final (:from, :side, :owner) = start;
     if (_letsRing(tie, chords)) {
       ends.add(TieOpen(from: from, owner: owner, side: side));
       reserve(x(from), x(from) + letRingLength, from.dy, side);
@@ -233,12 +284,22 @@ List<TieEnd> tieEnds(
       reserve(x(from), xs.last, from.dy, side);
       continue;
     }
+    final placed = chords[target.event.id]!;
     final to = _tieAnchor(
-      chords[target.event.id]!,
+      placed,
       target.note,
-      staff: staff,
+      staff: placed.staff,
       leaving: false,
     );
+    if (to.staff != staff) {
+      final landing = ElementOwner(NoteRef(target.event, target.note));
+      ends
+        ..add(TieOpen(from: from, owner: owner, side: side))
+        ..add(TieInto(to: to, owner: landing, side: side));
+      reserve(x(from), x(from) + letRingLength, from.dy, side);
+      reserve(x(to) - letRingLength, x(to), to.dy, side, on: to.staff);
+      continue;
+    }
     ends.add(TieWithin(from: from, to: to, owner: owner, side: side));
     final y = switch (side) {
       Side.above => math.min(from.dy, to.dy),
@@ -264,29 +325,84 @@ List<TieEnd> tieEnds(
   return ends;
 }
 
-/// The slice and right reach of every let-ring tie of [view]. The stub is
-/// content to the right of its chord, like a dot or a flag, so spacing makes
-/// room for it before the next slice.
-List<({int slice, double right})> letRingReach(
-  StaffView view,
+/// Where [tie], from a head of [placed], leaves it, the side it curves to and
+/// its owner, or null for the tie of a grace note that its principal draws.
+({BarAnchor from, Side side, Owner owner})? _tieStart(
+  TieView tie,
+  PlacedChord placed, {
+  required EngravingStyle style,
+}) {
+  final owner = ElementOwner(NoteRef(placed.plan.timed.ref, tie.from));
+  final grace = !placed.plan.headBoxes.containsKey(tie.from);
+  if (grace && (tie.to == null || tie.to!.event == placed.plan.timed.ref)) {
+    return null;
+  }
+  final head = _headBox(placed, tie.from)!;
+  final gap = grace ? _tieGap * style.graceScale : _tieGap;
+  return (
+    from: (
+      slice: placed.slice,
+      dx: head.right + gap,
+      staff: placed.staff,
+      dy: _middle(head),
+    ),
+    side: _tieSide(placed.plan, tie.from),
+    owner: owner,
+  );
+}
+
+/// Widens [reach] for what a bar's ties need between its slices. A tie that
+/// is a stub after its head, a let-ring tie or one to another staff, is
+/// content to the right of its chord, like a dot or a flag. A tie into the
+/// next slice's head that prints an accidental ends before the accidental,
+/// and needs room to be seen.
+void holdTieRoom(
+  MeasureView view,
+  Map<EventId, PlacedChord> chords,
+  List<SliceReach> reach,
+) {
+  for (final staff in view.staves) {
+    if (staff.ties.isEmpty) {
+      continue;
+    }
+    final holders = _holders(staff, chords);
+    for (final tie in staff.ties) {
+      final placed = holders[tie.from];
+      final head = placed?.plan.headBoxes[tie.from];
+      if (placed == null || head == null) {
+        continue;
+      }
+      final double room;
+      if (_letsRing(tie, chords) || _crossesStaff(tie, placed, chords)) {
+        room = _tieGap + letRingLength;
+      } else if (_meetsAccidental(tie, placed, chords)) {
+        room = 2 * _tieGap + _shortestTie;
+      } else {
+        continue;
+      }
+      reach[placed.slice] = widest(reach[placed.slice], (
+        left: 0,
+        right: head.right + room,
+      ));
+    }
+  }
+}
+
+/// Whether [tie], from [placed], ends in the next slice on a head that prints
+/// an accidental.
+bool _meetsAccidental(
+  TieView tie,
+  PlacedChord placed,
   Map<EventId, PlacedChord> chords,
 ) {
-  if (view.ties.isEmpty) {
-    return const [];
+  final target = tie.to;
+  if (target == null || tie.crossesBarline) {
+    return false;
   }
-  final holders = _holders(view, chords);
-  return [
-    for (final tie in view.ties)
-      if (_letsRing(tie, chords))
-        if (holders[tie.from] case final placed?)
-          (
-            slice: placed.slice,
-            right:
-                placed.plan.headBoxes[tie.from]!.right +
-                _tieGap +
-                letRingLength,
-          ),
-  ];
+  final to = chords[target.event.id];
+  return to != null &&
+      to.slice == placed.slice + 1 &&
+      to.plan.accidentalLeftOf(target.note) != null;
 }
 
 /// The slice and right reach of what every line starting in [view] starts
@@ -319,12 +435,20 @@ List<({int from, int to, double width})> hairpinRoom(
   required TextMeasurer text,
 }) => [
   for (final segment in view.spanners)
-    if (segment.spanner.kind is Hairpin)
-      ?_roomBeside(segment, view, times: times, style: style, text: text),
+    if (segment.spanner.kind case final Hairpin hairpin)
+      ?_roomBeside(
+        segment,
+        hairpin,
+        view,
+        times: times,
+        style: style,
+        text: text,
+      ),
 ];
 
 ({int from, int to, double width})? _roomBeside(
   SpannerSegment segment,
+  Hairpin hairpin,
   MeasureView view, {
   required List<Moment> times,
   required EngravingStyle style,
@@ -337,8 +461,10 @@ List<({int from, int to, double width})> hairpinRoom(
   ];
   final start = pieceStart(segment);
   final end = pieceEnd(segment, view.column.length);
-  final first = segment.startsHere ? _dynamicAt(dynamics, start.at) : null;
-  final last = segment.endsHere ? _dynamicAt(dynamics, end.at) : null;
+  final first = segment.startsHere
+      ? _dynamicAt(dynamics, start.at, hairpin)
+      : null;
+  final last = segment.endsHere ? _dynamicAt(dynamics, end.at, hairpin) : null;
   bool wide(DynamicMark? mark) =>
       mark != null &&
       (mark.before.isNotEmpty || mark.after.isNotEmpty || mark.more.isNotEmpty);
@@ -359,8 +485,14 @@ List<({int from, int to, double width})> hairpinRoom(
   );
 }
 
-DynamicMark? _dynamicAt(List<DynamicMark> dynamics, Moment at) =>
-    dynamics.where((mark) => mark.offset == at).firstOrNull;
+/// The dynamic of [dynamics] at [at] on the side of [hairpin].
+DynamicMark? _dynamicAt(
+  List<DynamicMark> dynamics,
+  Moment at,
+  Hairpin hairpin,
+) => dynamics
+    .where((mark) => mark.offset == at && mark.above == hairpin.above)
+    .firstOrNull;
 
 /// Where a hairpin starts from its slice: [dx], or past [mark] there.
 double _startPast(
@@ -459,7 +591,18 @@ bool _letsRing(TieView tie, Map<EventId, PlacedChord> chords) =>
       final target => !tie.crossesBarline && !_holds(chords, target),
     };
 
-/// The chord of [view] holding each note.
+/// Whether [tie], from [placed], ends in this bar on another staff.
+bool _crossesStaff(
+  TieView tie,
+  PlacedChord placed,
+  Map<EventId, PlacedChord> chords,
+) => switch (tie.to) {
+  final target? when !tie.crossesBarline =>
+    chords[target.event.id]?.staff != placed.staff,
+  _ => false,
+};
+
+/// The chord of [view] holding each note, its graces' notes too.
 Map<NoteId, PlacedChord> _holders(
   StaffView view,
   Map<EventId, PlacedChord> chords,
@@ -467,9 +610,14 @@ Map<NoteId, PlacedChord> _holders(
   final holders = <NoteId, PlacedChord>{};
   for (final voice in view.voices) {
     for (final timed in voice.events) {
-      if (timed.event case ChordEvent(:final id, :final notes)) {
+      if (timed.event case ChordEvent(:final id, :final notes, :final graces)) {
         final placed = chords[id];
         if (placed != null) {
+          for (final grace in graces) {
+            for (final note in grace.notes) {
+              holders[note.id] = placed;
+            }
+          }
           for (final note in notes) {
             holders[note.id] = placed;
           }
@@ -480,9 +628,25 @@ Map<NoteId, PlacedChord> _holders(
   return holders;
 }
 
+/// The box, against the slice line of [placed], of the head of [note], one of
+/// its own or of its graces', or null when it has no such head.
+Box? _headBox(PlacedChord placed, NoteId note) {
+  if (placed.plan.headBoxes[note] case final box?) {
+    return box;
+  }
+  for (final grace in placed.plan.graces) {
+    if (grace.headBoxes[note] case final box?) {
+      return box.shift(grace.x, 0);
+    }
+  }
+  return null;
+}
+
 /// Whether the chord of [target] is in this bar and has its head.
-bool _holds(Map<EventId, PlacedChord> chords, NoteRef target) =>
-    chords[target.event.id]?.plan.headBoxes.containsKey(target.note) ?? false;
+bool _holds(Map<EventId, PlacedChord> chords, NoteRef target) {
+  final placed = chords[target.event.id];
+  return placed != null && _headBox(placed, target.note) != null;
+}
 
 BarAnchor _tieAnchor(
   PlacedChord placed,
@@ -490,10 +654,12 @@ BarAnchor _tieAnchor(
   required int staff,
   required bool leaving,
 }) {
-  final head = placed.plan.headBoxes[note]!;
+  final head = _headBox(placed, note)!;
   return (
     slice: placed.slice,
-    dx: leaving ? head.right + _tieGap : head.left - _tieGap,
+    dx: leaving
+        ? head.right + _tieGap
+        : (placed.plan.accidentalLeftOf(note) ?? head.left) - _tieGap,
     staff: staff,
     dy: (head.top + head.bottom) / 2,
   );
@@ -501,11 +667,12 @@ BarAnchor _tieAnchor(
 
 /// The side a tie from [note] curves to. A single note curves away from its
 /// stem. In a chord the lower half of the heads curve down, the upper half
-/// up, and an odd middle head away from the stem.
+/// up, and an odd middle head away from the stem. A grace note's tie curves
+/// down, since its stem is up.
 Side _tieSide(ChordPlan plan, NoteId note) {
   final count = plan.heads.length;
   final index = plan.heads.indexWhere((head) => head.id == note);
-  if (index < count ~/ 2) {
+  if (index < 0 || index < count ~/ 2) {
     return Side.below;
   }
   if (index > (count - 1) ~/ 2) {
@@ -542,7 +709,8 @@ List<Drawable> placeTies(
 }
 
 /// Where [end], of the bar at [index], draws its curve and on which staff,
-/// or null when the bar before drew it.
+/// or null when the bar before drew it. A tie to another staff is a stub at
+/// each of its heads.
 ({SpPoint from, SpPoint to, int staff})? _tieRun(
   List<Framed<List<TieEnd>>> bars,
   int index,
@@ -552,6 +720,19 @@ List<Drawable> placeTies(
   double inset,
 ) {
   final frame = bars[index].frame;
+  ({SpPoint from, SpPoint to, int staff}) after(BarAnchor from) {
+    final start = frame.at(from);
+    final stop = SpPoint(start.x + letRingLength, start.y);
+    return (from: start, to: stop, staff: from.staff);
+  }
+
+  // It may reach back over the barline, as the tie it stands for does.
+  ({SpPoint from, SpPoint to, int staff}) before(BarAnchor to) {
+    final stop = frame.at(to);
+    final x = math.max(left + inset, stop.x - letRingLength);
+    return (from: SpPoint(x, stop.y), to: stop, staff: to.staff);
+  }
+
   switch (end) {
     case TieWithin(:final from, :final to):
       return (from: frame.at(from), to: frame.at(to), staff: from.staff);
@@ -566,6 +747,9 @@ List<Drawable> placeTies(
             .whereType<TieArriving>()
             .where((end) => end.note == to)
             .firstOrNull;
+        if (arriving != null && arriving.to.staff != from.staff) {
+          return after(from);
+        }
         if (arriving != null) {
           stop = nextFrame.at(arriving.to);
         }
@@ -574,12 +758,16 @@ List<Drawable> placeTies(
     case TieArriving(:final to) when index == 0:
       final stop = frame.at(to);
       return (from: SpPoint(left + inset, stop.y), to: stop, staff: to.staff);
-    case TieArriving():
-      return null;
+    case TieArriving(:final note, :final to):
+      // The bar before drew the whole tie, unless it came from another staff.
+      final across = bars[index - 1].of.whereType<TieLeaving>().any(
+        (end) => end.to == note && end.from.staff != to.staff,
+      );
+      return across ? before(to) : null;
+    case TieInto(:final to):
+      return before(to);
     case TieOpen(:final from):
-      final start = frame.at(from);
-      final stop = SpPoint(start.x + letRingLength, start.y);
-      return (from: start, to: stop, staff: from.staff);
+      return after(from);
   }
 }
 
@@ -967,7 +1155,7 @@ SpannerPiece _piece(
       // A hairpin starts after a dynamic at its start and stops before one
       // at its end, so it can share the dynamic's line.
       DynamicMark? beside(Moment at) =>
-          kind is Hairpin ? _dynamicAt(dynamics, at) : null;
+          kind is Hairpin ? _dynamicAt(dynamics, at, kind) : null;
       var (slice: fromSlice, dx: fromDx) = _lineStart(
         start,
         startChord,
@@ -1062,7 +1250,8 @@ Side _sideOf(Spanner spanner, Side Function(Spanner) curveSideOf) =>
     switch (spanner.kind) {
       Slur() || TrillLine() => curveSideOf(spanner),
       OctaveLine(:final shift) => shift.octaves > 0 ? Side.above : Side.below,
-      Hairpin() || PedalLine() => Side.below,
+      Hairpin(:final above) => above ? Side.above : Side.below,
+      PedalLine() => Side.below,
       TempoLine() || Glissando() => Side.above,
     };
 
@@ -1083,13 +1272,12 @@ double _centre(ChordPlan plan) =>
   switch (kind) {
     case Slur() || Glissando():
       return null;
-    case Hairpin():
-      // Below the line it keeps room for a dynamic moved onto the line.
-      final height = _hairpinOpening + defaults.hairpinThickness;
-      return (
-        top: -height / 2,
-        bottom: math.max(height / 2, dynamicDepth(font)),
-      );
+    case Hairpin(:final above):
+      // Away from the staff it keeps room for a dynamic moved onto the line.
+      final half = (_hairpinOpening + defaults.hairpinThickness) / 2;
+      return above
+          ? (top: -math.max(half, dynamicRise(font)), bottom: half)
+          : (top: -half, bottom: math.max(half, dynamicDepth(font)));
     case OctaveLine(:final shift):
       return _glyphRoom(font, [
         _octaveGlyph(shift),
@@ -1209,18 +1397,40 @@ List<Drawable> placeSpanners(
       drawable.onStaff(run.first.frame.staffAt(run.first.piece.from.staff)),
 ];
 
-/// The line each hairpin of a system is drawn on, and how far down each
-/// dynamic moves to stand on it, as Verovio does.
+/// How far a dynamic, the words on its baseline or a hairpin may reach above
+/// and below the line they share.
+({double rise, double depth}) dynamicLineRoom(
+  EngravingStyle style,
+  TextMeasurer text,
+) {
+  final font = style.font;
+  final half = (_hairpinOpening + font.defaults.hairpinThickness) / 2;
+  final words = text.measure('f', style.specOf(TextRole.expression));
+  final middle = dynamicMiddle(font);
+  return (
+    rise: [half, dynamicRise(font), words.ascent + middle].reduce(math.max),
+    depth: [half, dynamicDepth(font), words.descent - middle].reduce(math.max),
+  );
+}
+
+/// How far [room] about a line on [side] reaches away from the staff.
+double _outward(({double top, double bottom}) room, Side side) =>
+    side == Side.above ? room.top : room.bottom;
+
+/// The line each hairpin of a system is drawn on, and how far each dynamic
+/// moves to stand on it, as Verovio does. Positive is down.
 ///
 /// A hairpin joins the dynamics at the slice it starts at, at the slice it
 /// ends at and at the slice after that, where its last note ends when
 /// nothing else starts on the staff before. A slice at the bar's end is
 /// the next bar's first. A hairpin that starts where another ends joins
 /// that one. Every
-/// hairpin and dynamic so joined, on one staff, shares the line of the one
-/// that lies farthest below: a hairpin's middle, a dynamic's
-/// [dynamicMiddle]. Nothing moves up, so nothing comes nearer the notes.
-/// A dynamic joined to no hairpin stays where its bar put it.
+/// hairpin and dynamic so joined, on one side of one staff, shares the line
+/// of the one that lies farthest from it: a hairpin's middle, a dynamic's
+/// [dynamicMiddle]. Nothing comes nearer the notes.
+/// A dynamic joined to no hairpin stays where its bar put it, and so does a
+/// whole group with a dynamic above under a chord symbol, which it would
+/// otherwise move into.
 ///
 /// [bars] are the system's units in order, null for a multi-measure rest,
 /// which joins nothing across it. `dynamicShift` takes a bar's index in
@@ -1242,17 +1452,26 @@ alignDynamics(List<Framed<BarLayout>?> bars, {required EngravingStyle style}) {
 
   void join(Object a, Object b) => parent[find(a)] = find(b);
 
+  final chorded = <(int, int, int)>{
+    for (final (index, bar) in bars.indexed)
+      for (final item in bar?.of.items ?? const <BarItem>[])
+        if (item.drawable.ink == InkRole.chordSymbol)
+          (index, item.slice, item.staff),
+  };
   // A dynamic has no owner, so equal ones differ only by their bar.
-  final dynamicYs = <(int, BarItem), double>{};
+  final dynamicYs = <(int, BarItem), ({double y, Side side})>{};
   for (final (index, bar) in bars.indexed) {
     if (bar == null) {
       continue;
     }
     for (final item in bar.of.items) {
       if (item.drawable case GlyphDraw(:final origin, ink: InkRole.dynamics)) {
-        dynamicYs[(index, item)] =
-            origin.y + bar.frame.tops[item.staff] + middle;
-        join((index, item), (index, item.slice, item.staff));
+        final side = origin.y < staffHeight / 2 ? Side.above : Side.below;
+        dynamicYs[(index, item)] = (
+          y: origin.y + bar.frame.tops[item.staff] + middle,
+          side: side,
+        );
+        join((index, item), (index, item.slice, item.staff, side));
       }
     }
   }
@@ -1263,15 +1482,16 @@ alignDynamics(List<Framed<BarLayout>?> bars, {required EngravingStyle style}) {
     for (final (index, bar) in bars.indexed)
       if (bar != null) bar.frame: index,
   };
-  final centres = <SpannerOwner, double>{};
+  final centres = <SpannerOwner, ({double y, Side side})>{};
   for (final run in runs) {
     final first = run.first;
     final last = run.last;
     final owner = first.piece.owner;
     final staff = first.piece.from.staff;
-    centres[owner] = _hairpinCentre(run, style);
+    final side = first.piece.side;
+    centres[owner] = (y: _hairpinCentre(run, style), side: side);
     if (first.piece.startsHere) {
-      join(owner, (indexOf[first.frame]!, first.piece.from.slice, staff));
+      join(owner, (indexOf[first.frame]!, first.piece.from.slice, staff, side));
     }
     if (last.piece.endsHere) {
       final index = indexOf[last.frame]!;
@@ -1282,23 +1502,34 @@ alignDynamics(List<Framed<BarLayout>?> bars, {required EngravingStyle style}) {
       }) {
         join(
           owner,
-          slice < end ? (index, slice, staff) : (index + 1, 0, staff),
+          slice < end
+              ? (index, slice, staff, side)
+              : (index + 1, 0, staff, side),
         );
       }
     }
   }
   final lines = <Object, double>{};
-  void lower(Object member, double y) => lines.update(
+  void outward(Object member, ({double y, Side side}) at) => lines.update(
     find(member),
-    (line) => math.max(line, y),
-    ifAbsent: () => y,
+    (line) =>
+        at.side == Side.above ? math.min(line, at.y) : math.max(line, at.y),
+    ifAbsent: () => at.y,
   );
-  centres.forEach(lower);
-  dynamicYs.forEach(lower);
-  final held = {for (final owner in centres.keys) find(owner)};
+  centres.forEach(outward);
+  dynamicYs.forEach(outward);
+  final blocked = {
+    for (final MapEntry(:key, :value) in dynamicYs.entries)
+      if (value.side == Side.above &&
+          chorded.contains((key.$1, key.$2.slice, key.$2.staff)))
+        find(key),
+  };
+  final held = {
+    for (final owner in centres.keys) find(owner),
+  }.difference(blocked);
   final shifts = {
-    for (final MapEntry(:key, value: y) in dynamicYs.entries)
-      if (held.contains(find(key))) key: lines[find(key)]! - y,
+    for (final MapEntry(:key, :value) in dynamicYs.entries)
+      if (held.contains(find(key))) key: lines[find(key)]! - value.y,
   };
   // The words of a mark move with its signs, whose line they share.
   final ofMark = {
@@ -1307,7 +1538,8 @@ alignDynamics(List<Framed<BarLayout>?> bars, {required EngravingStyle style}) {
   };
   return (
     hairpins: {
-      for (final owner in centres.keys) owner: lines[find(owner)]!,
+      for (final MapEntry(key: owner, value: own) in centres.entries)
+        owner: held.contains(find(owner)) ? lines[find(owner)]! : own.y,
     },
     // Assembly asks for every item, so only a dynamic is looked up.
     dynamicShift: (bar, item) => item.drawable.ink == InkRole.dynamics
@@ -1324,7 +1556,8 @@ double _hairpinCentre(List<_Placed> run, EngravingStyle style) {
       .map((placed) => placed.piece.limit)
       .reduce(first.side == Side.above ? math.min : math.max);
   final room = _roomOf(first.kind, style, null)!;
-  return limit + run.first.frame.tops[first.from.staff] - room.bottom;
+  final top = run.first.frame.tops[first.from.staff];
+  return limit + top - _outward(room, first.side);
 }
 
 typedef _Placed = ({SpannerPiece piece, BarFrame frame});
@@ -1424,7 +1657,7 @@ List<Drawable> _placeRun(
       ];
     case Hairpin(:final crescendo):
       final room = _roomOf(kind, style, null)!;
-      final centre = line ?? limit - room.bottom;
+      final centre = line ?? limit - _outward(room, side);
       double half({required bool point, required bool cut}) => cut
           ? _hairpinOpening / 4
           : point

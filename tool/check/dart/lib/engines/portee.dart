@@ -84,8 +84,20 @@ class PorteeEngine implements Engine {
     final heads = <NoteId, (double, double)>{};
     final graceHeads = <EventId, int>{};
     final signs = _signMarks(system.drawables);
+    final across = _tiesAcrossStaves(score);
     for (final d in system.drawables) {
-      _draw(out, svg, d, top0, staffIndex, heads, graceHeads, system, signs);
+      _draw(
+        out,
+        svg,
+        d,
+        top0,
+        staffIndex,
+        heads,
+        graceHeads,
+        system,
+        signs,
+        across,
+      );
     }
     final f = svg.finish();
     out
@@ -103,6 +115,16 @@ class PorteeEngine implements Engine {
     _slurs(out, score);
     return out;
   }
+
+  /// The head each tie to another staff lands on, with the head it starts
+  /// from: such a tie is a curve at each of the two, and one marking.
+  static Map<NoteId, NoteId> _tiesAcrossStaves(Score score) => {
+    for (final column in score.measures)
+      for (final staff in score.measureView(column.id).staves)
+        for (final tie in staff.ties)
+          if (tie.to case final to? when to.event.staff != staff.source.staff)
+            to.note: tie.from,
+  };
 
   static void _slurs(EngineResult out, Score score) {
     for (final spanner in score.spanners) {
@@ -252,12 +274,18 @@ class PorteeEngine implements Engine {
     Map<EventId, int> graceHeads,
     SystemLayout system,
     Map<Drawable, String> signs,
+    Map<NoteId, NoteId> across,
   ) {
     final kind = _kind(d);
     final owner = _owner(d.owner);
     final staffId = _staffOf(d.owner);
     final staff = staffId == null ? null : staffIndex[staffId];
-    final mark = d.owner is SpannerOwner ? owner : signs[d];
+    final mark = switch (d.owner) {
+      SpannerOwner() => owner,
+      ElementOwner(ref: final NoteRef ref) when kind == 'tie' =>
+        'tie${(across[ref.note] ?? ref.note).value}',
+      _ => signs[d],
+    };
     final b = d.bounds;
     final box = [b.left, b.top - top0, b.right, b.bottom - top0];
     switch (d) {

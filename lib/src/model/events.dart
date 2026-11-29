@@ -294,11 +294,13 @@ sealed class Note {
   /// Identity of this head, unique within the score.
   final NoteId id;
 
-  /// Tied to the head of the same [tone] in the next event of the same
-  /// staff and voice, which may be in the next measure. The tie's end is
-  /// derived, never stored, so it cannot dangle. If no matching head
-  /// follows, the tie is drawn as a short let-ring tie and playback ends the
-  /// note normally.
+  /// Tied to a later head of the same [tone], or of the same sound spelled
+  /// otherwise: the one that starts where this note ends, on its staff, in its
+  /// voice or another; else the next one on its staff, in this measure or the
+  /// one after, held over what comes between; else one that starts where this
+  /// note ends on another staff of the part. The tie's end is derived, never
+  /// stored, so it cannot dangle. If no head matches, the tie is drawn as a
+  /// short let-ring tie and playback ends the note normally.
   final bool tie;
 
   /// A let-ring (laissez vibrer) tie, a short tie after the head that never
