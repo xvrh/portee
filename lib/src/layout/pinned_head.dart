@@ -18,12 +18,14 @@ import 'system_layout.dart';
 /// the view's left edge.
 ///
 /// Each change of clef, key or meter is followed by a head, which a view
-/// pins once its left edge is near enough for the head to reach the
-/// change's sign: a small clef, or a key signature with its naturals.
-/// So the music right of a pinned head reads in the clef and key it prints.
-/// Where a head is narrower than the one before it, the one before may
-/// cover the start of its sign until it takes over. A change that prints no
-/// sign is reached at its bar's left edge, or at its time inside the bar.
+/// pins once its left edge is near enough for that head, or the head before
+/// it when that one is wider, to reach the change's sign: a small clef, or
+/// a key signature with its naturals. So no pinned head covers the sign of
+/// a change after it, and the music right of a pinned head reads in the
+/// clef and key it prints, but where a head narrower than the one before
+/// takes over: there the music up to the sign it follows still reads in the
+/// one before. A change that prints no sign is reached at its bar's left
+/// edge, or at its time inside the bar.
 final class PinnedHead {
   /// Makes a head pinned from [from] to [to].
   const PinnedHead({
@@ -34,9 +36,9 @@ final class PinnedHead {
   });
 
   /// The view's left edge from which this head is pinned, in system space:
-  /// 0 for the first, else where the head, pinned there, reaches the sign
-  /// of the change it follows, or where a later head reaches its own when
-  /// that is further left.
+  /// 0 for the first, else where this head, or the one before it when that
+  /// one is wider, pinned there, reaches the sign of the change this head
+  /// follows.
   final double from;
 
   /// Where the next head is pinned from, or the system's width for the
@@ -48,8 +50,9 @@ final class PinnedHead {
   /// full size and its key as the staff writes it, with no natural for a
   /// key it left. The meter the system starts with comes after them until
   /// the first change of meter, and the meter in force everywhere under
-  /// `EngravingStyle.meterEverySystem`. A system's head draws the same
-  /// glyphs at the same x from its own left edge.
+  /// `EngravingStyle.meterEverySystem`. The clefs and keys stand where a
+  /// system starting at the same point draws them from its own left edge,
+  /// unless that system starts on a key change and prints naturals for it.
   final List<Drawable> drawables;
 
   /// From the head's left edge to the end of its last sign with the gap a
@@ -163,15 +166,16 @@ final class _Heads {
     }
   }
 
-  /// Each head with the left edge it is pinned from, which is where it
-  /// reaches its sign, or further left where a later head reaches its own.
-  /// A head that a later one overtakes so is never pinned.
+  /// Each head with the left edge it is pinned from, which is where it, or
+  /// the head before it when wider, reaches its sign, or further left where
+  /// a later head is pinned from. A head that a later one overtakes so is
+  /// never pinned.
   List<PinnedHead> placed(SystemLayout system) {
     final froms = List<double>.filled(_heads.length, 0);
     var from = double.infinity;
     for (var i = _heads.length - 1; i > 0; i--) {
-      final (:sign, :head) = _heads[i];
-      from = math.min(from, math.max(0, sign - head.width));
+      final reach = math.max(_heads[i].head.width, _heads[i - 1].head.width);
+      from = math.min(from, math.max(0, _heads[i].sign - reach));
       froms[i] = from;
     }
     final pinned = <int>[];

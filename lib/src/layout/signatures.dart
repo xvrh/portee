@@ -172,20 +172,16 @@ BarHeads barHeads(MeasureView view, EngravingStyle style) {
       staffView.part.instrument.writtenKey(previous),
     _ => null,
   };
-  late final changedKeys = [
-    for (final (staff, staffView) in staves.indexed)
-      keySignatureItems(
-        staffView.writtenKey,
-        staffView.clef,
-        staff: staff,
-        cancels: cancelled(staffView),
-        style: style,
+  List<StartStaff> starts({required bool cancel}) => [
+    for (final staffView in staves)
+      (
+        clef: staffView.clef,
+        key: staffView.writtenKey,
+        cancels: cancel ? cancelled(staffView) : null,
       ),
   ];
-  late final meters = [
-    for (final (staff, _) in staves.indexed)
-      meterItems(view.column.meter, staff: staff, style: style),
-  ];
+  late final changedKeys = _keysOf(starts(cancel: true), style);
+  late final meters = _metersOf(view.column.meter, staves.length, style);
   final repeat = view.column.repeatStart ? startRepeatWidth(style) : 0.0;
 
   return BarHeads(
@@ -196,18 +192,10 @@ BarHeads barHeads(MeasureView view, EngravingStyle style) {
         if (view.printsMeter) meters,
       ], repeat: repeat),
     ),
-    system: systemHead(
-      [
-        for (final staffView in staves)
-          (
-            clef: staffView.clef,
-            key: staffView.writtenKey,
-            cancels: keyCourtesy ? null : cancelled(staffView),
-          ),
-      ],
-      meter: view.printsMeter || style.meterEverySystem
-          ? view.column.meter
-          : null,
+    system: _systemHead(
+      [for (final staffView in staves) staffView.clef],
+      keys: keyCourtesy ? _keysOf(starts(cancel: false), style) : changedKeys,
+      meters: view.printsMeter || style.meterEverySystem ? meters : null,
       repeat: repeat,
       style: style,
     ),
@@ -235,27 +223,49 @@ BarHead systemHead(
   required Meter? meter,
   double repeat = 0,
   required EngravingStyle style,
+}) => _systemHead(
+  [for (final start in staves) start.clef],
+  keys: _keysOf(staves, style),
+  meters: meter == null ? null : _metersOf(meter, staves.length, style),
+  repeat: repeat,
+  style: style,
+);
+
+/// A system's head of [clefs], one per staff, then [keys] and [meters]
+/// laid out for them.
+BarHead _systemHead(
+  List<Clef> clefs, {
+  required List<BarHead> keys,
+  required List<BarHead>? meters,
+  required double repeat,
+  required EngravingStyle style,
 }) => _joined([
   [
-    for (final (staff, start) in staves.indexed)
-      _clefHead(start.clef, staff: staff, change: false, style: style),
+    for (final (staff, clef) in clefs.indexed)
+      _clefHead(clef, staff: staff, change: false, style: style),
   ],
-  [
-    for (final (staff, start) in staves.indexed)
-      keySignatureItems(
-        start.key,
-        start.clef,
-        staff: staff,
-        cancels: start.cancels,
-        style: style,
-      ),
-  ],
-  if (meter != null)
-    [
-      for (final (staff, _) in staves.indexed)
-        meterItems(meter, staff: staff, style: style),
-    ],
+  keys,
+  ?meters,
 ], repeat: repeat);
+
+/// The key of each of [staves], placed for its clef, after the naturals it
+/// cancels.
+List<BarHead> _keysOf(List<StartStaff> staves, EngravingStyle style) => [
+  for (final (staff, start) in staves.indexed)
+    keySignatureItems(
+      start.key,
+      start.clef,
+      staff: staff,
+      cancels: start.cancels,
+      style: style,
+    ),
+];
+
+/// [meter] on each of [staves] staves.
+List<BarHead> _metersOf(Meter meter, int staves, EngravingStyle style) => [
+  for (var staff = 0; staff < staves; staff++)
+    meterItems(meter, staff: staff, style: style),
+];
 
 /// The small clefs of [clefs] with their right edges in line, one clef
 /// change gap before the barline. The bar before spaced its content to its

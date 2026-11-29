@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:portee/portee.dart';
 import 'package:portee/src/layout/signatures.dart';
 import 'package:test/test.dart';
@@ -84,18 +86,28 @@ List<GlyphDraw> drawnOf(SystemLayout system, InkRole ink, {Glyph? glyph}) => [
     if (draw.ink == ink && (glyph == null || draw.glyph == glyph)) draw,
 ];
 
-/// The heads pinned on either side of where the head after a change whose
-/// sign starts at [sign] takes over, which is where, pinned, it ends at the
-/// sign.
+/// The heads of system [index] pinned on either side of where the head
+/// after a change whose sign starts at [sign] takes over, which is where
+/// the wider of the two, pinned, ends at the sign.
 ({PinnedHead was, PinnedHead now}) aroundSign(
   SheetLayout layout,
-  double sign,
-) {
-  final now = layout.pinnedHeadIn(0, sign);
-  expect(now.from + now.width, closeTo(sign, 1e-9));
-  final was = layout.pinnedHeadIn(0, now.from - 0.01);
+  double sign, {
+  int index = 0,
+}) {
+  final now = layout.pinnedHeadIn(index, sign);
+  final was = layout.pinnedHeadIn(index, now.from - 0.01);
   expect(was.to, now.from);
+  expect(now.from + math.max(was.width, now.width), closeTo(sign, 1e-9));
   return (was: was, now: now);
+}
+
+/// Every head pinned on system [index] of [layout], left to right.
+List<PinnedHead> headsOf(SheetLayout layout, {int index = 0}) {
+  final heads = [layout.pinnedHeadIn(index, 0)];
+  while (heads.last.to < layout.systemAt(index).width) {
+    heads.add(layout.pinnedHeadIn(index, heads.last.to));
+  }
+  return heads;
 }
 
 void main() {
@@ -183,6 +195,27 @@ void main() {
       );
     });
 
+    test('a wider head before yields where, pinned, it would reach the '
+        'naturals, so none of them is covered', () {
+      final layout = lineOf(
+        after(beatsScore(3, key: const KeySignature(7)), [
+          SetKey(from: barId(1), key: KeySignature.cMajor),
+        ]),
+      );
+      final naturals = drawnOf(
+        layout.systemAt(0),
+        InkRole.keySignature,
+        glyph: Glyph.accidentalNatural,
+      );
+      final sign = naturals.map((draw) => draw.bounds.left).reduce(math.min);
+      final (:was, :now) = aroundSign(layout, sign);
+
+      expect(naturals, hasLength(7));
+      expect(was.width, greaterThan(now.width));
+      expect(was.to + was.width, closeTo(sign, 1e-9));
+      expect(printed(now), [Glyph.gClef, Glyph.timeSig4, Glyph.timeSig4]);
+    });
+
     test('the head\'s clef and key are those a system starting at the new '
         'key draws, at the same x from its head\'s left edge', () {
       final sheet = sheetOf(
@@ -255,6 +288,146 @@ void main() {
       expect(printed(now).first, Glyph.cClef);
       expect(identical(layout.pinnedHeadIn(0, system.width), now), isTrue);
     });
+  });
+
+  test('a clef that changes and changes back gives a head for each', () {
+    final layout = lineOf(
+      after(beatsScore(4), [
+        for (final (bar, clef) in const [(1, Clef.bass), (2, Clef.treble)])
+          SetClef(
+            staff: staffId(0),
+            at: ScorePoint(barId(bar), Moment.zero),
+            clef: clef,
+          ),
+      ]),
+    );
+
+    expect(
+      [for (final head in headsOf(layout)) printed(head).first],
+      [
+        Glyph.gClef,
+        Glyph.fClef,
+        Glyph.gClef,
+      ],
+    );
+  });
+
+  test('a clef, key and meter changing at one barline end in one head of '
+      'all three, and no head covers the sign of a change it does not '
+      'show', () {
+    final layout = lineOf(
+      after(beatsScore(3, key: const KeySignature(1)), [
+        SetClef(
+          staff: staffId(0),
+          at: ScorePoint(barId(1), Moment.zero),
+          clef: Clef.bass,
+        ),
+        SetKey(from: barId(1), key: const KeySignature(-3)),
+        SetMeter(from: barId(1), meter: Meter.threeFour),
+      ]),
+    );
+    final heads = headsOf(layout);
+    final signs = <SignatureKind, double>{};
+    for (final PlacedSignature(:signature, :bounds)
+        in layout.systemAt(0).signatures) {
+      if (signature.at.measure == barId(1)) {
+        signs.update(
+          signature.kind,
+          (left) => math.min(left, bounds.left),
+          ifAbsent: () => bounds.left,
+        );
+      }
+    }
+    bool shows(PinnedHead head, SignatureKind kind) => switch (kind) {
+      SignatureKind.clef => printed(head).first == Glyph.fClef,
+      SignatureKind.key => printed(head).contains(Glyph.accidentalFlat),
+      SignatureKind.meter => !printed(head).contains(Glyph.timeSig4),
+      SignatureKind.tempo => true,
+    };
+
+    expect(
+      signs.keys,
+      unorderedEquals(const [
+        SignatureKind.clef,
+        SignatureKind.key,
+        SignatureKind.meter,
+      ]),
+    );
+    expect(printed(heads.first), [
+      Glyph.gClef,
+      Glyph.accidentalSharp,
+      Glyph.timeSig4,
+      Glyph.timeSig4,
+    ]);
+    expect(printed(heads.last), [
+      Glyph.fClef,
+      for (var i = 0; i < 3; i++) Glyph.accidentalFlat,
+    ]);
+    for (final head in heads) {
+      for (final MapEntry(key: kind, value: left) in signs.entries) {
+        if (!shows(head, kind)) {
+          expect(
+            head.to + head.width,
+            lessThanOrEqualTo(left + 1e-9),
+            reason: '${printed(head)} over the $kind',
+          );
+        }
+      }
+    }
+  });
+
+  test('on a later system of a sheet, the head starts as that system does '
+      'and changes at its signs', () {
+    final sheet = sheetOf(
+      after(beatsScore(4), [
+        SetBreak(barId(2), LayoutBreak.system),
+        SetClef(
+          staff: staffId(0),
+          at: ScorePoint(barId(3), Moment.zero),
+          clef: Clef.bass,
+        ),
+      ]),
+    );
+    final system = sheet.systemAt(1);
+    final small = drawnOf(system, InkRole.clef, glyph: Glyph.fClefChange);
+    final (:was, :now) = aroundSign(
+      sheet,
+      small.single.bounds.left,
+      index: 1,
+    );
+
+    expect(sheet.systemCount, 2);
+    expect(identical(sheet.pinnedHeadIn(1, 0), was), isTrue);
+    expect(
+      placesOf(system, glyphsOf(was.drawables)),
+      placesOf(system, systemHeadOf(system)),
+    );
+    expect(printed(now), [Glyph.fClef]);
+  });
+
+  test('a clef change on a hidden part changes no head', () {
+    final score = beatsScore(
+      2,
+      clefs: const [Clef.treble, Clef.treble],
+      instruments: const [piano, piano],
+    );
+    final hiddenStaff = score.parts.last.staves.single.id;
+    final layout = lineOf(
+      after(score, [
+        SetPartHidden(score.parts.last.id, hidden: true),
+        SetClef(
+          staff: hiddenStaff,
+          at: ScorePoint(barId(1), Moment.zero),
+          clef: Clef.bass,
+        ),
+      ]),
+    );
+
+    expect(headsOf(layout), hasLength(1));
+    expect(
+      headsOf(layout).single.drawables.map((draw) => draw.staff).toSet(),
+      {score.parts.first.staves.single.id},
+    );
   });
 
   group('the meter', () {
@@ -346,6 +519,39 @@ void main() {
       expect(
         placesOf(system, glyphsOf(head.drawables)),
         placesOf(system, systemHeadOf(system)),
+      );
+    });
+
+    test('clef changes inside a bar at two times on two staves give a head '
+        'for each, in time order', () {
+      final layout = lineOf(
+        after(score, [
+          SetClef(
+            staff: upper,
+            at: ScorePoint(score.measures[1].id, at(1, 4)),
+            clef: Clef.bass,
+          ),
+          SetClef(
+            staff: lower,
+            at: ScorePoint(score.measures[1].id, at(3, 4)),
+            clef: Clef.treble,
+          ),
+        ]),
+      );
+
+      expect(
+        [
+          for (final head in headsOf(layout))
+            [
+              printed(head, staff: upper).first,
+              printed(head, staff: lower).first,
+            ],
+        ],
+        [
+          [Glyph.gClef, Glyph.fClef],
+          [Glyph.fClef, Glyph.fClef],
+          [Glyph.fClef, Glyph.gClef],
+        ],
       );
     });
 
