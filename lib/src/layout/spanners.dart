@@ -158,6 +158,25 @@ final class TieArriving extends TieEnd {
   int get hashCode => Object.hash(note, to, owner, side);
 }
 
+/// The end of a tie from another staff of this bar: a stub before its head.
+final class TieInto extends TieEnd {
+  /// Makes the stub into a head.
+  const TieInto({required this.to, required super.owner, required super.side});
+
+  /// Where the stub ends, beside its head.
+  final BarAnchor to;
+
+  @override
+  bool operator ==(Object other) =>
+      other is TieInto &&
+      other.to == to &&
+      other.owner == owner &&
+      other.side == side;
+
+  @override
+  int get hashCode => Object.hash(to, owner, side);
+}
+
 /// No head to land on, which is a let-ring tie of [letRingLength].
 final class TieOpen extends TieEnd {
   /// Makes a let-ring tie.
@@ -182,17 +201,24 @@ final class TieOpen extends TieEnd {
 }
 
 /// The tie ends of one staff of a bar, from `StaffView.ties` and
-/// `StaffView.tiedIn`. Each anchor is the head's edge at its vertical
-/// middle, a little outside it. Each end reserves [tieRise] in [skyline]
-/// from its head to the bar's edge, or between its two heads. [left] is the
-/// bar's content start in bar space, where an arriving half tie begins.
+/// `StaffView.tiedIn`. Each anchor is at the head's vertical middle, a little
+/// outside the head, or outside the accidental of a head a tie lands on. A
+/// tie's end may be on another staff of the part. Each end reserves [tieRise]
+/// in the skyline of its staff from its head to the bar's edge, or between
+/// its two heads; a tie to another staff is a let-ring length of tie at each
+/// head. [left] is the bar's content start in bar space, where an arriving
+/// half tie begins.
+///
+/// The ties of grace notes that stay at their principal are drawn with them
+/// (`graceItems`).
 List<TieEnd> tieEnds(
   StaffView view,
   Map<EventId, PlacedChord> chords,
-  Skyline skyline, {
+  List<Skyline> skylines, {
   required int staff,
   required List<double> xs,
   required double left,
+  required EngravingStyle style,
 }) {
   if (view.ties.isEmpty && view.tiedIn.isEmpty) {
     return const [];
@@ -200,8 +226,8 @@ List<TieEnd> tieEnds(
   final holders = _holders(view, chords);
 
   double x(BarAnchor anchor) => xs[anchor.slice] + anchor.dx;
-  void reserve(double x0, double x1, double y, Side side) {
-    skyline.reserve(
+  void reserve(double x0, double x1, double y, Side side, {int? on}) {
+    skylines[on ?? staff].reserve(
       side,
       x0,
       x1,
@@ -212,10 +238,18 @@ List<TieEnd> tieEnds(
 
   final ends = <TieEnd>[];
   for (final tie in view.ties) {
-    final placed = holders[tie.from]!;
-    final side = _tieSide(placed.plan, tie.from);
-    final owner = ElementOwner(NoteRef(placed.plan.timed.ref, tie.from));
-    final from = _tieAnchor(placed, tie.from, staff: staff, leaving: true);
+    final start = _tieStart(
+      tie,
+      holders,
+      view,
+      chords,
+      staff: staff,
+      style: style,
+    );
+    if (start == null) {
+      continue;
+    }
+    final (:from, :side, :owner) = start;
     if (_letsRing(tie, chords)) {
       ends.add(TieOpen(from: from, owner: owner, side: side));
       reserve(x(from), x(from) + letRingLength, from.dy, side);
@@ -229,12 +263,22 @@ List<TieEnd> tieEnds(
       reserve(x(from), xs.last, from.dy, side);
       continue;
     }
+    final placed = chords[target.event.id]!;
     final to = _tieAnchor(
-      chords[target.event.id]!,
+      placed,
       target.note,
-      staff: staff,
+      staff: placed.staff,
       leaving: false,
     );
+    if (to.staff != staff) {
+      final landing = ElementOwner(NoteRef(target.event, target.note));
+      ends
+        ..add(TieOpen(from: from, owner: owner, side: side))
+        ..add(TieInto(to: to, owner: landing, side: side));
+      reserve(x(from), x(from) + letRingLength, from.dy, side);
+      reserve(x(to) - letRingLength, x(to), to.dy, side, on: to.staff);
+      continue;
+    }
     ends.add(TieWithin(from: from, to: to, owner: owner, side: side));
     final y = switch (side) {
       Side.above => math.min(from.dy, to.dy),
@@ -260,7 +304,53 @@ List<TieEnd> tieEnds(
   return ends;
 }
 
-/// The slice and right reach of every let-ring tie of [view]. The stub is
+/// Where [tie] leaves its head, the side it curves to and its owner, or null
+/// for the tie of a grace note that its principal draws.
+({BarAnchor from, Side side, Owner owner})? _tieStart(
+  TieView tie,
+  Map<NoteId, PlacedChord> holders,
+  StaffView view,
+  Map<EventId, PlacedChord> chords, {
+  required int staff,
+  required EngravingStyle style,
+}) {
+  if (holders[tie.from] case final placed?) {
+    return (
+      from: _tieAnchor(placed, tie.from, staff: staff, leaving: true),
+      side: _tieSide(placed.plan, tie.from),
+      owner: ElementOwner(NoteRef(placed.plan.timed.ref, tie.from)),
+    );
+  }
+  for (final voice in view.voices) {
+    for (final timed in voice.events) {
+      final placed = chords[timed.event.id];
+      for (final grace in placed?.plan.graces ?? const <GracePlan>[]) {
+        final head = grace.headBoxes[tie.from];
+        if (head == null) {
+          continue;
+        }
+        final to = tie.to;
+        if (to == null || to.event == timed.ref) {
+          return null;
+        }
+        return (
+          from: (
+            slice: placed!.slice,
+            dx: grace.x + head.right + _tieGap * style.graceScale,
+            staff: staff,
+            dy: _middle(head),
+          ),
+          side: Side.below,
+          owner: ElementOwner(NoteRef(timed.ref, tie.from)),
+        );
+      }
+    }
+  }
+  return null;
+}
+
+/// The slice and right reach of every tie of [view] that is a stub after its
+/// head: a let-ring tie, and a tie to another staff in this bar. The stub is
 /// content to the right of its chord, like a dot or a flag, so spacing makes
 /// room for it before the next slice.
 List<({int slice, double right})> letRingReach(
@@ -273,8 +363,8 @@ List<({int slice, double right})> letRingReach(
   final holders = _holders(view, chords);
   return [
     for (final tie in view.ties)
-      if (_letsRing(tie, chords))
-        if (holders[tie.from] case final placed?)
+      if (holders[tie.from] case final placed?)
+        if (_letsRing(tie, chords) || _crossesStaff(tie, placed, chords))
           (
             slice: placed.slice,
             right:
@@ -383,6 +473,17 @@ bool _letsRing(TieView tie, Map<EventId, PlacedChord> chords) =>
       final target => !tie.crossesBarline && !_holds(chords, target),
     };
 
+/// Whether [tie], from [placed], ends in this bar on another staff.
+bool _crossesStaff(
+  TieView tie,
+  PlacedChord placed,
+  Map<EventId, PlacedChord> chords,
+) => switch (tie.to) {
+  final target? when !tie.crossesBarline =>
+    chords[target.event.id]?.staff != placed.staff,
+  _ => false,
+};
+
 /// The chord of [view] holding each note.
 Map<NoteId, PlacedChord> _holders(
   StaffView view,
@@ -417,7 +518,9 @@ BarAnchor _tieAnchor(
   final head = placed.plan.headBoxes[note]!;
   return (
     slice: placed.slice,
-    dx: leaving ? head.right + _tieGap : head.left - _tieGap,
+    dx: leaving
+        ? head.right + _tieGap
+        : (placed.plan.accidentalLeftOf(note) ?? head.left) - _tieGap,
     staff: staff,
     dy: (head.top + head.bottom) / 2,
   );
@@ -466,7 +569,8 @@ List<Drawable> placeTies(
 }
 
 /// Where [end], of the bar at [index], draws its curve and on which staff,
-/// or null when the bar before drew it.
+/// or null when the bar before drew it. A tie to another staff is a stub at
+/// each of its heads.
 ({SpPoint from, SpPoint to, int staff})? _tieRun(
   List<Framed<List<TieEnd>>> bars,
   int index,
@@ -476,6 +580,19 @@ List<Drawable> placeTies(
   double inset,
 ) {
   final frame = bars[index].frame;
+  ({SpPoint from, SpPoint to, int staff}) after(BarAnchor from) {
+    final start = frame.at(from);
+    final stop = SpPoint(start.x + letRingLength, start.y);
+    return (from: start, to: stop, staff: from.staff);
+  }
+
+  // It may reach back over the barline, as the tie it stands for does.
+  ({SpPoint from, SpPoint to, int staff}) before(BarAnchor to) {
+    final stop = frame.at(to);
+    final x = math.max(left + inset, stop.x - letRingLength);
+    return (from: SpPoint(x, stop.y), to: stop, staff: to.staff);
+  }
+
   switch (end) {
     case TieWithin(:final from, :final to):
       return (from: frame.at(from), to: frame.at(to), staff: from.staff);
@@ -490,6 +607,9 @@ List<Drawable> placeTies(
             .whereType<TieArriving>()
             .where((end) => end.note == to)
             .firstOrNull;
+        if (arriving != null && arriving.to.staff != from.staff) {
+          return after(from);
+        }
         if (arriving != null) {
           stop = nextFrame.at(arriving.to);
         }
@@ -498,12 +618,16 @@ List<Drawable> placeTies(
     case TieArriving(:final to) when index == 0:
       final stop = frame.at(to);
       return (from: SpPoint(left + inset, stop.y), to: stop, staff: to.staff);
-    case TieArriving():
-      return null;
+    case TieArriving(:final note, :final to):
+      // The bar before drew the whole tie, unless it came from another staff.
+      final across = bars[index - 1].of.whereType<TieLeaving>().any(
+        (end) => end.to == note && end.from.staff != to.staff,
+      );
+      return across ? before(to) : null;
+    case TieInto(:final to):
+      return before(to);
     case TieOpen(:final from):
-      final start = frame.at(from);
-      final stop = SpPoint(start.x + letRingLength, start.y);
-      return (from: start, to: stop, staff: from.staff);
+      return after(from);
   }
 }
 

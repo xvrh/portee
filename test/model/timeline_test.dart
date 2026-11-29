@@ -3,6 +3,7 @@ import 'dart:math' show log;
 import 'package:portee/portee.dart';
 import 'package:test/test.dart';
 
+import '../layout/support/bars.dart' show graceOf;
 import '../support/build.dart';
 import 'support.dart';
 
@@ -612,8 +613,8 @@ void main() {
       ]);
     });
 
-    test('a tie lands on its tone in another voice of its staff, and never '
-        'in another staff', () {
+    test('a tie lands on its tone in another voice of its staff before one of '
+        'another staff', () {
       var score = blankScore(parts: const [piano], bars: 1);
       score = fill(score, 0, [
         chordOf(1, 'C4', tie: true),
@@ -634,29 +635,132 @@ void main() {
       expect([for (final n in notes(compiled(score))) n.$4], [1, 6]);
     });
 
-    test('a tie that meets a gap, a rest or another pitch lets go', () {
-      var score = barsHolding([
+    test('a tie with no head of its pitch to come lets go', () {
+      final score = barsHolding([
         [
           chordOf(1, 'E4', tie: true),
           rest(2, NoteValue.quarter),
-          chordOf(3, 'E4', tie: true),
+          chordOf(3, 'C4', tie: true),
           quarters(4, 'F4'),
         ],
       ]);
-      score = fill(score, 0, [
-        chordOf(5, 'C4', tie: true),
-        Gap(len(1, 4)),
-        halves(6, 'C4'),
-      ], slot: VoiceSlot.two);
 
       expect(notes(compiled(score)), [
         (0.0, 0.6, 64, 1),
-        (0.0, 0.6, 60, 5),
-        (1.2, 0.6, 64, 3),
-        (1.2, 1.2, 60, 6),
+        (1.2, 0.6, 60, 3),
         (1.8, 0.6, 65, 4),
       ]);
     });
+
+    test('a tie held over other notes is one attack through them', () {
+      final score = barsHolding([
+        [
+          rest(1, NoteValue.half),
+          chordOf(2, 'E4', tie: true),
+          chordOf(3, 'G4', tie: true),
+        ],
+        [wholes(4, 'E4 G4')],
+      ]);
+
+      expect(notes(compiled(score)), [(1.2, 3.6, 64, 2), (1.8, 3.0, 67, 3)]);
+    });
+
+    test('a grace note tied into its principal is struck once, through it', () {
+      final score = barsHolding([
+        [
+          chordOf(
+            1,
+            'C4',
+            value: NoteValue.whole,
+            graces: [graceOf(90, 'C4', tie: true)],
+          ),
+        ],
+      ]);
+
+      final attack = compiled(score).attacks.single;
+
+      expect(attack.note.note, const NoteId(900));
+      expect(attack.tied.single.note, const NoteId(10));
+      expect(attack.duration, Fraction(4));
+    });
+
+    test('a tie into a note that grace notes lead to holds through it', () {
+      final score = barsHolding([
+        [
+          halves(1, 'C4', tie: true),
+          chordOf(
+            2,
+            'C4',
+            value: NoteValue.half,
+            graces: [graceOf(90, 'D4')],
+          ),
+        ],
+      ]);
+
+      expect(
+        [for (final a in compiled(score).attacks) (a.key, a.duration)],
+        [(60, Fraction(4)), (62, Fraction(1, 16))],
+      );
+    });
+
+    test('a tie with no head of its pitch on its staff holds into another '
+        'staff of its part, whichever staff is first', () {
+      var score = blankScore(parts: const [piano], bars: 1);
+      score = fill(score, 0, [
+        rest(1, NoteValue.half),
+        halves(2, 'C4'),
+      ]);
+      score = fill(score, 0, [
+        halves(3, 'C4', tie: true),
+        rest(4, NoteValue.half),
+      ], staff: 1);
+
+      final attack = compiled(score).attacks.single;
+
+      expect(attack.note.note, const NoteId(30));
+      expect(attack.tied.single.note, const NoteId(20));
+      expect(attack.duration, Fraction(4));
+    });
+
+    test(
+      'across a jump, a tie lands only on what opens the bar played next',
+      () {
+        final score = changeBar(
+          barsHolding([
+            [
+              rest(1, NoteValue.half),
+              quarters(2, 'C4'),
+              rest(3, NoteValue.quarter),
+            ],
+            [
+              rest(4, NoteValue.half),
+              rest(5, NoteValue.quarter),
+              chordOf(6, 'C4', tie: true),
+            ],
+            [
+              rest(7, NoteValue.quarter),
+              quarters(8, 'C4'),
+              rest(9, NoteValue.half),
+            ],
+          ]),
+          1,
+          repeatEnd(),
+        );
+
+        expect(
+          [
+            for (final a in compiled(score).attacks)
+              (a.onset, a.duration, source(a)),
+          ],
+          [
+            (Fraction(2), Fraction(1), 2),
+            (Fraction(7), Fraction(1), 6),
+            (Fraction(10), Fraction(1), 2),
+            (Fraction(15), Fraction(3), 6),
+          ],
+        );
+      },
+    );
 
     test('a tie across a barline lands on the bar played next', () {
       final score = changeBar(

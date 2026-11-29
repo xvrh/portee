@@ -1,5 +1,7 @@
 {
-"warnings": [],
+"warnings": [
+"/score-partwise/part/measure[1]/note[6]: a tie ends on no note; left out"
+],
 "size": [
 1,
 81.954,

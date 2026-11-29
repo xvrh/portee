@@ -404,6 +404,7 @@ BarLayout layoutBar(
                 placed.plan,
                 slice: placed.slice,
                 staff: staff,
+                ties: staffView.ties,
                 style: style,
               ),
             );
@@ -437,10 +438,11 @@ BarLayout layoutBar(
       ...tieEnds(
         staffView,
         chords,
-        skylines[staff],
+        skylines,
         staff: staff,
         xs: xs,
         left: -lead,
+        style: style,
       ),
   ];
   final tuplets = <TupletStub>[];
@@ -588,7 +590,7 @@ List<SliceReach> _tieReach(List<TieEnd> ties, int count) {
         hold(to);
       case TieLeaving(:final from) || TieOpen(:final from):
         hold(from);
-      case TieArriving(:final to):
+      case TieArriving(:final to) || TieInto(:final to):
         hold(to);
     }
   }

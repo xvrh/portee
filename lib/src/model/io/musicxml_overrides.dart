@@ -4,13 +4,13 @@ library;
 
 import '../beaming.dart';
 import '../events.dart';
-import '../measure.dart';
 import '../measure_view.dart';
 import '../refs.dart';
 import '../score.dart';
 import '../seq.dart';
 import '../time.dart';
 import '../views.dart';
+import 'musicxml_rebuild.dart';
 import 'musicxml_records.dart';
 
 /// [score] with the accidental requests and beam modes that make its views
@@ -29,7 +29,7 @@ Score withOverrides(Score score, DocumentRecord document) {
       foldAccidentals(
         accidentalHeads([for (final voice in staff.voices) voice.events]),
         staff.writtenPitches,
-        staff.tiedIn.toSet(),
+        {...staff.tiedIn}.difference(staff.respelledIn),
         staff.writtenKey,
         request: (note, {required autoPrints}) {
           final request = _request(document, note.id, autoPrints: autoPrints);
@@ -50,59 +50,17 @@ Score withOverrides(Score score, DocumentRecord document) {
     return score;
   }
 
-  Seq<Note> notes(Seq<Note> notes) => Seq([
-    for (final note in notes)
-      switch (note) {
-        PitchedNote(:final id) => note.copyWith(accidental: accidentals[id]),
-        DrumNote() => note,
-      },
-  ]);
-  Content content(Content item) => switch (item) {
-    ChordEvent() => item.copyWith(
-      beam: beams[item.id],
-      notes: notes(item.notes),
-      graces: Seq([
-        for (final grace in item.graces)
-          GraceChord(
-            id: grace.id,
-            kind: grace.kind,
-            value: grace.value,
-            notes: notes(grace.notes),
-            slurred: grace.slurred,
-          ),
-      ]),
-    ),
-    RestEvent() || MeasureRest() => item,
-    Tuplet() => Tuplet(
-      id: item.id,
-      ratio: item.ratio,
-      unit: item.unit,
-      members: Seq(item.members.map(content)),
-      bracket: item.bracket,
-    ),
+  Note requested(Note note) => switch (note) {
+    PitchedNote(:final id) => note.copyWith(accidental: accidentals[id]),
+    DrumNote() => note,
   };
   return score.copyWith(
     measures: Seq([
       for (final column in score.measures)
-        column.copyWith(
-          staves: Seq([
-            for (final staff in column.staves)
-              staff.copyWith(
-                voices: Seq([
-                  for (final voice in staff.voices)
-                    Voice(
-                      slot: voice.slot,
-                      items: Seq([
-                        for (final item in voice.items)
-                          switch (item) {
-                            Gap() => item,
-                            Content() => content(item),
-                          },
-                      ]),
-                    ),
-                ]),
-              ),
-          ]),
+        withChords(
+          column,
+          (chord) =>
+              withNotes(chord.copyWith(beam: beams[chord.id]), requested),
         ),
     ]),
   );

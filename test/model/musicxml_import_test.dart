@@ -2925,6 +2925,165 @@ void main() {
       });
     });
 
+    group('a tie that does not join two neighbours', () {
+      const start = '<tie type="start"/>';
+      const stop = '<tie type="stop"/>';
+      const lost = 'a tie ends on no note; left out';
+
+      String grace(String pitch, String more) =>
+          '<note><grace/>${_pitchOf(pitch)}$more<type>eighth</type></note>';
+
+      /// Expects [xml] to play [attacks], each a MIDI key and the quarters
+      /// it holds, and to import with [warnings].
+      void reads(
+        String xml,
+        List<(int, int)> attacks, {
+        List<String> warnings = const [],
+      }) {
+        final read = importMusicXml(xml);
+
+        expect(
+          [for (final a in Timeline(read.score).attacks) (a.key, a.duration)],
+          [for (final (key, quarters) in attacks) (key, Fraction(quarters))],
+        );
+        expect([for (final w in read.warnings) w.message], warnings);
+      }
+
+      test('holds a grace note into its main note', () {
+        final xml = flute([
+          [opening(), grace('E4', start), note('E4', 16, 'whole', stop)],
+        ]);
+
+        reads(xml, [(64, 4)]);
+      });
+
+      test('holds a note over the notes between', () {
+        final xml = flute([
+          [
+            opening(),
+            note('E4', 4, 'quarter', start),
+            note('A4', 4, 'quarter'),
+            note('E4', 4, 'quarter', stop),
+            note('G4', 4, 'quarter'),
+          ],
+        ]);
+
+        reads(xml, [(64, 3), (69, 1), (67, 1)]);
+      });
+
+      test('holds a broken chord into its chord', () {
+        final xml = flute([
+          [
+            opening(),
+            note('rest', 8, 'half'),
+            note('E4', 4, 'quarter', start),
+            note('G4', 4, 'quarter', start),
+          ],
+          [
+            note('E4', 16, 'whole', stop),
+            note('G4', 16, 'whole', '<chord/>$stop'),
+          ],
+        ]);
+
+        reads(xml, [(64, 6), (67, 5)]);
+      });
+
+      test(
+        'holds a note into a voice the next bar draws on the other staff',
+        () {
+          final xml = keyboard([
+            [
+              grand,
+              note('rest', 12, 'half', '<dot/><voice>2</voice>'),
+              note('A3', 4, 'quarter', '$start<voice>2</voice>'),
+            ],
+            [
+              note('A3', 4, 'quarter', '$stop<voice>2</voice><staff>1</staff>'),
+              for (final pitch in ['C3', 'E3', 'G3'])
+                note(pitch, 4, 'quarter', '<voice>2</voice><staff>2</staff>'),
+            ],
+          ]);
+
+          final (:score, :warnings) = importMusicXml(xml);
+
+          expect(Timeline(score).attacks.first.duration, Fraction(2));
+          expect(
+            [for (final warning in warnings) warning.message],
+            [contains('crosses staves')],
+          );
+        },
+      );
+
+      test('holds a note over a gap in its voice', () {
+        final xml = flute([
+          [
+            opening(),
+            note('E4', 4, 'quarter', '$start<voice>2</voice>'),
+            forward(4, '<voice>2</voice>'),
+            note('E4', 8, 'half', '$stop<voice>2</voice>'),
+          ],
+        ]);
+
+        reads(xml, [(64, 4)]);
+      });
+
+      test('holds a note into the same sound spelled otherwise', () {
+        final xml = flute([
+          [
+            opening(),
+            note('G#4', 8, 'half', start),
+            note('Ab4', 8, 'half', stop),
+          ],
+        ]);
+
+        reads(xml, [(68, 4)]);
+      });
+
+      test('reads a tied mark that continues as one that stops and starts', () {
+        String tied(String type) =>
+            '<notations><tied type="$type"/></notations>';
+        final xml = flute([
+          [
+            opening(),
+            note('E4', 4, 'quarter', tied('start')),
+            note('A4', 4, 'quarter'),
+            note('E4', 4, 'quarter', tied('continue')),
+            note('E4', 4, 'quarter', tied('stop')),
+          ],
+        ]);
+
+        reads(xml, [(64, 4), (69, 1)]);
+      });
+
+      test('leaves out a tie that ends on no note, and says so', () {
+        final xml = flute([
+          [
+            opening(),
+            note('E4', 8, 'half', start),
+            note('F4', 8, 'half'),
+          ],
+        ]);
+
+        reads(xml, [(64, 2), (65, 2)], warnings: [lost]);
+      });
+
+      test(
+        'leaves out a tie whose only later note of its pitch stops none',
+        () {
+          final xml = flute([
+            [
+              opening(),
+              note('E4', 4, 'quarter', start),
+              note('A4', 4, 'quarter'),
+              note('E4', 8, 'half'),
+            ],
+          ]);
+
+          reads(xml, [(64, 1), (69, 1), (64, 2)], warnings: [lost]);
+        },
+      );
+    });
+
     group('a let-ring tie before a note of its pitch', () {
       const letRing = '<notations><tied type="let-ring"/></notations>';
 

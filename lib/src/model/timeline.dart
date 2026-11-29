@@ -10,12 +10,12 @@ import 'dart:math';
 import 'events.dart';
 import 'measure.dart';
 import 'measure_repeats.dart';
-import 'pitch.dart';
 import 'refs.dart';
 import 'rules.dart';
 import 'score.dart';
 import 'seq.dart';
 import 'stable_sort.dart';
+import 'ties.dart';
 import 'time.dart';
 import 'views.dart';
 import 'voice_walk.dart';
@@ -228,32 +228,27 @@ final class _Bar {
   double wholesAt(double seconds) => clock.wholesAt(seconds - played.start);
 }
 
-/// A tie from one voice waits under its staff, voice and tone.
-typedef _TieLane = (StaffId, VoiceSlot, Tone);
-
-/// Where a tie goes on: the played bar's index and the offset in it.
-typedef _Onward = (int, Moment);
-
 /// One unrolling of a score, bar by played bar.
 final class _Unrolling {
   _Unrolling(this.score)
     : signs = _Signs(score),
       time = _BarStarts(score),
-      instruments = {
+      parts = {
         for (final part in score.parts)
-          for (final staff in part.staves) staff.id: part.instrument,
+          for (final staff in part.staves) staff.id: part,
       };
 
   final Score score;
   final _Signs signs;
   final _BarStarts time;
-  final Map<StaffId, Instrument> instruments;
+  final Map<StaffId, Part> parts;
   late final _TempoMap tempo = _TempoMap(score, time);
   final List<_Bar> bars = [];
   final List<_Sounding> sounding = [];
 
-  /// The tie waiting in each lane, with the note it holds on and where.
-  final Map<_TieLane, (_Sounding, _Onward)> ties = {};
+  /// The note a tie holds on into a later bar, by that bar's index among the
+  /// played ones and the note the tie lands on there.
+  final Map<(int, NoteId), _Sounding> held = {};
 
   Timeline run() {
     var onset = Fraction.zero;
@@ -261,13 +256,16 @@ final class _Unrolling {
     for (final (:index, :pass) in _playOrder(score.measures)) {
       final bar = _bar(index, pass, onset, seconds);
       bars.add(bar);
-      _strike(bar);
       onset += bar.column.length.wholeNotes;
       seconds = bar.played.end;
     }
+    for (final (k, bar) in bars.indexed) {
+      _strike(bar, bars.elementAtOrNull(k + 1));
+    }
     return Timeline._(
       stableSorted([
-        for (final note in sounding) note.attack(),
+        for (final note in sounding)
+          if (!note.absorbed) note.attack(),
       ], (a, b) => a.onset.compareTo(b.onset)),
       bars,
       seconds,
@@ -298,94 +296,59 @@ final class _Unrolling {
       column,
       clock,
       events,
-      _inTimeOrder(chords),
+      chords,
     );
   }
 
-  /// Strikes what [bar] plays, holding on the notes a tie reaches.
-  void _strike(_Bar bar) {
+  /// Strikes what [bar] plays, holding on the notes a tie reaches. [next] is
+  /// the bar played after it.
+  void _strike(_Bar bar, _Bar? next) {
     final k = bar.played.index;
-    _landAcrossVoices(
-      ties,
-      (tie) => tie.$2,
-      (k, Moment.zero),
-      (staff, voice, tone, tiedInVoice) =>
-          _landing(bar, staff, voice, tone, Moment.zero, tiedInVoice),
-    );
+    final struck = <NoteId, _Sounding>{};
+    final at = <NoteId, Moment>{};
     for (final chord in bar.chords) {
-      final TimedEvent(:voice, ref: EventRef(:staff)) = chord.timed;
+      final instrument = parts[chord.timed.ref.staff]!.instrument;
       for (final strike in _strikes(chord, bar.column)) {
         final (:note, :ref, :onset, :length) = strike;
         final end = onset + length;
-        final lane = (staff, voice, note.tone);
-        final _Sounding held;
-        if (ties[lane] case (final waiting, final at) when at == (k, onset)) {
-          ties.remove(lane);
-          held = waiting..holdOn(ref, bar, onset, end);
+        var holding = held.remove((k, note.id));
+        if (holding == null) {
+          final (key, cents) = _key(note, instrument);
+          holding = _Sounding(ref, bar, onset, end, key, cents);
+          sounding.add(holding);
         } else {
-          final (key, cents) = _key(note, instruments[staff]!);
-          held = _Sounding(ref, bar, onset, end, key, cents);
-          sounding.add(held);
+          holding.holdOn(ref, bar, end);
         }
-        if (note.tie) {
-          final on = end == Moment.zero + bar.column.length
-              ? (k + 1, Moment.zero)
-              : (k, end);
-          final into = on.$1 == k
-              ? _landing(
-                  bar,
-                  staff,
-                  voice,
-                  note.tone,
-                  end,
-                  (slot) => _tiesAt(bar, staff, slot, note.tone, end),
-                )
-              : voice;
-          ties[(staff, into, note.tone)] = (held, on);
+        struck[note.id] = holding;
+        at[note.id] = onset;
+      }
+    }
+    // A chain of ties is joined from its first note on.
+    for (final link in stableSorted(
+      _links(bar, next),
+      (a, b) => at[a.from.note]!.compareTo(at[b.from.note]!),
+    )) {
+      final from = struck[link.from.note]!;
+      if (link.to case final to?) {
+        if (link.crosses) {
+          held[(k + 1, to.note)] = from;
+        } else if (struck[to.note] case final target?
+            when target != from && target.note.note == to.note) {
+          from.absorb(target);
+          struck[to.note] = from;
         }
       }
     }
   }
 
-  /// The voice of [staff] whose head of [tone] at [at] of [bar] a tie from
-  /// [voice] lands on ([tieLanding]), or [voice] when none is.
-  /// [tiedInVoice] says whether a voice's own tie lands on its head.
-  VoiceSlot _landing(
-    _Bar bar,
-    StaffId staff,
-    VoiceSlot voice,
-    Tone tone,
-    Moment at,
-    bool Function(VoiceSlot slot) tiedInVoice,
-  ) =>
-      tieLanding(voice, [
-        for (final chord in bar.chords)
-          if (chord.timed
-              case TimedEvent(
-                :final onset,
-                voice: final slot,
-                ref: EventRef(staff: final on),
-              )
-              when on == staff &&
-                  onset == at &&
-                  headOfTone(chord.event, tone) != null)
-            (slot: slot, head: slot, tiedInVoice: tiedInVoice(slot)),
-      ]) ??
-      voice;
-
-  /// Whether a chord of [slot] that ends at [at] ties [tone] on.
-  bool _tiesAt(
-    _Bar bar,
-    StaffId staff,
-    VoiceSlot slot,
-    Tone tone,
-    Moment at,
-  ) => bar.chords.any(
-    (chord) =>
-        chord.timed.ref.staff == staff &&
-        chord.timed.voice == slot &&
-        chord.timed.onset + chord.timed.duration == at &&
-        (headOfTone(chord.event, tone)?.tie ?? false),
+  List<TieLink> _links(_Bar bar, _Bar? next) => tieLinks(
+    [for (final chord in bar.chords) chord.timed],
+    bar.column.length,
+    next: next == null ? const [] : next.chords.map((chord) => chord.timed),
+    samePart: (a, b) => parts[a] == parts[b],
+    jumps:
+        next != null &&
+        score.indexOf(next.column.id) != score.indexOf(bar.column.id) + 1,
   );
 }
 
@@ -405,68 +368,4 @@ int _partition(int length, bool Function(int i) reached) {
     }
   }
   return low;
-}
-
-/// [chords] with each staff's chords in time order. A staff's voices keep
-/// their order at one time, and the staves keep theirs, so a tie into
-/// another voice of its staff is waiting by the time its head plays.
-List<_Chord> _inTimeOrder(List<_Chord> chords) {
-  final ordered = <_Chord>[];
-  for (var from = 0; from < chords.length;) {
-    final staff = chords[from].timed.ref.staff;
-    var to = from + 1;
-    while (to < chords.length && chords[to].timed.ref.staff == staff) {
-      to++;
-    }
-    ordered.addAll(
-      stableSorted(
-        chords.sublist(from, to),
-        (a, b) => a.timed.onset.compareTo(b.timed.onset),
-      ),
-    );
-    from = to;
-  }
-  return ordered;
-}
-
-/// Moves each tie of [waiting] that [goesOn] at [at] to the lane of the voice
-/// it lands in there, by [landsIn], which is told whether a voice's own tie
-/// lands on its head.
-void _landAcrossVoices<T>(
-  Map<_TieLane, T> waiting,
-  _Onward Function(T tie) goesOn,
-  _Onward at,
-  VoiceSlot Function(
-    StaffId staff,
-    VoiceSlot voice,
-    Tone tone,
-    bool Function(VoiceSlot slot) tiedInVoice,
-  )
-  landsIn,
-) {
-  if (waiting.isEmpty) {
-    return;
-  }
-  final arriving = [
-    for (final MapEntry(:key, :value) in waiting.entries)
-      if (goesOn(value) == at) key,
-  ];
-  final moves = <(_TieLane, VoiceSlot)>[];
-  for (final lane in arriving) {
-    final (staff, voice, tone) = lane;
-    final lands = landsIn(
-      staff,
-      voice,
-      tone,
-      (slot) => arriving.contains((staff, slot, tone)),
-    );
-    if (lands != voice) {
-      moves.add((lane, lands));
-    }
-  }
-  for (final ((staff, voice, tone), lands) in moves) {
-    if (waiting.remove((staff, voice, tone)) case final T tie) {
-      waiting[(staff, lands, tone)] = tie;
-    }
-  }
 }

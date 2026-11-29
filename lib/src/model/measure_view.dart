@@ -9,6 +9,7 @@ import 'refs.dart';
 import 'score.dart';
 import 'spanner_ends.dart';
 import 'stable_sort.dart';
+import 'ties.dart';
 import 'time.dart';
 import 'views.dart';
 import 'voice_walk.dart';
@@ -25,11 +26,45 @@ MeasureView buildMeasureView(Score score, int index) {
     for (final spanner in score.spannersTouching(column.id))
       _segment(score, column, spanner),
   ];
+  bool samePart(StaffId a, StaffId b) => score.partOf(a) == score.partOf(b);
+  final ties = !startsTies(column)
+      ? const <TieLink>[]
+      : tieLinks(
+          chordsOf(column),
+          column.length,
+          next: next == null ? const [] : chordsOf(next),
+          samePart: samePart,
+        );
+  final arriving = [
+    if (previous != null && startsTies(previous))
+      for (final link in tieLinks(
+        chordsOf(previous),
+        previous.length,
+        next: chordsOf(column),
+        samePart: samePart,
+      ))
+        if (link.crosses) link,
+  ];
   final staves = [
     for (final part in score.parts)
       if (!part.hidden)
         for (final staff in part.staves)
-          _staffView(part, staff.id, column, previous, next, segments),
+          _staffView(
+            part,
+            staff.id,
+            column,
+            previous,
+            next,
+            segments,
+            ties: [
+              for (final link in ties)
+                if (link.from.event.staff == staff.id) link,
+            ],
+            arriving: [
+              for (final link in arriving)
+                if (link.to!.event.staff == staff.id) link,
+            ],
+          ),
   ];
   final visible = {for (final staff in staves) staff.source.staff};
   return MeasureView(
@@ -75,8 +110,10 @@ StaffView _staffView(
   MeasureColumn column,
   MeasureColumn? previous,
   MeasureColumn? next,
-  List<SpannerSegment> segments,
-) {
+  List<SpannerSegment> segments, {
+  required List<TieLink> ties,
+  required List<TieLink> arriving,
+}) {
   final source = column.staff(id);
   final writtenKey = part.instrument.writtenKey(column.key);
   final walked = [
@@ -116,16 +153,11 @@ StaffView _staffView(
     for (final head in heads) head.note.id: written(head.note, head.onset),
   };
 
-  final tiedIn = [
-    if (previous != null)
-      for (final (slot, chord) in _tiedAtEnd(previous, id))
-        for (final (_, to) in _tieEnds(
-          chord,
-          slot,
-          voicesAtBarline(previous, column, id),
-        ))
-          ?to?.note,
-  ];
+  final tiedIn = [for (final link in arriving) link.to!.note];
+  final respelledIn = {
+    for (final link in arriving)
+      if (link.respelled) link.to!.note,
+  };
 
   return StaffView(
     source: source,
@@ -146,82 +178,21 @@ StaffView _staffView(
     accidentals: foldAccidentals(
       heads,
       writtenPitches,
-      tiedIn.toSet(),
+      {...tiedIn}.difference(respelledIn),
       writtenKey,
     ),
-    ties: _ties(lanes, column, next, id),
+    ties: [
+      for (final link in ties)
+        TieView(
+          from: link.from.note,
+          to: link.to,
+          crossesBarline: link.crosses,
+        ),
+    ],
     tiedIn: tiedIn,
+    respelledIn: respelledIn,
     writtenPitches: writtenPitches,
   );
-}
-
-bool _tied(ChordEvent chord) =>
-    chord.notes.any((note) => note.tie || note.letRing);
-
-/// Each tied note of [chord], a chord of voice [from], with the head it
-/// lands on among [voices], the staff's voices where the chord ends
-/// ([tieLanding]), or null when it lands on none or lets ring.
-List<(Note, NoteRef?)> _tieEnds(
-  ChordEvent chord,
-  VoiceSlot from,
-  List<VoiceAround> voices,
-) => [
-  for (final note in chord.notes)
-    if (note.tie)
-      (note, tieLandingAround(note, from, voices))
-    else if (note.letRing)
-      (note, null),
-];
-
-/// The chords that end [column] on [staff] with a tie or a let-ring tie,
-/// each with its voice.
-Iterable<(VoiceSlot, ChordEvent)> _tiedAtEnd(
-  MeasureColumn column,
-  StaffId staff,
-) sync* {
-  for (final voice in column.staff(staff).voices) {
-    if (lastEvent(voice) case final ChordEvent chord when _tied(chord)) {
-      final last = timedEvents(voice, measure: column.id, staff: staff).last;
-      if (last.onset + last.duration == Moment.zero + column.length) {
-        yield (voice.slot, chord);
-      }
-    }
-  }
-}
-
-/// A tie lands where [tieLanding] says, inside the bar or, from a note that
-/// ends the bar, in the next one.
-List<TieView> _ties(
-  List<(Voice, List<TimedEvent>)> lanes,
-  MeasureColumn column,
-  MeasureColumn? next,
-  StaffId id,
-) {
-  final barEnd = Moment.zero + column.length;
-  final ties = <TieView>[];
-  for (final (voice, events) in lanes) {
-    for (final timed in events) {
-      if (timed.event case final ChordEvent chord when _tied(chord)) {
-        final end = timed.onset + timed.duration;
-        final crosses = end == barEnd;
-        final voices = crosses
-            ? (next == null
-                  ? const <VoiceAround>[]
-                  : voicesAtBarline(column, next, id))
-            : voicesInside(lanes, end);
-        for (final (from, to) in _tieEnds(chord, voice.slot, voices)) {
-          ties.add(
-            TieView(
-              from: from.id,
-              to: to,
-              crossesBarline: to != null && crosses,
-            ),
-          );
-        }
-      }
-    }
-  }
-  return ties;
 }
 
 /// Tuplets in pre-order: an outer tuplet before the tuplets it holds.

@@ -490,11 +490,12 @@ sealed class NoteRecord {
   /// The id minted for the note.
   final NoteId id;
 
-  /// A `<tie>` or `<tied>` of type `start` is on the note.
-  bool tieStart = false;
+  /// The `<note>`, when a `<tie>` or `<tied>` of type `start` or `continue`
+  /// is on it.
+  Source? tieStart;
 
-  /// A `<tie>` of type `start` is on the note.
-  bool tieElementStart = false;
+  /// A `<tie>` or `<tied>` of type `stop` or `continue` is on the note.
+  bool tieStop = false;
 
   /// A `<tie>` or `<tied>` of type `let-ring` is on the note.
   bool letRing = false;

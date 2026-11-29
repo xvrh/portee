@@ -134,6 +134,19 @@ final class ChordPlan {
   /// Each head's box against the slice line, by note.
   Map<NoteId, Box> get headBoxes => _ink.headBoxes;
 
+  /// The left edge of [note]'s accidental against the slice line, or null
+  /// when it prints none.
+  double? accidentalLeftOf(NoteId note) {
+    final owner = ElementOwner(NoteRef(timed.ref, note));
+    double? left;
+    for (final drawable in _ink.drawables) {
+      if (drawable.ink == InkRole.accidental && drawable.owner == owner) {
+        left = math.min(left ?? drawable.bounds.left, drawable.bounds.left);
+      }
+    }
+    return left;
+  }
+
   /// The union of [headBoxes].
   Box get headsBox => _ink.headsBox;
 
@@ -315,10 +328,11 @@ List<BarItem> placeChord(
 /// scale, each with its stem up and its flag, and a slash through the stem
 /// of each acciaccatura, where the font's eighth flag puts it.
 ///
-/// A tied grace note joins the head of the same `Note.tone` in the next
-/// grace chord, or in the principal when it is the last grace. With no
-/// such head the tie is a short let-ring tie. The curve lies inside the
-/// principal's slice, so it is a bar item and never crosses a barline.
+/// A tied grace note joins the head its tie lands on, by [ties]
+/// (`StaffView.ties`), when that is a later grace or the principal. With no
+/// head to land on the tie is a short let-ring tie. Either curve lies inside
+/// the principal's slice, so it is a bar item and never crosses a barline. A
+/// tie that lands elsewhere is drawn with the other ties (`tieEnds`).
 /// A slurred grace joins the principal below their lowest heads.
 ///
 /// A grace chord has no reference of its own, so its notes are named
@@ -330,36 +344,33 @@ List<BarItem> graceItems(
   required int slice,
   required int staff,
   required EngravingStyle style,
+  List<TieView> ties = const [],
 }) {
   final owner = ElementOwner(plan.timed.ref);
   final items = <BarItem>[];
-  for (final (index, grace) in plan.graces.indexed) {
+  Box? headOf(NoteId id) =>
+      plan.graces
+          .where((grace) => grace.headBoxes.containsKey(id))
+          .map((grace) => grace.headBoxes[id]!.shift(grace.x, 0))
+          .firstOrNull ??
+      plan.headBoxes[id];
+  for (final grace in plan.graces) {
     for (final drawable in grace._ink.drawables) {
       items.add(BarItem(slice, staff, drawable.shift(grace.x, 0)));
     }
-    final next = plan.graces.elementAtOrNull(index + 1);
-    for (final note in grace.source.notes) {
-      if (!note.tie && !note.letRing) {
+    for (final TieView(:from, :to) in ties) {
+      if (!grace.headBoxes.containsKey(from) ||
+          (to != null && to.event != plan.timed.ref)) {
         continue;
       }
-      final from = grace.headBoxes[note.id]!.shift(grace.x, 0);
-      final to = note.letRing
-          ? null
-          : next == null
-          ? _headOfTone(plan.chord.notes, plan.headBoxes, note.tone)
-          : _headOfTone(
-              next.source.notes,
-              next.headBoxes,
-              note.tone,
-            )?.shift(next.x, 0);
       items.add(
         BarItem(
           slice,
           staff,
           graceTie(
-            from,
-            to,
-            owner: ElementOwner(NoteRef(plan.timed.ref, note.id)),
+            headOf(from)!,
+            to == null ? null : headOf(to.note),
+            owner: ElementOwner(NoteRef(plan.timed.ref, from)),
             style: style,
           ),
         ),
@@ -384,11 +395,6 @@ List<BarItem> graceItems(
     );
   }
   return items;
-}
-
-Box? _headOfTone(Iterable<Note> notes, Map<NoteId, Box> boxes, Tone tone) {
-  final note = notes.where((note) => note.tone == tone).firstOrNull;
-  return note == null ? null : boxes[note.id];
 }
 
 /// Where a chord's stem leaves its heads, the y of the head it reaches past,

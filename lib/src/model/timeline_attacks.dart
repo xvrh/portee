@@ -175,11 +175,25 @@ final class _Sounding {
   static Fraction _quarters(_Bar bar, Moment offset) =>
       bar.played.onset + offset.wholeNotes * _quartersPerWhole;
 
+  /// A tie has taken this note into another's attack.
+  bool absorbed = false;
+
   /// Holds on through [by], which ends at [end] of [bar].
-  void holdOn(NoteRef by, _Bar bar, Moment onset, Moment end) {
+  void holdOn(NoteRef by, _Bar bar, Moment end) {
     tied.add(by);
     _end = _quarters(bar, end);
     seconds = bar.secondsAt(end);
+  }
+
+  /// Holds on through [next], struck in the same bar, which a tie of this
+  /// note lands on.
+  void absorb(_Sounding next) {
+    next.absorbed = true;
+    tied
+      ..add(next.note)
+      ..addAll(next.tied);
+    _end = next._end;
+    seconds = next.seconds;
   }
 
   Attack attack() => Attack(
