@@ -74,6 +74,50 @@ void main() {
     }
   });
 
+  test('the pinned heads tile the line from 0 to its width, each on visible '
+      'staves, and the first draws the line\'s own head from x 0', () {
+    const signs = {InkRole.clef, InkRole.keySignature, InkRole.timeSignature};
+    String place(GlyphDraw draw, double dx) =>
+        '${draw.glyph.name} ${draw.staff} '
+        '${(draw.origin.x + dx).toStringAsFixed(6)} '
+        '${draw.origin.y.toStringAsFixed(6)}';
+    for (final file in _corpus) {
+      final (score: _, :layout) = oneLineOf(file.readAsStringSync());
+      final system = layout.systemAt(0);
+      final first = layout.pinnedHeadIn(0, 0);
+      final reason = file.path;
+      var head = first;
+      while (head.to < system.width) {
+        final next = layout.pinnedHeadIn(0, head.to);
+        expect(next.from, head.to, reason: reason);
+        expect(next.to, greaterThan(next.from), reason: reason);
+        head = next;
+      }
+      for (var x = 0.0; x < system.width; x += 7) {
+        final at = layout.pinnedHeadIn(0, x);
+        expect(at.from <= x && x < at.to, isTrue, reason: '$reason at $x');
+        for (final drawable in at.drawables) {
+          expect(signs, contains(drawable.ink), reason: reason);
+          expect(system.staffOf(drawable.staff!), isNotNull, reason: reason);
+        }
+      }
+      final bar = system.bars.first;
+      expect(
+        [
+          for (final draw in first.drawables.cast<GlyphDraw>())
+            place(draw, bar.left),
+        ]..sort(),
+        [
+          for (final draw in system.drawables.whereType<GlyphDraw>())
+            if (signs.contains(draw.ink) &&
+                draw.bounds.left < bar.time.xAt(Moment.zero))
+              place(draw, 0),
+        ]..sort(),
+        reason: reason,
+      );
+    }
+  });
+
   test('reading a file twice gives the same notes, and every attack names a '
       'drawn head', () {
     for (final file in _corpus) {
