@@ -27,8 +27,8 @@ import 'time.dart';
 /// nothing to say uses [Gap]s.
 final class MeasureColumn {
   /// Throws [ArgumentError] when a voice does not span [length], a clef
-  /// change is not strictly inside the bar, or a tempo mark lies outside
-  /// `[0, length)`.
+  /// change is not strictly inside the bar, or a tempo mark or return lies
+  /// outside `[0, length)`.
   MeasureColumn({
     required this.id,
     required this.meter,
@@ -42,6 +42,7 @@ final class MeasureColumn {
     this.navigation = const Seq.empty(),
     this.rehearsal,
     this.tempos = const Seq.empty(),
+    this.tempoReturns = const Seq.empty(),
     this.breakBefore,
     this.keyDisplay = SignatureDisplay.auto,
     this.meterDisplay = SignatureDisplay.auto,
@@ -67,6 +68,9 @@ final class MeasureColumn {
     }
     if (tempos.any((t) => t.offset.isNegative || t.offset >= end)) {
       throw ArgumentError('tempo mark outside [0, $capacity)');
+    }
+    if (tempoReturns.any((t) => t.offset.isNegative || t.offset >= end)) {
+      throw ArgumentError('tempo return outside [0, $capacity)');
     }
   }
 
@@ -114,6 +118,9 @@ final class MeasureColumn {
   /// Tempo marks inside this bar, ascending by offset.
   final Seq<TempoMark> tempos;
 
+  /// Where playback goes back to an earlier tempo, ascending by offset.
+  final Seq<TempoReturn> tempoReturns;
+
   /// One per staff of the score, in system order.
   final Seq<StaffMeasure> staves;
 
@@ -159,6 +166,7 @@ final class MeasureColumn {
     Seq<NavigationMark>? navigation,
     String? Function()? rehearsal,
     Seq<TempoMark>? tempos,
+    Seq<TempoReturn>? tempoReturns,
     Seq<StaffMeasure>? staves,
     LayoutBreak? Function()? breakBefore,
     SignatureDisplay? keyDisplay,
@@ -178,6 +186,7 @@ final class MeasureColumn {
     navigation: navigation ?? this.navigation,
     rehearsal: rehearsal == null ? this.rehearsal : rehearsal(),
     tempos: tempos ?? this.tempos,
+    tempoReturns: tempoReturns ?? this.tempoReturns,
     breakBefore: breakBefore == null ? this.breakBefore : breakBefore(),
     keyDisplay: keyDisplay ?? this.keyDisplay,
     meterDisplay: meterDisplay ?? this.meterDisplay,
@@ -457,7 +466,8 @@ final class RepeatEnd {
   const RepeatEnd({this.times = 2})
     : assert(times >= 2, 'a repeat plays twice or more');
 
-  /// Total passes through the repeated section.
+  /// Total passes through the repeated section. An ending that goes with
+  /// the repeat and lists a later pass makes playback go on to that pass.
   final int times;
 
   @override
@@ -473,7 +483,8 @@ final class Volta {
   /// A bracket over the passes in [endings].
   const Volta(this.endings, {this.open = false});
 
-  /// Pass numbers, counting from 1, on which these bars play.
+  /// Pass numbers, counting from 1, on which these bars play. With no end
+  /// repeat to go with the bracket, they play as written.
   final List<int> endings;
 
   /// No downward hook at the right end (typical for the last ending).
@@ -768,4 +779,34 @@ enum Dynamic {
 
   /// Rinforzando, a sudden accent on the chords at its time.
   rfz,
+}
+
+/// "a tempo" or "Tempo I": from [offset] on, playback goes back to an earlier
+/// tempo, whatever tempo lines did since. A [TempoMark] at the same [offset]
+/// states that tempo itself. It prints nothing: the words do.
+final class TempoReturn {
+  /// A return at [offset] to the tempo [target] names.
+  const TempoReturn({required this.offset, required this.target});
+
+  /// Whole notes from the start of the bar, in `[0, length)`.
+  final Moment offset;
+
+  /// Which tempo it goes back to.
+  final TempoReturnTarget target;
+
+  @override
+  bool operator ==(Object other) =>
+      other is TempoReturn && other.offset == offset && other.target == target;
+
+  @override
+  int get hashCode => Object.hash(offset, target);
+}
+
+/// The tempo a [TempoReturn] goes back to.
+enum TempoReturnTarget {
+  /// The last tempo marked, which "a tempo" asks for.
+  lastMarked,
+
+  /// The tempo the score opens with, "Tempo I".
+  first,
 }

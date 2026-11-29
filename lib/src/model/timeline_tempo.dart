@@ -32,18 +32,23 @@ final class _BarStarts {
 }
 
 /// The tempo through the score in notated order, like loudness. It is
-/// steady from each tempo mark and moves straight under a tempo line: from
-/// the tempo at the line's start to the first mark after its start and no
-/// later than the end of its last event, reaching it there, or else to its
-/// start tempo times its factor at that end, where it stays. A line that
-/// starts under another takes over from it. Positions count from the start
-/// of the score.
+/// steady from each tempo mark and return ([markedTempos]) and moves straight
+/// under a tempo line: from the tempo at the line's start to the first mark
+/// after its start and no later than the end of its last event, reaching it
+/// there, or else to its start tempo times its factor at that end, where it
+/// stays. A return ends the line instead: the line reaches its own tempo
+/// there, and the return takes over. A line that starts under another takes
+/// over from it. Positions count from the start of the score.
 final class _TempoMap {
   factory _TempoMap(Score score, _BarStarts time) {
     final marks = [
-      for (final column in score.measures)
-        for (final TempoMark(:offset, :tempo) in column.tempos)
-          _TempoPiece.steady(time.of(column.id, offset), tempo),
+      for (final (:bar, :offset, :tempo, :returns) in markedTempos(
+        score.measures,
+      ))
+        (
+          piece: _TempoPiece.steady(offset + time.startOf(bar), tempo),
+          returns: returns,
+        ),
     ];
     final lines = stableSorted(
       [
@@ -57,24 +62,24 @@ final class _TempoMap {
     final pieces = [const _TempoPiece.steady(Moment.zero, Tempo.unmarked)];
     var next = 0;
     for (final (:id, :from, :end, :factor) in lines) {
-      for (; next < marks.length && marks[next].from <= from; next++) {
-        pieces.add(marks[next]);
+      for (; next < marks.length && marks[next].piece.from <= from; next++) {
+        pieces.add(marks[next].piece);
       }
       final start = pieces.last.tempoAt(from);
-      final arrival = next < marks.length && marks[next].from <= end
+      final stop = next < marks.length && marks[next].piece.from <= end
           ? marks[next]
           : null;
+      final target = stop == null || stop.returns
+          ? Tempo(start.bpm * factor, beat: start.beat)
+          : stop.piece.target;
       pieces.add(
-        _TempoPiece(
-          from,
-          start,
-          arrival?.from ?? end,
-          arrival?.target ?? Tempo(start.bpm * factor, beat: start.beat),
-          line: id,
-        ),
+        _TempoPiece(from, start, stop?.piece.from ?? end, target, line: id),
       );
     }
-    return _TempoMap._([...pieces, ...marks.skip(next)]);
+    return _TempoMap._([
+      ...pieces,
+      for (final mark in marks.skip(next)) mark.piece,
+    ]);
   }
 
   _TempoMap._(this._pieces);

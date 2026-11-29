@@ -4,6 +4,7 @@ library;
 import 'dart:math';
 
 import 'events.dart';
+import 'marked_tempo.dart';
 import 'measure.dart';
 import 'measure_view.dart';
 import 'pitch.dart';
@@ -374,17 +375,18 @@ final class Score {
     );
   }
 
-  Tempo _tempoAt(int index, Moment offset) {
-    for (var i = index; i >= 0; i--) {
-      final mark = measures[i].tempos
-          .where((mark) => i < index || mark.offset <= offset)
-          .lastOrNull;
-      if (mark != null) {
-        return mark.tempo;
-      }
-    }
-    return Tempo.unmarked;
-  }
+  late final List<MarkedTempo> _markedTempos = markedTempos(measures);
+
+  Tempo _tempoAt(int index, Moment offset) =>
+      _markedTempos
+          .where(
+            (place) =>
+                place.bar < index ||
+                place.bar == index && place.offset <= offset,
+          )
+          .lastOrNull
+          ?.tempo ??
+      Tempo.unmarked;
 
   /// Everything layout needs to draw bar [id]. It is built on the first ask
   /// and kept: a later ask gives the same object, so laying the score out

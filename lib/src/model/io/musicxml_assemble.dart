@@ -92,6 +92,7 @@ final class _Assembly {
   /// What the bar before held at its very end, which opens the next bar.
   final List<List<({int staff, StaffDirection direction})>> movedDirections;
   List<TempoMark> movedTempos = [];
+  List<TempoReturn> movedReturns = [];
   List<String> movedRehearsals = [];
 
   MeasureColumn column(int bar) {
@@ -133,24 +134,14 @@ final class _Assembly {
     final length = _barLength(longest, meter);
     final end = Moment.zero + length;
 
-    final tempos = <Moment, TempoMark>{};
-    final carried = movedTempos;
+    final (:tempos, :tempoReturns) = _tempi(bar, end);
     final rehearsals = movedRehearsals;
-    movedTempos = [];
     movedRehearsals = [];
     final navigation = <NavigationMark>[];
     final staves = <StaffMeasure>[];
     final last = bar + 1 == document.measures.length;
-    final held = <TempoMark>[];
     for (final (p, part) in parts.indexed) {
       final record = part.bars[bar];
-      for (final tempo in record.tempos) {
-        if (tempo.offset < end) {
-          tempos.putIfAbsent(tempo.offset, () => tempo);
-        } else {
-          (last ? held : movedTempos).add(tempo);
-        }
-      }
       for (final rehearsal in record.rehearsals) {
         (rehearsal.at < end || last ? rehearsals : movedRehearsals).add(
           rehearsal.text,
@@ -172,20 +163,6 @@ final class _Assembly {
         staves.add(_staff(bar, p, k, end, moved, last: last));
       }
     }
-    // A tempo the bar opens with is written after one the bar before ends
-    // with, so it is the one that holds.
-    for (final tempo in carried) {
-      tempos.putIfAbsent(Moment.zero, () => tempoAt(tempo, Moment.zero));
-    }
-    if (held.isNotEmpty) {
-      final onset = _lastOnset([
-        for (final part in parts) ...part.bars[bar].lanes,
-      ], end);
-      for (final tempo in held) {
-        tempos.putIfAbsent(onset, () => tempoAt(tempo, onset));
-      }
-    }
-
     final first = parts.first.bars[bar];
     return MeasureColumn(
       id: document.measures[bar],
@@ -206,12 +183,70 @@ final class _Assembly {
       volta: voltas[bar],
       navigation: Seq(navigation),
       rehearsal: rehearsals.firstOrNull,
-      tempos: Seq(
-        tempos.values.toList()..sort((a, b) => a.offset.compareTo(b.offset)),
-      ),
+      tempos: tempos,
+      tempoReturns: tempoReturns,
       breakBefore: first.breakBefore,
       keyDisplay: keyDisplay,
       meterDisplay: meterDisplay,
+    );
+  }
+
+  /// The tempo marks and returns of bar [bar], which ends at [end]. What the
+  /// bar before held at its end opens this one, and what this one holds at
+  /// its end moves on, but a mark of the last bar stays on its last event.
+  ({Seq<TempoMark> tempos, Seq<TempoReturn> tempoReturns}) _tempi(
+    int bar,
+    Moment end,
+  ) {
+    final tempos = <Moment, TempoMark>{};
+    final returns = <Moment, TempoReturn>{};
+    final carried = movedTempos;
+    final carriedReturns = movedReturns;
+    movedTempos = [];
+    movedReturns = [];
+    final last = bar + 1 == document.measures.length;
+    final held = <TempoMark>[];
+    for (final part in parts) {
+      for (final tempo in part.bars[bar].tempos) {
+        if (tempo.offset < end) {
+          tempos.putIfAbsent(tempo.offset, () => tempo);
+        } else {
+          (last ? held : movedTempos).add(tempo);
+        }
+      }
+      for (final back in part.bars[bar].tempoReturns) {
+        if (back.offset < end) {
+          returns.putIfAbsent(back.offset, () => back);
+        } else {
+          movedReturns.add(
+            TempoReturn(offset: Moment.zero, target: back.target),
+          );
+        }
+      }
+    }
+    // A tempo the bar opens with is written after one the bar before ends
+    // with, so it is the one that holds.
+    for (final tempo in carried) {
+      tempos.putIfAbsent(Moment.zero, () => tempoAt(tempo, Moment.zero));
+    }
+    for (final back in carriedReturns) {
+      returns.putIfAbsent(Moment.zero, () => back);
+    }
+    if (held.isNotEmpty) {
+      final onset = _lastOnset([
+        for (final part in parts) ...part.bars[bar].lanes,
+      ], end);
+      for (final tempo in held) {
+        tempos.putIfAbsent(onset, () => tempoAt(tempo, onset));
+      }
+    }
+    return (
+      tempos: Seq(
+        tempos.values.toList()..sort((a, b) => a.offset.compareTo(b.offset)),
+      ),
+      tempoReturns: Seq(
+        returns.values.toList()..sort((a, b) => a.offset.compareTo(b.offset)),
+      ),
     );
   }
 
