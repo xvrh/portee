@@ -9,6 +9,7 @@ import 'bar_space.dart';
 import 'beams.dart';
 import 'chords.dart';
 import 'curve_side.dart';
+import 'geometry.dart';
 import 'lyrics.dart';
 import 'marks.dart';
 import 'signatures.dart';
@@ -545,7 +546,10 @@ Map<EventId, PlacedChord> _planEvents(
 }
 
 /// The items of every rest of [view], by event, each clear of what the other
-/// voices of its staff draw beside it.
+/// voices of its staff draw beside it. A rest with a slice of its own has the
+/// chords of that slice beside it. A whole-bar rest stands anywhere along the
+/// bar, so it is placed last, clear of every chord and rest of its staff at
+/// any x.
 Map<EventId, List<BarItem>> _placeRests(
   MeasureView view,
   List<Moment> times,
@@ -555,39 +559,50 @@ Map<EventId, List<BarItem>> _placeRests(
   final rests = <EventId, List<BarItem>>{};
   for (final (staff, staffView) in view.staves.indexed) {
     final together = <int, List<TimedEvent>>{};
+    final wholeBar = <TimedEvent>[];
     for (final voice in staffView.voices) {
       for (final timed in voice.events) {
-        if (timed.event is! ChordEvent) {
+        if (timed.event is MeasureRest) {
+          wholeBar.add(timed);
+        } else if (timed.event is! ChordEvent) {
           (together[times.indexOf(timed.onset)] ??= []).add(timed);
         }
       }
     }
     // A voice alone has nothing beside its rests.
-    final here = staffView.voices.length < 2 || together.isEmpty
+    final alone = staffView.voices.length < 2;
+    final here = alone || (together.isEmpty && wholeBar.isEmpty)
         ? const <PlacedChord>[]
         : [
             for (final placed in chords.values)
               if (placed.staff == staff) placed,
           ];
+    void place(List<TimedEvent> starts, int slice, List<Box> beside) =>
+        rests.addAll(
+          placeRests(
+            starts,
+            slice: slice,
+            staff: staff,
+            voiceCount: staffView.voices.length,
+            lines: _linesOf(staffView),
+            clef: staffView.source.clefAt(starts.first.onset),
+            beside: beside,
+            style: style,
+          ),
+        );
     for (final MapEntry(key: slice, value: starts) in together.entries) {
-      // A whole-bar rest stands anywhere along the bar, so every chord of
-      // the staff is beside it, at any x.
-      final whole = starts.any((timed) => timed.event is MeasureRest);
-      rests.addAll(
-        placeRests(
-          starts,
-          slice: slice,
-          staff: staff,
-          voiceCount: staffView.voices.length,
-          lines: _linesOf(staffView),
-          clef: staffView.source.clefAt(starts.first.onset),
-          beside: [
-            for (final placed in here)
-              if (whole || placed.slice == slice) ...placed.plan.boxes,
-          ],
-          style: style,
-        ),
-      );
+      place(starts, slice, [
+        for (final placed in here)
+          if (placed.slice == slice) ...placed.plan.boxes,
+      ]);
+    }
+    if (wholeBar.isNotEmpty) {
+      place(wholeBar, 0, [
+        for (final placed in here) ...placed.plan.boxes,
+        for (final starts in together.values)
+          for (final timed in starts)
+            for (final item in rests[timed.event.id]!) item.drawable.bounds,
+      ]);
     }
   }
   return rests;

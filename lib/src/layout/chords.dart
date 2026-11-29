@@ -263,9 +263,11 @@ List<ChordPlan> planChords(
     twoVoices: staff.voices.length >= 2,
     style: style,
   );
-  var left = inks.fold<double>(
+  // Every voice's graces start from one edge, so those that sound together
+  // stand together.
+  final edge = inks.fold<double>(
     double.infinity,
-    (left, ink) => math.min(left, ink.left),
+    (edge, ink) => math.min(edge, ink.left),
   );
   final plans = <ChordPlan>[];
   for (final (i, start) in starts.indexed) {
@@ -274,10 +276,9 @@ List<ChordPlan> planChords(
       staff: staff,
       clef: clef,
       lines: lines,
-      before: left,
+      before: edge,
       style: style,
     );
-    left = graces.left;
     plans.add(
       ChordPlan._(
         inks[i],
@@ -306,7 +307,12 @@ List<_ChordInk> _drawChords(
   required EngravingStyle style,
 }) {
   final offsets = voiceOffsets(
-    shapes,
+    shapes.length < 2
+        ? shapes
+        : [
+            for (final (i, shape) in shapes.indexed)
+              shape.flagged(_flagBox(shape, starts[i], style)),
+          ],
     room: (i) => _accidentalsRoom(shapes[i], lines: lines, style: style),
   );
   final drafts = [
@@ -326,6 +332,22 @@ List<_ChordInk> _drawChords(
   _placeAccidentals(drafts, offsets: offsets, font: style.font);
   _placeDots(drafts, twoVoices: twoVoices, font: style.font);
   return [for (final draft in drafts) _ChordInk.of(draft, style)];
+}
+
+/// The box of the flag [start] draws, on its [shape] where it stands alone,
+/// or null for none.
+Box? _flagBox(ChordShape shape, ChordStart start, EngravingStyle style) {
+  final (timed: _, :chord, :stem, :beamed) = start;
+  return beamed || !shape.stemmed
+      ? null
+      : _stemFor(
+          shape,
+          flag: _flagOf(chord.value.base, stem),
+          tremolo: chord.tremolo,
+          stemming: _Stemming.drawn,
+          owner: null,
+          style: style,
+        ).flag?.bounds;
 }
 
 /// The grace chords of [start] at their places left of [before], and how far
@@ -1101,6 +1123,7 @@ final class ChordShape {
     required this.value,
     required this.beamed,
     required this.scale,
+    this.flag,
   });
 
   /// Stands [heads] in their columns against a slice line at x 0, with the
@@ -1178,6 +1201,9 @@ final class ChordShape {
   /// The size against a full one, below 1 for a grace chord.
   final double scale;
 
+  /// The box of the flag, where it was given one ([flagged]).
+  final Box? flag;
+
   /// Whether the value has a stem.
   bool get stemmed => _stemmingOf(value.base) != _Stemming.none;
 
@@ -1204,7 +1230,23 @@ final class ChordShape {
           value: value,
           beamed: beamed,
           scale: scale,
+          flag: flag?.shift(dx, 0),
         );
+
+  /// This chord with [box] as its flag.
+  ChordShape flagged(Box? box) => ChordShape._(
+    heads: heads,
+    origins: origins,
+    boxes: boxes,
+    stem: stem,
+    stemLeft: stemLeft,
+    stemThickness: stemThickness,
+    stemStart: stemStart,
+    value: value,
+    beamed: beamed,
+    scale: scale,
+    flag: box,
+  );
 }
 
 /// Where each of [heads] stands. Column 0 is on the slice line, column 1
@@ -1271,6 +1313,34 @@ final class _Draft {
 
   /// The left edge of the heads and their ledger lines.
   double get headsLeft => _leftOfLedgers(shape, ledgers);
+
+  /// What another chord's accidental must not be drawn over: the heads, the
+  /// ledger lines, the stem and the flag.
+  Iterable<Box> get solid => [
+    ...shape.boxes,
+    for (final line in ledgers)
+      Box(line.from.x, line.from.y, line.to.x, line.to.y),
+    ?_stemRun,
+    ?stem.flag?.bounds,
+  ];
+
+  /// Where the stem runs, or null without one. A beam decides how far a
+  /// beamed stem goes, so it runs on without end.
+  Box? get _stemRun {
+    if (stemming == _Stemming.none) {
+      return null;
+    }
+    final endless = shape.stem == StemSide.up
+        ? double.negativeInfinity
+        : double.infinity;
+    final end = stemming == _Stemming.byBeam ? endless : stem.tip;
+    return Box(
+      shape.stemLeft,
+      math.min(shape.stemStart, end),
+      shape.stemLeft + shape.stemThickness,
+      math.max(shape.stemStart, end),
+    );
+  }
 }
 
 /// The ledger lines of [shape], each spanning the heads on it or beyond it. A
@@ -1537,7 +1607,7 @@ void _placeAccidentals(
 }
 
 /// The edge [signs] stand left of: the heads and ledger lines of their own
-/// chords, and those of any other of [drafts] level with them.
+/// chords, and what is [_Draft.solid] in any of [drafts] level with them.
 double _leftOf(List<_Draft> drafts, List<_Sign> signs, SmuflFont font) {
   var left = double.infinity;
   var top = double.infinity;
@@ -1555,14 +1625,9 @@ double _leftOf(List<_Draft> drafts, List<_Sign> signs, SmuflFont font) {
     return left;
   }
   for (final draft in drafts) {
-    for (final box in draft.shape.boxes) {
+    for (final box in draft.solid) {
       if (box.top < bottom && box.bottom > top) {
         left = math.min(left, box.left);
-      }
-    }
-    for (final line in draft.ledgers) {
-      if (line.from.y > top && line.from.y < bottom) {
-        left = math.min(left, line.from.x);
       }
     }
   }

@@ -1068,6 +1068,60 @@ void main() {
       expect(accidental.bounds.right, lessThan(sharp.headsBox.left));
     });
 
+    test('where the voices cross, an accidental stands left of the other '
+        'voice\'s stem and flag', () {
+      for (final (one, two) in [
+        (chordOf(1, 'F#4'), chordOf(2, 'C5')),
+        (chordOf(3, 'A#4', value: half), chordOf(4, 'G5', value: eighth)),
+      ]) {
+        final plans = together(one, two);
+        final accidental = inkOf(plans, InkRole.accidental).single.bounds;
+
+        for (final other in [
+          ...inkOf(plans, InkRole.stem),
+          ...inkOf(plans, InkRole.flag),
+          ...inkOf(plans, InkRole.notehead),
+        ]) {
+          final box = other.bounds;
+          expect(
+            accidental.right <= box.left ||
+                accidental.left >= box.right ||
+                accidental.bottom <= box.top ||
+                accidental.top >= box.bottom,
+            isTrue,
+            reason: '${other.ink}',
+          );
+        }
+      }
+    });
+
+    test('a note side by side with a flagged one stands past a flag that '
+        'reaches it, as does its accidental', () {
+      final unlike = together(
+        chordOf(1, 'A4', value: sixteenth),
+        chordOf(2, 'A4', value: half),
+      );
+      final altered = together(
+        chordOf(3, 'G4', value: eighth),
+        chordOf(4, 'G#4'),
+      );
+      final flag = inkOf(unlike, InkRole.flag).single.bounds;
+      final other = inkOf(altered, InkRole.flag).single.bounds;
+      final accidental = inkOf(altered, InkRole.accidental).single.bounds;
+
+      expect(unlike[1].headsBox.left, greaterThanOrEqualTo(flag.right));
+      expect(accidental.left, greaterThanOrEqualTo(other.right));
+    });
+
+    test('graces that two voices play together stand at one x', () {
+      final [up, down] = together(
+        chordOf(1, 'C5', graces: [graceOf(3, 'D5')]),
+        chordOf(2, 'F4', graces: [graceOf(4, 'G4')]),
+      );
+
+      expect(up.graces.single.x, down.graces.single.x);
+    });
+
     test('dots line up right of every head, those of the lower voice under '
         'its line', () {
       final plans = together(

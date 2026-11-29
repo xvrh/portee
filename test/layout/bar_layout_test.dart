@@ -207,6 +207,30 @@ void main() {
       expect(restsOf(layout).single.origin.y, yOfStep(0));
     });
 
+    test('a whole-bar rest does not send the other voice\'s rest past notes '
+        'that come later', () {
+      final layout = layoutOf(
+        barOf(
+          [
+            restOf(1, NoteValue.quarter),
+            chordOf(2, 'C6'),
+            chordOf(3, 'C6'),
+            chordOf(4, 'C6'),
+          ],
+          two: [MeasureRest(id: const EventId(5), span: whole.length)],
+        ),
+      );
+      final quarter = restsOf(
+        layout,
+      ).singleWhere((rest) => rest.glyph == Glyph.restQuarter);
+      final bar = restsOf(
+        layout,
+      ).singleWhere((rest) => rest.glyph == Glyph.restWhole);
+
+      expect(quarter.origin.y, 1);
+      expect(bar.bounds.top, greaterThan(quarter.bounds.bottom));
+    });
+
     test('a whole-bar rest clears every note of the other voice and takes a '
         'ledger line off the staff', () {
       final layout = layoutOf(

@@ -15,8 +15,11 @@ const double _epsilon = 1e-9;
 
 const List<VoiceOffset> _alone = [(x: 0, ownAccidentals: false)];
 
-/// The places of [chords], given in voice order, which keep the heads and the
-/// stems of each clear of the others'. [room] is what the accidentals of the
+/// How far above and below its head an accidental reaches, at most.
+const double _accidentalReach = 2;
+
+/// The places of [chords], given in voice order, which keep the heads, the
+/// stems and the flags of each clear of the others'. [room] is what the accidentals of the
 /// chord at an index take after another chord's head.
 ///
 /// A chord stays on the slice line where nothing of it meets a chord already
@@ -24,8 +27,9 @@ const List<VoiceOffset> _alone = [(x: 0, ownAccidentals: false)];
 /// upstem one is a third or more above every head of the other, and a unison
 /// between them is one head when both write it alike. Otherwise the later one
 /// moves right: a downstem chord a second below, until its stem meets the
-/// upstem one's, and any other past every head before it. A note of another
-/// alteration than one on its step takes its accidental there with it.
+/// upstem one's, and any other past every head before it, and past a flag
+/// level with it. A note of another alteration than one on its step takes its
+/// accidental there with it.
 ///
 /// They take their places from the left in voice order, except that where an
 /// upstem chord reaches below a downstem one the downstem chord stands left.
@@ -54,16 +58,41 @@ List<VoiceOffset> voiceOffsets(
     if (x != null) {
       offsets[i] = (x: x, ownAccidentals: false);
     } else {
-      final past =
-          before.map((other) => other.right).reduce(math.max) - chord.left;
       final inner = before.any((other) => _altersUnison(other, chord))
           ? room(i)
           : 0.0;
-      offsets[i] = (x: past + inner, ownAccidentals: inner > 0);
+      final past = _pastAll(
+        before,
+        chord,
+        reach: inner > 0 ? _accidentalReach : 0,
+      );
+      offsets[i] = (x: past - chord.left + inner, ownAccidentals: inner > 0);
     }
     placed.add(i);
   }
   return offsets;
+}
+
+/// The right edge of the heads of [before], and of a flag among theirs that
+/// is level with [chord] or within [reach] of it.
+double _pastAll(
+  List<ChordShape> before,
+  ChordShape chord, {
+  required double reach,
+}) {
+  final (:top, :bottom) = (
+    top: chord.headsBox.top - reach,
+    bottom: chord.headsBox.bottom + reach,
+  );
+  var past = double.negativeInfinity;
+  for (final other in before) {
+    past = math.max(past, other.right);
+    if (other.flag case final flag?
+        when _across(flag.top, flag.bottom, top, bottom) > _epsilon) {
+      past = math.max(past, flag.right);
+    }
+  }
+  return past;
 }
 
 /// Whether [a] and [b] write a head of one as a head of the other.
@@ -130,7 +159,38 @@ bool _meet(ChordShape a, ChordShape b) {
       }
     }
   }
-  return _stemThrough(a, b) || _stemThrough(b, a);
+  return _stemThrough(a, b) ||
+      _stemThrough(b, a) ||
+      _flagOver(a, b) ||
+      _flagOver(b, a);
+}
+
+/// Whether the flag of [a] is drawn over a head of [b] that it does not
+/// write with [a], further than over a stem.
+bool _flagOver(ChordShape a, ChordShape b) {
+  final flag = a.flag;
+  if (flag == null) {
+    return false;
+  }
+  for (final (j, box) in b.boxes.indexed) {
+    if (_across(flag.left, flag.right, box.left, box.right) >
+            a.stemThickness + _epsilon &&
+        _across(flag.top, flag.bottom, box.top, box.bottom) > _epsilon &&
+        !_writes(a, b, j)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// Whether a head of [a] is also head [j] of [b].
+bool _writes(ChordShape a, ChordShape b, int j) {
+  for (var i = 0; i < a.heads.length; i++) {
+    if (_oneHead(a, i, b, j)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /// Whether [a] and [b] can hang from one stem and read as one chord.
@@ -149,11 +209,7 @@ bool _stemThrough(ChordShape a, ChordShape b) {
   final reach = (far.step - foot.step) * toward + stemLength * 2;
   for (final (j, head) in b.heads.indexed) {
     final past = (head.step - foot.step) * toward;
-    if (past <= 0 ||
-        past > reach ||
-        [for (var i = 0; i < a.heads.length; i++) i].any(
-          (i) => _oneHead(a, i, b, j),
-        )) {
+    if (past <= 0 || past > reach || _writes(a, b, j)) {
       continue;
     }
     final box = b.boxes[j];
