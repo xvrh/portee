@@ -1,5 +1,9 @@
 {
-"warnings": [],
+"warnings": [
+"/score-partwise/part/measure/attributes[2]/key: a second key in the bar; left out",
+"/score-partwise/part/measure/attributes[3]/key: a second key in the bar; left out",
+"/score-partwise/part/measure/attributes[4]/key: a second key in the bar; left out"
+],
 "size": [
 1,
 1000000,

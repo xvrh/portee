@@ -1037,6 +1037,10 @@ final class _BarReader {
           if (_time(child) case final stated?) {
             meter = (meter: stated, source: Source(child));
           }
+        case 'key' when cursor.isPositive:
+          _warn(Source(child), 'a second key in the bar; left out');
+        case 'time' when cursor.isPositive:
+          _warn(Source(child), 'a second meter in the bar; left out');
         case 'clef':
           clefs.add((
             staff: _staffNumber(

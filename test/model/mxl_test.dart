@@ -166,6 +166,18 @@ Uint8List withDescriptor(String name, String text, int size) {
 }
 
 void main() {
+  test('importMusicXmlBytes gives the warnings of what it approximated', () {
+    const unnamed =
+        '<score-partwise><part-list><score-part id="P1"/></part-list>'
+        '<part id="P1"><measure number="1"/></part></score-partwise>';
+    final bytes = zip({'tune.musicxml': unnamed});
+
+    expect(
+      [for (final w in importMusicXmlBytes(bytes).warnings) w.message],
+      ['no part-name; left blank'],
+    );
+  });
+
   group('scoreFromMusicXmlBytes reads an archive', () {
     test('whose rootfile is deflated in a folder, without a mimetype', () {
       final bytes = zip({

@@ -3,8 +3,8 @@
 /// Read `Score` first. It owns parts, a global list of `MeasureColumn`s, and
 /// cross-bar `Spanner`s. Layout reads `Score.measureView`, and `Timeline`
 /// says when every note sounds. MusicXML comes in through
-/// `scoreFromMusicXml`, and `scoreFromMusicXmlBytes` adds the compressed
-/// `.mxl` file.
+/// `importMusicXml`, and `importMusicXmlBytes` adds the compressed `.mxl`
+/// file.
 library;
 
 export 'events.dart';

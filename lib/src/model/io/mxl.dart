@@ -13,20 +13,26 @@ import 'musicxml_import.dart';
 
 const _container = 'META-INF/container.xml';
 
-/// Reads a MusicXML file into a [Score], given the file's bytes.
-///
-/// It is [scoreFromMusicXml] of the text that [musicXmlFromBytes] finds in
-/// [bytes], a compressed `.mxl` file or an uncompressed `.musicxml` file.
-///
-/// Throws [ScoreFormatException] when [musicXmlFromBytes] or
-/// [scoreFromMusicXml] refuses the file. An error in the score keeps the
-/// element path that [scoreFromMusicXml] gives.
+/// Reads a MusicXML file into a [Score], given the file's bytes. It is
+/// [importMusicXmlBytes] without the warnings.
 Score scoreFromMusicXmlBytes(
   Uint8List bytes, {
   int maxScoreBytes = 64 << 20,
-}) => scoreFromMusicXml(
-  musicXmlFromBytes(bytes, maxScoreBytes: maxScoreBytes),
-);
+}) => importMusicXmlBytes(bytes, maxScoreBytes: maxScoreBytes).score;
+
+/// Reads a MusicXML file into a [Score] with its warnings, given the file's
+/// bytes.
+///
+/// It is [importMusicXml] of the text that [musicXmlFromBytes] finds in
+/// [bytes], a compressed `.mxl` file or an uncompressed `.musicxml` file.
+///
+/// Throws [ScoreFormatException] when [musicXmlFromBytes] or
+/// [importMusicXml] refuses the file. An error in the score keeps the
+/// element path that [importMusicXml] gives.
+MusicXmlImport importMusicXmlBytes(
+  Uint8List bytes, {
+  int maxScoreBytes = 64 << 20,
+}) => importMusicXml(musicXmlFromBytes(bytes, maxScoreBytes: maxScoreBytes));
 
 /// The text of the MusicXML document in a file, given the file's bytes.
 ///

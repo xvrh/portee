@@ -2490,6 +2490,27 @@ void main() {
         for (final warning in importMusicXml(xml).warnings) warning.message,
       ];
 
+      test('a second key or meter in a bar is left out', () {
+        const change =
+            '<attributes><key><fifths>2</fifths></key>'
+            '<time><beats>3</beats><beat-type>4</beat-type></time>'
+            '</attributes>';
+        final half = note('C5', 8, 'half');
+        final xml = flute([
+          [opening(), half, change, half],
+        ]);
+        final column = imported(xml).measures.single;
+
+        expect(
+          (column.key.fifths, column.meter),
+          (0, Meter.fourFour),
+        );
+        expect(warned(xml), [
+          'a second key in the bar; left out',
+          'a second meter in the bar; left out',
+        ]);
+      });
+
       test('a voice that shares a slot takes a free one', () {
         final xml = edited(base, [
           (

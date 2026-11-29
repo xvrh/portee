@@ -73,4 +73,39 @@ void main() {
       }
     }
   });
+
+  test('reading a file twice gives the same notes, and every attack names a '
+      'drawn head', () {
+    for (final file in _corpus) {
+      final xml = file.readAsStringSync();
+      final (:score, :layout) = oneLineOf(xml);
+      final heads = {
+        for (final drawable in layout.systemAt(0).drawables)
+          if (drawable case GlyphDraw(
+            ink: InkRole.notehead,
+            owner: ElementOwner(:final NoteRef ref),
+          ))
+            ref,
+      };
+      final struck = [for (final a in Timeline(score).attacks) a.note];
+      final hidden = {
+        for (final part in score.parts)
+          if (part.hidden)
+            for (final staff in part.staves) staff.id,
+      };
+
+      expect(
+        [for (final a in Timeline(scoreFromMusicXml(xml)).attacks) a.note],
+        struck,
+        reason: file.path,
+      );
+      expect(
+        struck.where(
+          (note) => !hidden.contains(note.event.staff) && !heads.contains(note),
+        ),
+        isEmpty,
+        reason: file.path,
+      );
+    }
+  });
 }
