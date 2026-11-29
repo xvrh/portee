@@ -680,6 +680,19 @@ sealed class SpannerKind {
   int get hashCode => runtimeType.hashCode;
 }
 
+/// Which side of its notes a slur curves to.
+enum SlurSide {
+  /// Layout decides, from the voices of the staff and the stems under the
+  /// slur.
+  auto,
+
+  /// Over the notes.
+  above,
+
+  /// Under the notes.
+  below,
+}
+
 /// A slur over notes of one voice. Where that voice has no event at an end,
 /// the end is on an event of another voice ([Score.anchorOf]). The event a
 /// slur ends on starts no sooner than the event it starts on, as in each
@@ -693,10 +706,13 @@ sealed class SpannerKind {
 final class Slur extends SpannerKind {
   /// A solid slur, or a dashed one when [dashed]. Its last end is on the
   /// chord of [endVoice] when that is given.
-  const Slur({this.dashed = false, this.endVoice});
+  const Slur({this.dashed = false, this.endVoice, this.side = SlurSide.auto});
 
   /// Draw the curve as a dashed line.
   final bool dashed;
+
+  /// The side the file puts the curve on.
+  final SlurSide side;
 
   /// The voice whose chord the slur ends on, when it is not the slur's own.
   /// MusicXML import sets it when the stop is written on a chord another
@@ -714,10 +730,13 @@ final class Slur extends SpannerKind {
 
   @override
   bool operator ==(Object other) =>
-      other is Slur && other.dashed == dashed && other.endVoice == endVoice;
+      other is Slur &&
+      other.dashed == dashed &&
+      other.endVoice == endVoice &&
+      other.side == side;
 
   @override
-  int get hashCode => Object.hash(dashed, endVoice);
+  int get hashCode => Object.hash(dashed, endVoice, side);
 }
 
 /// A crescendo or diminuendo wedge.

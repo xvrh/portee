@@ -122,37 +122,48 @@ void main() {
       }
     });
 
-    test('the beam follows the far heads, capped at half a space', () {
-      final rising = layoutOf(
+    /// How much the primary beam over [pitches], eighths in one group,
+    /// climbs from its first stem to its last.
+    double climbOver(List<String> pitches) {
+      final plan = layoutOf(
         barOf([
-          chordOf(1, 'C4', value: eighth),
-          chordOf(2, 'D4', value: eighth),
-          chordOf(3, 'E4', value: eighth),
-          chordOf(4, 'F4', value: eighth),
+          for (final (i, pitch) in pitches.indexed)
+            chordOf(
+              i + 1,
+              pitch,
+              value: eighth,
+            ).copyWith(beam: i == 0 ? BeamMode.auto : BeamMode.join),
         ]),
       ).beams.single;
-      final falling = layoutOf(
-        barOf([
-          chordOf(1, 'F4', value: eighth),
-          chordOf(2, 'E4', value: eighth),
-          chordOf(3, 'D4', value: eighth),
-          chordOf(4, 'C4', value: eighth),
-        ]),
-      ).beams.single;
-      final level = layoutOf(
-        barOf([
-          chordOf(1, 'G4', value: eighth),
-          chordOf(2, 'G4', value: eighth),
-        ]),
-      ).beams.single;
+      return plan.first.dy - plan.last.dy;
+    }
 
-      expect(rising.stem, StemSide.up);
-      expect(rising.first.dy - rising.last.dy, closeTo(0.5, 1e-9));
-      expect(falling.last.dy - falling.first.dy, closeTo(0.5, 1e-9));
-      expect(level.first.dy, level.last.dy);
+    test('the beam follows the interval of its end notes, a space at most', () {
+      expect(climbOver(['C4', 'D4', 'E4', 'F4']), closeTo(1, 1e-9));
+      expect(climbOver(['F4', 'E4', 'D4', 'C4']), closeTo(-1, 1e-9));
+      expect(climbOver(['C5', 'D5', 'E5', 'F5']), closeTo(1, 1e-9));
+      expect(climbOver(['G4', 'G4', 'G4', 'G4']), 0);
     });
 
-    test('the beam is flat when an inner head goes beyond both ends', () {
+    test('a beam over a second rises half a space', () {
+      expect(climbOver(['C4', 'C4', 'C4', 'D4']), closeTo(0.5, 1e-9));
+    });
+
+    test('a short beam tilts a quarter space whatever its interval', () {
+      expect(climbOver(['C4', 'D4']), closeTo(0.25, 1e-9));
+      expect(climbOver(['C4', 'A4']), closeTo(0.25, 1e-9));
+      expect(climbOver(['A5', 'D5']), closeTo(-0.25, 1e-9));
+    });
+
+    test('a long beam over a sixth or more rises two spaces', () {
+      const sixth = ['C4', 'D4', 'E4', 'F4', 'F4', 'G4', 'G4', 'A4'];
+      const fifth = ['C4', 'C4', 'D4', 'D4', 'E4', 'E4', 'F4', 'G4'];
+
+      expect(climbOver(sixth), closeTo(2, 1e-9));
+      expect(climbOver(fifth), closeTo(1, 1e-9));
+    });
+
+    test('the beam is level when an inner head goes beyond both ends', () {
       final plan = layoutOf(
         barOf([
           chordOf(1, 'C4', value: eighth),
@@ -164,6 +175,14 @@ void main() {
 
       expect(plan.first.dy, plan.last.dy);
       expect(plan.first.dy, closeTo(yOfStep(3) - stemLength, 1e-9));
+    });
+
+    test('the beam is level when an inner head is as near it as the nearer '
+        'end', () {
+      expect(climbOver(['D5', 'B4', 'B4']), 0);
+      expect(climbOver(['B4', 'B4', 'D5']), 0);
+      expect(climbOver(['C4', 'E4', 'E4']), 0);
+      expect(climbOver(['C4', 'E4', 'C4', 'E4']), 0);
     });
 
     test('an end stem is at least the stem length plus half a space per extra level', () {
@@ -205,31 +224,59 @@ void main() {
           greaterThanOrEqualTo(stemLength - 1e-9),
         );
       }
-      expect(heads[1] - stems[1].to.y, greaterThan(stemLength));
+      expect(heads[0] - stems[0].to.y, greaterThan(stemLength));
     });
 
-    test('a beam end inside the staff moves outward onto a line position', () {
+    test('a beam end inside the staff moves outward onto a line position, '
+        'and the beam keeps its rise', () {
       final up = layoutOf(
         barOf([
           chordOf(1, 'C4', value: eighth),
-          chordOf(2, 'F4', value: eighth),
-          chordOf(3, 'F4', value: eighth),
-          chordOf(4, 'F4', value: eighth),
+          chordOf(2, 'D4', value: eighth),
         ]),
       ).beams.single;
       final down = layoutOf(
         barOf([
           chordOf(1, 'A5', value: eighth),
           chordOf(2, 'G5', value: eighth),
-          chordOf(3, 'G5', value: eighth),
-          chordOf(4, 'G5', value: eighth),
         ]),
       ).beams.single;
 
-      expect(up.first.dy, 0);
-      expect(up.last.dy, closeTo(-0.5, 1e-9));
-      expect(down.first.dy, 3);
-      expect(down.last.dy, 3.5);
+      expect(up.first.dy, closeTo(1, 1e-9));
+      expect(up.last.dy, closeTo(0.75, 1e-9));
+      expect(down.first.dy, closeTo(3, 1e-9));
+      expect(down.last.dy, closeTo(3.25, 1e-9));
+    });
+
+    test('every pair of beam ends inside the staff sits on, hangs from or '
+        'straddles a line', () {
+      const low = ['B3', 'C4', 'D4', 'E4', 'F4', 'G4', 'A4'];
+      const high = ['C5', 'D5', 'E5', 'F5', 'G5', 'A5', 'B5', 'C6'];
+      final thickness = font.defaults.beamThickness;
+      for (final (pitches, offsets) in [
+        (low, [0, 1 - thickness, 1 - thickness / 2]),
+        (high, [0, thickness / 2, thickness]),
+      ]) {
+        for (final from in pitches) {
+          for (final to in pitches) {
+            final plan = layoutOf(
+              barOf([
+                for (final (i, pitch) in [from, from, from, to].indexed)
+                  chordOf(i + 1, pitch, value: eighth),
+              ]),
+            ).beams.single;
+            for (final y in [plan.first.dy, plan.last.dy]) {
+              if (y > 0 && y < staffHeight) {
+                expect(
+                  offsets.any((at) => (y - y.floor() - at).abs() < 1e-9),
+                  isTrue,
+                  reason: '$from to $to ends at $y',
+                );
+              }
+            }
+          }
+        }
+      }
     });
 
     test('the boxes are as wide as the beam and its stems at stretch 1, and '

@@ -145,7 +145,11 @@ final class _Placed {
         _ => null,
       },
     ),
-    (Slur(:final dashed), _) => Slur(dashed: dashed, endVoice: endVoice),
+    (Slur(:final dashed, :final side), _) => Slur(
+      dashed: dashed,
+      endVoice: endVoice,
+      side: side,
+    ),
     (final kind, _) => kind,
   };
 

@@ -440,6 +440,124 @@ void main() {
       },
     );
 
+    /// Whether the slur over [content], one list a bar, from the first event to [last] of bar
+    /// [lastBar], stands above its first head. [two] fills voice two of the
+    /// first bar, and [voice] says which voice the slur is in.
+    bool slurAbove(
+      List<List<VoiceItem>> content, {
+      required Moment last,
+      int lastBar = 0,
+      Moment? first,
+      List<VoiceItem> two = const [],
+      VoiceSlot voice = VoiceSlot.one,
+      SlurSide side = SlurSide.auto,
+    }) {
+      final base = bars.scoreOf([
+        for (final (i, items) in content.indexed)
+          [bars.staffOf(items, two: i == 0 ? two : const [])],
+      ]);
+      final score = withSpanner(
+        base,
+        Slur(side: side),
+        pointAt(base, 0, first ?? Moment.zero),
+        pointAt(base, lastBar, last),
+        voice: voice,
+      );
+      final system = sheetOf(score).systemAt(0);
+      final slur = curvesOf(system).single;
+      final heads = system.drawables
+          .whereType<GlyphDraw>()
+          .where((glyph) => glyph.ink == InkRole.notehead)
+          .where(
+            (head) =>
+                head.bounds.left <= slur.start.x &&
+                slur.start.x <= head.bounds.right,
+          );
+      return heads.any((head) => slur.start.y < head.bounds.top);
+    }
+
+    List<VoiceItem> quarters(int first, List<String> pitches) => [
+      for (final (i, pitch) in pitches.indexed) chordOf(first + i, pitch),
+    ];
+
+    test('a slur goes below when every stem under it points up', () {
+      expect(
+        slurAbove([
+          quarters(1, ['C4', 'E4', 'G4', 'A4']),
+        ], last: at(3, 4)),
+        isFalse,
+      );
+    });
+
+    test('a slur goes above when a stem under it points down', () {
+      expect(
+        slurAbove([
+          quarters(1, ['C4', 'D5', 'E4', 'F4']),
+        ], last: at(3, 4)),
+        isTrue,
+      );
+      expect(
+        slurAbove([
+          quarters(1, ['D5', 'E5', 'F5', 'G5']),
+        ], last: at(3, 4)),
+        isTrue,
+      );
+    });
+
+    test('the stems of notes a slur does not cover do not decide its side', () {
+      expect(
+        slurAbove([
+          quarters(1, ['C4', 'C4', 'D5', 'D5']),
+        ], last: at(1, 4)),
+        isFalse,
+      );
+    });
+
+    test('a slur goes by the stems its beam gives its notes', () {
+      final eighths = [
+        for (final (i, pitch) in ['C4', 'C4', 'C5'].indexed)
+          chordOf(i + 1, pitch, value: NoteValue.eighth),
+      ];
+
+      expect(
+        slurAbove([eighths], first: at(1, 8), last: at(1, 4)),
+        isFalse,
+      );
+    });
+
+    test(
+      'a slur over a barline takes one side from the stems of both bars',
+      () {
+        List<List<VoiceItem>> twoBars(String second) => [
+          quarters(1, ['C4', 'C4', 'C4', 'C4']),
+          quarters(5, [second, second, second, second]),
+        ];
+
+        expect(slurAbove(twoBars('E4'), lastBar: 1, last: at(1, 4)), isFalse);
+        expect(slurAbove(twoBars('D5'), lastBar: 1, last: at(1, 4)), isTrue);
+      },
+    );
+
+    test('with two voices on the staff a slur goes on the side of its '
+        "voice's stems", () {
+      final one = quarters(1, ['C4', 'D4', 'E4', 'F4']);
+      final two = quarters(5, ['D5', 'E5', 'F5', 'G5']);
+
+      expect(slurAbove([one], two: two, last: at(3, 4)), isTrue);
+      expect(
+        slurAbove([one], two: two, voice: VoiceSlot.two, last: at(3, 4)),
+        isFalse,
+      );
+    });
+
+    test('a slur the file places goes there whatever the stems', () {
+      final up = quarters(1, ['C4', 'D4', 'E4', 'F4']);
+      final down = quarters(1, ['D5', 'E5', 'F5', 'G5']);
+
+      expect(slurAbove([up], side: SlurSide.above, last: at(3, 4)), isTrue);
+      expect(slurAbove([down], side: SlurSide.below, last: at(3, 4)), isFalse);
+    });
+
     for (final rests in [false, true]) {
       test('a slur over a barline between a stems-up bar and a stems-down bar '
           'stays inside the band, with multi-measure rests '
