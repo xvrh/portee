@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:portee/portee.dart';
 import 'package:portee/src/layout/bar_layout.dart';
 import 'package:portee/src/layout/bar_space.dart';
@@ -254,6 +256,127 @@ void main() {
       expect(rest.origin.y, 6);
       expect(ledger.single.centred, isTrue);
       expect(ledger.single.drawable.bounds.left, lessThan(rest.bounds.left));
+    });
+
+    test('a whole-bar rest clears the other voice\'s grace notes', () {
+      final layout = layoutOf(
+        barOf(
+          [
+            chordOf(1, 'E5', value: half),
+            chordOf(
+              2,
+              'C4',
+              value: half,
+              graces: [graceOf(3, 'G3'), graceOf(4, 'G3'), graceOf(5, 'G3')],
+            ),
+          ],
+          two: [MeasureRest(id: const EventId(6), span: whole.length)],
+        ),
+      );
+      final rest = restsOf(layout).single;
+      final drawn = [
+        for (final item in layout.items)
+          if (item.drawable.owner == rest.owner) item.drawable.bounds,
+      ];
+      final withGraces = [
+        for (final item in layout.items)
+          if (item.drawable.owner case ElementOwner(:final ref)
+              when ref.event.id == const EventId(2))
+            item.drawable.bounds,
+      ];
+
+      expect(
+        drawn.map((box) => box.top).reduce(math.min),
+        greaterThan(withGraces.map((box) => box.bottom).reduce(math.max)),
+      );
+    });
+
+    test('a rest\'s ledger line keeps clear of the other voice\'s '
+        'accidental', () {
+      final layout = layoutOf(
+        barOf(
+          [restOf(1, half)],
+          two: [chordOf(2, 'Eb5', value: eighth)],
+        ),
+      );
+      final ledger = layout.items
+          .map((item) => item.drawable)
+          .singleWhere((drawable) => drawable.ink == InkRole.ledgerLine);
+      final flat = layout.items
+          .map((item) => item.drawable)
+          .singleWhere((drawable) => drawable.ink == InkRole.accidental);
+
+      expect(
+        ledger.bounds.bottom < flat.bounds.top ||
+            ledger.bounds.right < flat.bounds.left,
+        isTrue,
+      );
+    });
+
+    test('a rest the file places is read under the clef in force where it '
+        'starts', () {
+      final score = scoreOf([
+        [
+          staffOf(const [
+            RestEvent(
+              id: EventId(1),
+              value: NoteValue.half,
+              position: Pitch(Step.b, 4),
+            ),
+            RestEvent(
+              id: EventId(2),
+              value: NoteValue.half,
+              position: Pitch(Step.d, 3),
+            ),
+          ]),
+        ],
+      ]);
+      final column = score.measures.single;
+      final view = viewOf(
+        score.copyWith(
+          measures: Seq([
+            column.withStaff(
+              column.staves.single.copyWith(
+                clefChanges: Seq([ClefChange(at(1, 2), Clef.bass)]),
+              ),
+            ),
+          ]),
+        ),
+      );
+      final [treble, bass] = restsOf(layoutOf(view));
+
+      expect(treble.origin.y, yOfStep(4));
+      expect(bass.origin.y, yOfStep(4));
+    });
+  });
+
+  group('the dots of a rest', () {
+    const dotted = NoteValue(DurationBase.quarter, dots: 1);
+    double dotOf(Pitch? position) =>
+        layoutOf(
+              barOf([
+                RestEvent(
+                  id: const EventId(1),
+                  value: dotted,
+                  position: position,
+                ),
+              ]),
+            ).items
+            .map((item) => item.drawable)
+            .whereType<GlyphDraw>()
+            .singleWhere((d) => d.ink == InkRole.dot)
+            .origin
+            .y;
+
+    test('stand in the space of a rest the file puts on a space', () {
+      expect(dotOf(const Pitch(Step.c, 5)), yOfStep(5));
+      expect(dotOf(const Pitch(Step.a, 4)), yOfStep(3));
+    });
+
+    test('stand in the space above a rest on a line', () {
+      expect(dotOf(null), yOfStep(5));
+      expect(dotOf(const Pitch(Step.g, 4)), yOfStep(3));
+      expect(dotOf(const Pitch(Step.a, 5)), yOfStep(11));
     });
   });
 

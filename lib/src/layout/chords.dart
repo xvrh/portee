@@ -158,9 +158,13 @@ final class ChordPlan {
   /// The union of [headBoxes].
   Box get headsBox => _ink.headsBox;
 
-  /// What the chord covers against the slice line: its drawables, and the
-  /// stem its beam draws when it is beamed.
-  Iterable<Box> get boxes => _ink.boxes;
+  /// What the chord covers against the slice line: its drawables, the stem
+  /// its beam draws when it is beamed, and its graces' drawables.
+  Iterable<Box> get boxes => [
+    ..._ink.boxes,
+    for (final grace in graces)
+      for (final box in grace._ink.boxes) box.shift(grace.x, 0),
+  ];
 
   /// The head the stem leaves: the lowest of an upstem chord, the highest of
   /// a downstem one. It is never a head flipped across the stem.
@@ -585,11 +589,7 @@ Map<EventId, List<BarItem>> placeRests(
   return {
     for (final timed in rests) timed.event.id: const [],
     for (final rest in placed)
-      rest.timed.event.id: rest.items(
-        slice: slice,
-        staff: staff,
-        lines: lines,
-      ),
+      rest.timed.event.id: rest.items(slice: slice, staff: staff),
   };
 }
 
@@ -631,6 +631,7 @@ final class _Rest {
     required this.y,
     required this.fixed,
     required this.away,
+    required this.lines,
     required this.font,
   });
 
@@ -670,6 +671,7 @@ final class _Rest {
           : yOfStep(clef.staffStepOf(position)),
       fixed: position != null,
       away: up ? -1 : 1,
+      lines: lines,
       font: font,
     );
   }
@@ -677,6 +679,7 @@ final class _Rest {
   final TimedEvent timed;
   final Glyph glyph;
   final int dots;
+  final int lines;
   final SmuflFont font;
 
   /// The y of the glyph's origin.
@@ -690,18 +693,45 @@ final class _Rest {
 
   bool get _measure => timed.event is MeasureRest;
 
-  /// What the rest covers against its slice line. A whole-bar rest has no
-  /// slice line, so it covers every x.
+  /// What the rest covers against its slice line: its glyph, its dots and
+  /// its ledger line. A whole-bar rest has no slice line, so it covers every
+  /// x.
   Box get box {
     final ink = font[glyph].box.shift(0, y);
-    final right = _dotsRight(
-      ink.right,
-      dots,
-      font[Glyph.augmentationDot].box.width,
+    final drawn = Box(
+      ink.left,
+      ink.top,
+      _dotsRight(ink.right, dots, font[Glyph.augmentationDot].box.width),
+      ink.bottom,
     );
+    final own = switch (_ledger(0)) {
+      final ledger? => drawn.union(ledger.bounds),
+      null => drawn,
+    };
     return _measure
-        ? Box(double.negativeInfinity, ink.top, double.infinity, ink.bottom)
-        : Box(ink.left, ink.top, right, ink.bottom);
+        ? Box(double.negativeInfinity, own.top, double.infinity, own.bottom)
+        : own;
+  }
+
+  /// The ledger line of a whole or half rest off the staff, against [x], the
+  /// glyph's, or null. Such a rest is a block on a line, which it needs to be
+  /// read.
+  LineDraw? _ledger(double x) {
+    if (lines < 2 ||
+        (glyph != Glyph.restWhole && glyph != Glyph.restHalf) ||
+        (y >= 0 && y <= staffHeight) ||
+        y != y.roundToDouble()) {
+      return null;
+    }
+    final ink = font[glyph].box;
+    final defaults = font.defaults;
+    return LineDraw(
+      SpPoint(x + ink.left - defaults.legerLineExtension, y),
+      SpPoint(x + ink.right + defaults.legerLineExtension, y),
+      thickness: defaults.legerLineThickness,
+      ink: InkRole.ledgerLine,
+      owner: ElementOwner(timed.ref),
+    );
   }
 
   /// Whether [other] is under the rest or within its clearance above or
@@ -714,24 +744,14 @@ final class _Rest {
         other.top < own.bottom + _restClearance;
   }
 
-  List<BarItem> items({
-    required int slice,
-    required int staff,
-    required int lines,
-  }) {
+  List<BarItem> items({required int slice, required int staff}) {
     final owner = ElementOwner(timed.ref);
     final ink = font[glyph].box;
     final x = _measure ? -ink.width / 2 - ink.left : 0.0;
-    final defaults = font.defaults;
-    final left = x + ink.left - defaults.legerLineExtension;
-    final right = x + ink.right + defaults.legerLineExtension;
-    // A whole or half rest is a block on a line, which it needs to be read.
-    final ledger =
-        lines > 1 &&
-        (glyph == Glyph.restWhole || glyph == Glyph.restHalf) &&
-        (y < 0 || y > staffHeight) &&
-        y == y.roundToDouble();
-    final span = ledger ? (start: left, end: right) : null;
+    final ledger = _ledger(x);
+    final span = ledger == null
+        ? null
+        : (start: ledger.from.x, end: ledger.to.x);
     final dot = font[Glyph.augmentationDot].box;
     BarItem item(Drawable drawable) =>
         BarItem(slice, staff, drawable, centred: _measure, mark: span);
@@ -740,29 +760,26 @@ final class _Rest {
         glyphAt(font, glyph, SpPoint(x, y), ink: InkRole.rest, owner: owner),
       ),
       for (var i = 0; i < dots; i++)
-        item(_dot(dot, ink.right, i, y + _restDotRise(glyph, lines), 1, owner)),
-      if (ledger)
-        item(
-          LineDraw(
-            SpPoint(left, y),
-            SpPoint(right, y),
-            thickness: defaults.legerLineThickness,
-            ink: InkRole.ledgerLine,
-            owner: owner,
-          ),
-        ),
+        item(_dot(dot, ink.right, i, _restDotY(glyph, y, lines), 1, owner)),
+      if (ledger != null) item(ledger),
     ];
   }
 }
 
-/// How far the dots of a rest sit below its origin: the space above the
-/// middle line, from where the rest stands by itself.
-double _restDotRise(Glyph glyph, int lines) =>
-    yOfStep(5) -
-    _restLine(
-      glyph == Glyph.restWhole ? DurationBase.whole : DurationBase.quarter,
-      lines,
-    );
+/// The y of the dots of a rest whose origin is at [y]. A rest on a space has
+/// them in that space. A rest on a line has them where they are in the space
+/// above the middle line from where it stands by itself, moved as far as it
+/// moved.
+double _restDotY(Glyph glyph, double y, int lines) => y != y.roundToDouble()
+    ? y
+    : y +
+          yOfStep(5) -
+          _restLine(
+            glyph == Glyph.restWhole
+                ? DurationBase.whole
+                : DurationBase.quarter,
+            lines,
+          );
 
 /// How far the sign of a bar under [sign] reaches from slice [slice] of
 /// [end], the bar's end slice, in place of its whole-bar rest. A one-bar
