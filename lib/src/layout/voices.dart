@@ -5,11 +5,17 @@ library;
 import 'dart:math' as math;
 
 import 'chords.dart';
+import 'geometry.dart';
 
 /// Where a chord of [voiceOffsets] stands: how far right of its place alone,
 /// and whether its accidentals go right of the chords before it, against its
 /// own heads, and not left of them all.
 typedef VoiceOffset = ({double x, bool ownAccidentals});
+
+/// The accidentals of a chord of [voiceOffsets] stacked against its own
+/// heads alone: the room they take after another chord's head, and their
+/// boxes where the chord stands alone.
+typedef OwnAccidentals = ({double room, List<Box> boxes});
 
 const double _epsilon = 1e-9;
 
@@ -19,8 +25,9 @@ const List<VoiceOffset> _alone = [(x: 0, ownAccidentals: false)];
 const double _accidentalReach = 2;
 
 /// The places of [chords], given in voice order, which keep the heads, the
-/// stems and the flags of each clear of the others'. [room] is what the accidentals of the
-/// chord at an index take after another chord's head.
+/// stems and the flags of each clear of the others' and of the accidentals
+/// one takes against its own heads. [accidentals] are those of the chord at
+/// an index.
 ///
 /// A chord stays on the slice line where nothing of it meets a chord already
 /// there. So chords whose stems point apart share it while every head of the
@@ -34,43 +41,93 @@ const double _accidentalReach = 2;
 /// They take their places from the left in voice order, except that where an
 /// upstem chord reaches below a downstem one the downstem chord stands left.
 /// Of two chords that meet in a unison, the one with fewer dots stands left,
-/// and one without a stem on the side the other's stem points away from.
+/// and one without a stem on the side the other's stem points away from. A
+/// chord that would stand over the accidentals one before it takes against
+/// its own heads takes its place first, and that one moves on past it.
 List<VoiceOffset> voiceOffsets(
   List<ChordShape> chords, {
-  required double Function(int index) room,
+  required OwnAccidentals Function(int index) accidentals,
 }) {
   if (chords.length < 2) {
     return _alone;
   }
   final offsets = List<VoiceOffset>.filled(chords.length, _alone.first);
+  final queue = _leftToRight(chords);
   final placed = <int>[];
-  for (final i in _leftToRight(chords)) {
-    final chord = chords[i];
-    final before = [for (final j in placed) chords[j].shift(offsets[j].x)];
-    final stemsMeet = [
-      for (final other in before)
-        if (other.stem == StemSide.up && chord.stem == StemSide.down)
-          other.stemLeft - chord.stemLeft,
-    ]..sort();
-    final x = [0.0, ...stemsMeet]
-        .where((x) => before.every((other) => !_meet(other, chord.shift(x))))
-        .firstOrNull;
-    if (x != null) {
-      offsets[i] = (x: x, ownAccidentals: false);
+  final moved = <(int, int)>{};
+  while (queue.isNotEmpty) {
+    final i = queue.removeAt(0);
+    final offset = _offsetOf(
+      chords[i],
+      [for (final j in placed) chords[j].shift(offsets[j].x)],
+      room: () => accidentals(i).room,
+    );
+    final standing = chords[i].shift(offset.x);
+    final movers = [
+      for (final j in placed)
+        if (offsets[j].ownAccidentals &&
+            !moved.contains((i, j)) &&
+            _over(standing, accidentals(j).boxes, offsets[j].x))
+          j,
+    ];
+    if (movers.isEmpty) {
+      offsets[i] = offset;
+      placed.add(i);
     } else {
-      final inner = before.any((other) => _altersUnison(other, chord))
-          ? room(i)
-          : 0.0;
-      final past = _pastAll(
-        before,
-        chord,
-        reach: inner > 0 ? _accidentalReach : 0,
-      );
-      offsets[i] = (x: past - chord.left + inner, ownAccidentals: inner > 0);
+      for (final j in movers) {
+        moved.add((i, j));
+        placed.remove(j);
+      }
+      queue.insertAll(0, [i, ...movers]);
     }
-    placed.add(i);
   }
   return offsets;
+}
+
+/// Where [chord] stands beside [before], the chords already placed: the
+/// first place where it meets none of them, or past them all. [room] is
+/// what its accidentals take after another chord's head.
+VoiceOffset _offsetOf(
+  ChordShape chord,
+  List<ChordShape> before, {
+  required double Function() room,
+}) {
+  final stemsMeet = [
+    for (final other in before)
+      if (other.stem == StemSide.up && chord.stem == StemSide.down)
+        other.stemLeft - chord.stemLeft,
+  ]..sort();
+  final x = [0.0, ...stemsMeet]
+      .where((x) => before.every((other) => !_meet(other, chord.shift(x))))
+      .firstOrNull;
+  if (x != null) {
+    return (x: x, ownAccidentals: false);
+  }
+  final inner = before.any((other) => _altersUnison(other, chord))
+      ? room()
+      : 0.0;
+  final past = _pastAll(
+    before,
+    chord,
+    reach: inner > 0 ? _accidentalReach : 0,
+  );
+  return (x: past - chord.left + inner, ownAccidentals: inner > 0);
+}
+
+/// Whether a head, the stem or the flag of [chord] is drawn over one of
+/// [signs] moved [dx] to the right.
+bool _over(ChordShape chord, List<Box> signs, double dx) {
+  final ink = [...chord.boxes, ?chord.stemRun, ?chord.flag];
+  for (final sign in signs) {
+    final at = sign.shift(dx, 0);
+    for (final box in ink) {
+      if (_across(box.left, box.right, at.left, at.right) > _epsilon &&
+          _across(box.top, box.bottom, at.top, at.bottom) > _epsilon) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 /// The right edge of the heads of [before], and of a flag among theirs that

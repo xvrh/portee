@@ -1134,6 +1134,94 @@ void main() {
       expect(lower.origin.y, yOfStep(1));
       expect(upper.origin.x, lower.origin.x);
     });
+
+    test('dots of both voices in one space are one dot', () {
+      final plans = together(
+        chordOf(1, 'C#5 G5', value: dottedQuarter),
+        chordOf(2, 'E4 C5', value: dottedEighth),
+      );
+      final inSpace = inkOf(
+        plans,
+        InkRole.dot,
+      ).cast<GlyphDraw>().where((dot) => dot.origin.y == yOfStep(5));
+
+      expect(inSpace, hasLength(2));
+      expect(inSpace.first.bounds, inSpace.last.bounds);
+    });
+  });
+
+  group('chords of three voices that start together', () {
+    List<ChordPlan> threeTogether(
+      ChordEvent one,
+      ChordEvent two,
+      ChordEvent three,
+    ) => voicesOf(barOf([one], two: [two], three: [three]));
+
+    test('a dot clears an accidental another voice takes between two heads, '
+        'in line with the dots of the chord on its stem', () {
+      final plans = threeTogether(
+        chordOf(1, 'E4', value: dottedEighth),
+        chordOf(2, 'Eb4', value: dottedQuarter),
+        chordOf(3, 'G4', value: dottedEighth),
+      );
+      final flat = inkOf(plans, InkRole.accidental).single.bounds;
+      final dots = inkOf(plans, InkRole.dot);
+
+      for (final dot in dots) {
+        expect(overlap(dot.bounds, flat), isFalse);
+      }
+      expect(dots.map((dot) => dot.bounds.left).toSet(), hasLength(1));
+    });
+
+    test('chords of one value on one stem draw one flag, at the far tip', () {
+      final plans = threeTogether(
+        chordOf(1, 'E4', value: eighth),
+        chordOf(2, 'C4'),
+        chordOf(3, 'G4', value: eighth),
+      );
+      final [low, _, high] = plans;
+      final flag = flagsIn(inkOf(plans, InkRole.flag)).single;
+      final [lowStem, highStem] = [
+        for (final plan in [low, high])
+          stemsIn(
+            placeChord(plan, slice: 0, staff: 0).map((item) => item.drawable),
+          ).single,
+      ];
+
+      expect(flag.owner, ElementOwner(high.timed.ref));
+      expect(highStem.to.y, closeTo(yOfStep(2) - stemLength, 1e-9));
+      expect(lowStem.from.x, closeTo(highStem.from.x, 1e-9));
+      expect(lowStem.to.y, lessThan(highStem.from.y));
+    });
+
+    test('a chord that stays on the slice line keeps clear of the accidental '
+        'another takes between two heads', () {
+      final plans = threeTogether(
+        chordOf(1, 'E#5', value: whole),
+        chordOf(2, 'E5'),
+        chordOf(3, 'G5', value: whole),
+      );
+      final [altered, _, beside] = plans;
+      final sharp = accidentalsIn(
+        inkOf(plans, InkRole.accidental),
+      ).singleWhere((sign) => sign.glyph == Glyph.accidentalSharp).bounds;
+
+      expect(beside.headsBox.left, closeTo(0, 1e-9));
+      expect(sharp.left, greaterThan(beside.headsBox.right));
+      expect(sharp.right, lessThan(altered.headsBox.left));
+    });
+
+    test('accidentals stacked left of the heads clear one another takes '
+        'between two heads', () {
+      final plans = threeTogether(
+        chordOf(1, 'C5', value: half),
+        chordOf(2, 'A4 B4 C#5', value: dottedQuarter),
+        chordOf(3, 'F#4', value: dottedEighth),
+      );
+      final [first, second] = inkOf(plans, InkRole.accidental);
+
+      expect(overlap(first.bounds, second.bounds), isFalse);
+    });
   });
 
   group('rests', () {
