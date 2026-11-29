@@ -60,4 +60,7 @@ macOS, and the benchmark, quickly, on macOS and Linux arm64.
 MIT (`LICENSE`). The engine started as khuur 0.7.0 by Tseku210, MIT; the first
 commit is that release unchanged, so `git diff` from it shows everything changed
 since. The Bravura font and its metadata (Steinberg) are under the SIL Open
-Font License 1.1 (`OFL.txt`, `tool/check/assets/OFL.txt`).
+Font License 1.1 (`OFL.txt`, `tool/check/assets/OFL.txt`). The pieces of
+`tool/check/corpus/suite/` are the LilyPond project's MusicXML test suite, as
+shipped in music21: MIT too, under their own copyright
+(`tool/check/corpus/suite/LICENSE`).
