@@ -201,6 +201,7 @@ final class RestEvent extends Event {
     required this.value,
     super.articulations,
     this.hidden = false,
+    this.position,
   });
 
   /// Written value. An enclosing [Tuplet] scales the time it lasts.
@@ -208,6 +209,11 @@ final class RestEvent extends Event {
 
   /// Present in the timeline but not printed.
   final bool hidden;
+
+  /// Where the rest prints, as the written pitch of the staff position the
+  /// glyph's origin sits on (MusicXML's `<display-step>` and
+  /// `<display-octave>`). Null where layout places it.
+  final Pitch? position;
 
   @override
   Length get span => value.length;
@@ -224,10 +230,14 @@ final class MeasureRest extends Event {
     required super.id,
     required this.span,
     super.articulations,
+    this.position,
   });
 
   @override
   final Length span;
+
+  /// Where the rest prints, as [RestEvent.position] does.
+  final Pitch? position;
 }
 
 /// A tuplet: [members] are written as if they filled `ratio.actual` units

@@ -42,18 +42,52 @@ ChordPlan planOf(
 }) {
   final timed = timedOf(view, index: index, voice: voice);
   final staff = view.staves.first;
-  return planChord(
-    timed: timed,
-    chord: timed.event as ChordEvent,
+  return planChords(
+    [
+      (
+        timed: timed,
+        chord: timed.event as ChordEvent,
+        stem: sideOf(view, index: index, voice: voice),
+        beamed: beamed,
+      ),
+    ],
     staff: staff,
     lines: staff.part.staves
         .firstWhere((s) => s.id == staff.source.staff)
         .lines,
-    stem: sideOf(view, index: index, voice: voice),
-    beamed: beamed,
+    style: style,
+  ).single;
+}
+
+/// The first chord of each voice of [view], planned together.
+List<ChordPlan> voicesOf(MeasureView view) {
+  final staff = view.staves.first;
+  return planChords(
+    [
+      for (final (voice, events) in staff.voices.indexed)
+        (
+          timed: events.events.first,
+          chord: events.events.first.event as ChordEvent,
+          stem: sideOf(view, voice: voice),
+          beamed: false,
+        ),
+    ],
+    staff: staff,
+    lines: 5,
     style: style,
   );
 }
+
+/// [one] in voice one and [two] in voice two, starting together.
+List<ChordPlan> together(ChordEvent one, ChordEvent two) =>
+    voicesOf(barOf([one], two: [two]));
+
+/// The drawables of [ink] that [plans] place against their slice.
+List<Drawable> inkOf(List<ChordPlan> plans, InkRole ink) => [
+  for (final plan in plans)
+    for (final item in placeChord(plan, slice: 0, staff: 0))
+      if (item.drawable.ink == ink) item.drawable,
+];
 
 List<Drawable> chordItems(
   MeasureView view, {
@@ -72,14 +106,17 @@ List<Drawable> chordItems(
 
 List<BarItem> restBarItems(MeasureView view, {int index = 0, int voice = 0}) {
   final staff = view.staves.first;
-  return placeRest(
-    timed: timedOf(view, index: index, voice: voice),
+  final timed = timedOf(view, index: index, voice: voice);
+  return placeRests(
+    [timed],
     slice: 0,
     staff: 0,
     voiceCount: staff.voices.length,
     lines: staff.part.staves.first.lines,
+    clef: staff.clef,
+    beside: const [],
     style: style,
-  );
+  )[timed.event.id]!;
 }
 
 List<Drawable> restItems(MeasureView view, {int index = 0, int voice = 0}) => [
@@ -918,6 +955,184 @@ void main() {
 
     test('a chord without graces plans none', () {
       expect(planOf(barOf([chordOf(1, 'C5')])).graces, isEmpty);
+    });
+  });
+
+  group('chords of two voices that start together', () {
+    final stem = font.defaults.stemThickness;
+
+    test('a second apart, the downstem head stands right of the upstem one, '
+        'their stems as one', () {
+      final [up, down] = together(chordOf(1, 'E4'), chordOf(2, 'D4'));
+
+      expect(up.headsBox.left, closeTo(headBox.left, 1e-9));
+      expect(down.headsBox.left, closeTo(up.headsBox.right - stem, 1e-9));
+      expect(stemOf(down).x, closeTo(stemOf(up).x, 1e-9));
+      expect(down.reach.right, closeTo(down.headsBox.right, 1e-9));
+    });
+
+    test('a third apart, both stand on the slice line', () {
+      final [up, down] = together(chordOf(1, 'E4'), chordOf(2, 'C4'));
+
+      expect(up.headsBox.left, closeTo(headBox.left, 1e-9));
+      expect(down.headsBox.left, closeTo(headBox.left, 1e-9));
+    });
+
+    test('a unison both write alike is one head', () {
+      final [up, down] = together(
+        chordOf(1, 'G4', value: eighth),
+        chordOf(2, 'G4'),
+      );
+
+      expect(down.headsBox, up.headsBox);
+    });
+
+    test('a unison of a half and a quarter stands side by side, the half '
+        'left', () {
+      final [long, short] = together(
+        chordOf(1, 'G4', value: half),
+        chordOf(2, 'G4'),
+      );
+
+      expect(long.headsBox.left, closeTo(headBox.left, 1e-9));
+      expect(short.headsBox.left, closeTo(long.headsBox.right, 1e-9));
+    });
+
+    test('of a unison the dotted note stands right of the undotted one', () {
+      final [dotted, plain] = together(
+        chordOf(1, 'A4', value: dottedQuarter),
+        chordOf(2, 'A4'),
+      );
+      final dot = inkOf([dotted, plain], InkRole.dot).single;
+
+      expect(plain.headsBox.left, closeTo(headBox.left, 1e-9));
+      expect(dotted.headsBox.left, closeTo(plain.headsBox.right, 1e-9));
+      expect(dot.bounds.left, greaterThan(dotted.headsBox.right));
+    });
+
+    test('where the voices cross, the downstem chord stands left', () {
+      for (final (one, two) in [('C4', 'D4'), ('A4', 'C5')]) {
+        final [up, down] = together(chordOf(1, one), chordOf(2, two));
+
+        expect(down.headsBox.left, closeTo(headBox.left, 1e-9));
+        expect(up.headsBox.left, closeTo(down.headsBox.right, 1e-9));
+      }
+    });
+
+    test('two whole notes in unison stand side by side', () {
+      final [one, two] = together(
+        chordOf(1, 'A4', value: whole),
+        chordOf(2, 'A4', value: whole),
+      );
+
+      expect(two.headsBox.left, closeTo(one.headsBox.right, 1e-9));
+    });
+
+    test('a whole note in a unison stands on the side the other stem points '
+        'away from', () {
+      final [stemUp, wholeBelow] = together(
+        chordOf(1, 'A4', value: half),
+        chordOf(2, 'A4', value: whole),
+      );
+      final [wholeAbove, stemDown] = together(
+        chordOf(3, 'A4', value: whole),
+        chordOf(4, 'A4', value: half),
+      );
+
+      expect(wholeBelow.headsBox.right, lessThan(stemUp.headsBox.right));
+      expect(stemDown.headsBox.right, lessThan(wholeAbove.headsBox.right));
+    });
+
+    test('the accidentals of both voices stand left of every head, clear of '
+        'each other', () {
+      final plans = together(chordOf(1, 'F#4'), chordOf(2, 'E#4'));
+      final [first, second] = inkOf(plans, InkRole.accidental);
+
+      for (final head in inkOf(plans, InkRole.notehead)) {
+        expect(first.bounds.right, lessThan(head.bounds.left));
+        expect(second.bounds.right, lessThan(head.bounds.left));
+      }
+      expect(
+        first.bounds.right <= second.bounds.left ||
+            second.bounds.right <= first.bounds.left,
+        isTrue,
+      );
+    });
+
+    test('a unison altered in one voice takes its accidental between the two '
+        'heads', () {
+      final [natural, sharp] = together(chordOf(1, 'G4'), chordOf(2, 'G#4'));
+      final accidental = inkOf([natural, sharp], InkRole.accidental).single;
+
+      expect(accidental.bounds.left, greaterThan(natural.headsBox.right));
+      expect(accidental.bounds.right, lessThan(sharp.headsBox.left));
+    });
+
+    test('where the voices cross, an accidental stands left of the other '
+        'voice\'s stem and flag', () {
+      for (final (one, two) in [
+        (chordOf(1, 'F#4'), chordOf(2, 'C5')),
+        (chordOf(3, 'A#4', value: half), chordOf(4, 'G5', value: eighth)),
+      ]) {
+        final plans = together(one, two);
+        final accidental = inkOf(plans, InkRole.accidental).single.bounds;
+
+        for (final other in [
+          ...inkOf(plans, InkRole.stem),
+          ...inkOf(plans, InkRole.flag),
+          ...inkOf(plans, InkRole.notehead),
+        ]) {
+          final box = other.bounds;
+          expect(
+            accidental.right <= box.left ||
+                accidental.left >= box.right ||
+                accidental.bottom <= box.top ||
+                accidental.top >= box.bottom,
+            isTrue,
+            reason: '${other.ink}',
+          );
+        }
+      }
+    });
+
+    test('a note side by side with a flagged one stands past a flag that '
+        'reaches it, as does its accidental', () {
+      final unlike = together(
+        chordOf(1, 'A4', value: sixteenth),
+        chordOf(2, 'A4', value: half),
+      );
+      final altered = together(
+        chordOf(3, 'G4', value: eighth),
+        chordOf(4, 'G#4'),
+      );
+      final flag = inkOf(unlike, InkRole.flag).single.bounds;
+      final other = inkOf(altered, InkRole.flag).single.bounds;
+      final accidental = inkOf(altered, InkRole.accidental).single.bounds;
+
+      expect(unlike[1].headsBox.left, greaterThanOrEqualTo(flag.right));
+      expect(accidental.left, greaterThanOrEqualTo(other.right));
+    });
+
+    test('graces that two voices play together stand at one x', () {
+      final [up, down] = together(
+        chordOf(1, 'C5', graces: [graceOf(3, 'D5')]),
+        chordOf(2, 'F4', graces: [graceOf(4, 'G4')]),
+      );
+
+      expect(up.graces.single.x, down.graces.single.x);
+    });
+
+    test('dots line up right of every head, those of the lower voice under '
+        'its line', () {
+      final plans = together(
+        chordOf(1, 'B4', value: dottedQuarter),
+        chordOf(2, 'G4', value: dottedQuarter),
+      );
+      final [upper, lower] = inkOf(plans, InkRole.dot).cast<GlyphDraw>();
+
+      expect(upper.origin.y, yOfStep(5));
+      expect(lower.origin.y, yOfStep(1));
+      expect(upper.origin.x, lower.origin.x);
     });
   });
 

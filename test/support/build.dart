@@ -225,8 +225,17 @@ List<VoiceItem> fitted(
   VoiceSlot slot,
   FreshIds ids,
 ) {
-  if (items case [MeasureRest(:final id, :final articulations)]) {
-    return [MeasureRest(id: id, span: length, articulations: articulations)];
+  if (items case [
+    MeasureRest(:final id, :final articulations, :final position),
+  ]) {
+    return [
+      MeasureRest(
+        id: id,
+        span: length,
+        articulations: articulations,
+        position: position,
+      ),
+    ];
   }
   final kept = <VoiceItem>[];
   var used = Length.zero;

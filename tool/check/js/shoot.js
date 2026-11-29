@@ -25,7 +25,7 @@ const cropsFile = opt('crops', '');
 const COLORS = {
   'text-note': '#e6194b', 'text-text': '#f58231', 'text-barline': '#911eb4', 'dynamics-note': '#3cb44b',
   'accidental-prev': '#4363d8', 'dot-next': '#42d4f4', 'mark-beam': '#f032e6', 'curve-note': '#bfef45',
-  'hairpin-text': '#9a6324',
+  'hairpin-text': '#9a6324', 'head-head': '#808000', 'rest-head': '#800000',
 };
 
 function prepare({ hits, colors, px, vrv }) {

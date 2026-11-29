@@ -407,6 +407,7 @@ final class RestRecord extends EventRecord {
     required this.measure,
     required this.rest,
     required this.durationSource,
+    this.position,
   });
 
   /// The value its duration is written as, or null when none is: a whole
@@ -427,6 +428,10 @@ final class RestRecord extends EventRecord {
 
   /// The `<duration>`, named when no value writes the rest.
   final Source durationSource;
+
+  /// The staff position of the rest's `<display-step>` and
+  /// `<display-octave>`, or null without both.
+  final Pitch? position;
 
   /// The fermatas the rest's `<fermata>` elements state.
   final Set<Articulation> fermatas = {};
