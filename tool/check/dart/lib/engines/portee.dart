@@ -337,6 +337,7 @@ class PorteeEngine implements Engine {
         :final midThickness,
         :final endThickness,
         :final dashed,
+        :final outline,
       ):
         final pts = cubic(
           [start.x, start.y - top0],
@@ -355,18 +356,15 @@ class PorteeEngine implements Engine {
             width: endThickness + midThickness * 0.75,
           ),
         );
-        String p(SpPoint a, double off) =>
-            '${SvgOut.n(a.x)} ${SvgOut.n(a.y - top0 + off)}';
+        String p(SpPoint a) => '${SvgOut.n(a.x)} ${SvgOut.n(a.y - top0)}';
         if (dashed) {
           svg.add(
-            '<path class="$kind" d="M${p(start, 0)} C${p(control1, 0)} ${p(control2, 0)} ${p(end, 0)}" stroke-width="${SvgOut.n(midThickness)}" stroke-dasharray="0.3 0.2"/>',
+            '<path class="$kind" d="M${p(start)} C${p(control1)} ${p(control2)} ${p(end)}" stroke-width="${SvgOut.n(midThickness)}" stroke-dasharray="0.3 0.2"/>',
           );
         } else {
-          final up = (control1.y + control2.y) / 2 < (start.y + end.y) / 2;
-          final s = midThickness * (up ? 1 : -1) * 1.33;
+          final [a, b, c, d, e, f] = [for (final at in outline) p(at)];
           svg.add(
-            '<path class="fill $kind" d="M${p(start, 0)} C${p(control1, 0)} ${p(control2, 0)} ${p(end, 0)} '
-            'C${p(control2, s)} ${p(control1, s)} ${p(start, 0)}Z" stroke="#000" stroke-width="${SvgOut.n(endThickness)}"/>',
+            '<path class="fill $kind" d="M$a C$b $c $d C$e $f ${a}Z" stroke="#000" stroke-width="${SvgOut.n(endThickness)}"/>',
           );
         }
       case GlyphRunDraw(:final glyph, :final from, :final to, :final count):

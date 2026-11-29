@@ -45,18 +45,10 @@ String drawableSvg(Drawable d, double dy) {
         if (spec.italic) 'font-style:italic',
       ].join(';');
       return '<text class="t" style="font-size:${spec.size}px;$style" x="${f(origin.x)}" y="${f(origin.y + dy)}">${esc(text)}</text>';
-    case CurveDraw(
-      :final start,
-      :final control1,
-      :final control2,
-      :final end,
-      :final midThickness,
-      :final endThickness,
-    ):
-      final s = midThickness / 1.5;
-      return '<path stroke="#000" stroke-width="${endThickness.toStringAsFixed(3)}" d="M${f(start.x)} ${f(start.y + dy)} '
-          'C${f(control1.x)} ${f(control1.y + dy - s)} ${f(control2.x)} ${f(control2.y + dy - s)} ${f(end.x)} ${f(end.y + dy)} '
-          'C${f(control2.x)} ${f(control2.y + dy + s)} ${f(control1.x)} ${f(control1.y + dy + s)} ${f(start.x)} ${f(start.y + dy)}Z"/>';
+    case CurveDraw(:final outline, :final endThickness):
+      String at(int i) => '${f(outline[i].x)} ${f(outline[i].y + dy)}';
+      return '<path stroke="#000" stroke-width="${endThickness.toStringAsFixed(3)}" '
+          'd="M${at(0)} C${at(1)} ${at(2)} ${at(3)} C${at(4)} ${at(5)} ${at(0)}Z"/>';
     case GlyphRunDraw(:final glyph, :final from, :final to, :final count):
       return [
         for (var i = 0; i < count; i++)

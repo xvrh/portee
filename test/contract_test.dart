@@ -32,6 +32,30 @@ bool _spansStaves(Drawable drawable, SystemLayout system, Score score) =>
     };
 
 void main() {
+  test('a curve\'s outline is its centreline, midThickness wide at the '
+      'middle', () {
+    const curve = CurveDraw(
+      start: SpPoint.zero,
+      control1: SpPoint(1, -2),
+      control2: SpPoint(3, -2),
+      end: SpPoint(4, 0),
+      endThickness: 0.1,
+      midThickness: 0.3,
+      ink: InkRole.slur,
+    );
+    final [a, b, c, d, e, f] = curve.outline;
+    SpPoint middle(SpPoint p0, SpPoint p1, SpPoint p2, SpPoint p3) => SpPoint(
+      (p0.x + 3 * p1.x + 3 * p2.x + p3.x) / 8,
+      (p0.y + 3 * p1.y + 3 * p2.y + p3.y) / 8,
+    );
+
+    expect([a, d], [curve.start, curve.end]);
+    expect(
+      middle(d, e, f, a).y - middle(a, b, c, d).y,
+      closeTo(curve.midThickness, 1e-12),
+    );
+  });
+
   test('every drawable is on its staff, unless it spans staves', () {
     for (final file in _corpus) {
       final (:score, :layout) = oneLineOf(file.readAsStringSync());

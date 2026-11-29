@@ -590,6 +590,23 @@ final class CurveDraw extends Drawable {
     );
   }
 
+  /// The shape to fill as one closed path, then stroke [endThickness] wide:
+  /// a cubic through the first four points, and one from the fourth through
+  /// the last two back to the first. A [dashed] curve is not filled; its
+  /// centreline is stroked [midThickness] wide.
+  List<SpPoint> get outline {
+    // Moving both control points by `lift` moves the middle 0.75 of it.
+    final lift = midThickness / 1.5;
+    return [
+      start,
+      control1.shift(0, -lift),
+      control2.shift(0, -lift),
+      end,
+      control2.shift(0, lift),
+      control1.shift(0, lift),
+    ];
+  }
+
   /// The centreline at [t], from [start] at 0 to [end] at 1.
   SpPoint pointAt(double t) => SpPoint(
     _cubic(start.x, control1.x, control2.x, end.x, t),
