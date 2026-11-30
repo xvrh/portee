@@ -751,7 +751,7 @@ List<({Articulation kind, _Hung mark})> _articulations(
   int voices,
   EngravingStyle style,
 ) {
-  final stored = plan.chord.articulations;
+  final stored = _drawn(plan.chord, style);
   if (stored.isEmpty) {
     return const [];
   }
@@ -828,17 +828,22 @@ List<_Hung> _fermatas(TimedEvent timed, int voices, EngravingStyle style) {
     side: side,
     gap: _markGap,
   );
+  final drawn = _drawn(event, style);
   return [
-    if (event.articulations.contains(Articulation.fermata))
+    if (drawn.contains(Articulation.fermata))
       fermata(Articulation.fermata, _sideOf(timed.voice, voices, Side.above)),
-    if (event.articulations.contains(Articulation.invertedFermata))
+    if (drawn.contains(Articulation.invertedFermata))
       fermata(Articulation.invertedFermata, Side.below),
   ];
 }
 
+/// The articulations of [event], or none when `style.omit` holds them.
+Set<Articulation> _drawn(Event event, EngravingStyle style) =>
+    style.laysOut(MarkKind.articulations) ? event.articulations : const {};
+
 /// The comma of a chord marked to breathe after it, above the staff.
 _Hung? _breath(ChordPlan plan, EngravingStyle style) =>
-    plan.chord.articulations.contains(Articulation.breathMark)
+    _drawn(plan.chord, style).contains(Articulation.breathMark)
     ? (
         row: _Row(
           style.font,
@@ -984,7 +989,7 @@ List<_Hung> _stringMarks(
   final marks = <_Hung>[];
   for (final note in notes) {
     final finger = note.fingering;
-    if (finger == null) {
+    if (finger == null || !style.laysOut(MarkKind.fingerings)) {
       continue;
     }
     final row = _Row(

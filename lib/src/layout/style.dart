@@ -28,6 +28,7 @@ final class EngravingStyle {
     this.quarterTones = QuarterToneGlyphs.steinZimmermann,
     this.stringNumbers = StringNumbers.circled,
     this.chordSymbols = ChordSymbolSpelling.asStored,
+    this.omit = const {},
   });
 
   /// The style with every default.
@@ -102,6 +103,19 @@ final class EngravingStyle {
   /// How chord symbols on a transposing staff are spelled.
   final ChordSymbolSpelling chordSymbols;
 
+  /// The kinds of marks left out of the layout. Each is laid out as if the
+  /// score had none: it draws nothing and keeps no room, so the notes it
+  /// pushed apart and the rows it took close up. The timeline does not
+  /// change. Empty by default, so every mark is laid out.
+  ///
+  /// A whole-bar rest's fermata still keeps its bar from folding into a
+  /// multi-measure rest, as `MeasureView.isRestOnly` is conservative.
+  final Set<MarkKind> omit;
+
+  /// Whether the marks of [kind] are laid out, which is unless [omit] holds
+  /// it.
+  bool laysOut(MarkKind kind) => !omit.contains(kind);
+
   /// The text spec for [role], from [text] when it overrides the role and
   /// from [TextRole.standard] otherwise.
   TextSpec specOf(TextRole role) => text[role] ?? role.standard;
@@ -127,6 +141,7 @@ final class EngravingStyle {
     QuarterToneGlyphs? quarterTones,
     StringNumbers? stringNumbers,
     ChordSymbolSpelling? chordSymbols,
+    Set<MarkKind>? omit,
   }) => EngravingStyle(
     font: font ?? this.font,
     spacing: spacing ?? this.spacing,
@@ -146,6 +161,7 @@ final class EngravingStyle {
     quarterTones: quarterTones ?? this.quarterTones,
     stringNumbers: stringNumbers ?? this.stringNumbers,
     chordSymbols: chordSymbols ?? this.chordSymbols,
+    omit: omit ?? this.omit,
   );
 
   @override
@@ -168,7 +184,8 @@ final class EngravingStyle {
       other.partNames == partNames &&
       other.quarterTones == quarterTones &&
       other.stringNumbers == stringNumbers &&
-      other.chordSymbols == chordSymbols;
+      other.chordSymbols == chordSymbols &&
+      _sameKinds(other.omit, omit);
 
   @override
   int get hashCode => Object.hash(
@@ -192,8 +209,12 @@ final class EngravingStyle {
     quarterTones,
     stringNumbers,
     chordSymbols,
+    Object.hashAllUnordered(omit),
   );
 }
+
+bool _sameKinds(Set<MarkKind> a, Set<MarkKind> b) =>
+    a.length == b.length && a.containsAll(b);
 
 bool _sameText(Map<TextRole, TextSpec> a, Map<TextRole, TextSpec> b) =>
     a.length == b.length && a.entries.every((e) => b[e.key] == e.value);
@@ -245,6 +266,29 @@ final class SpacingPolicy {
   @override
   int get hashCode =>
       Object.hash(quarterSpace, ratio, minGap, barPad, restRunWidth);
+}
+
+/// A kind of mark a style can leave out of the layout
+/// ([EngravingStyle.omit]).
+enum MarkKind {
+  /// Every `ChordSymbol`.
+  chordSymbols,
+
+  /// Every `Lyric`, with its hyphens and extenders.
+  lyrics,
+
+  /// Every `DynamicMark`, the words written with it included, and every
+  /// `Hairpin`.
+  dynamics,
+
+  /// Every `TextMark`.
+  textDirections,
+
+  /// Every `PitchedNote.fingering`.
+  fingerings,
+
+  /// Every `Articulation`, fermatas and breath marks included.
+  articulations,
 }
 
 /// Which SMuFL family spells quarter-tone accidentals.
