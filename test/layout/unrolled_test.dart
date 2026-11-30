@@ -441,6 +441,106 @@ void main() {
       expect(line.boundsOf(eventRef(21, bar: 2), pass: 2), isNull);
     });
 
+    test('draws in the bar of each pass, its passes together all it draws, '
+        'and nothing past its last', () {
+      final line = unrolled(endings());
+      final ref = eventRef(1);
+      final drawn = [
+        for (final pass in [1, 2]) line.drawablesOf(ref, pass: pass).toList(),
+      ];
+
+      for (final (index, drawables) in drawn.indexed) {
+        final bar = barFor(line, 1, index + 1);
+        expect(drawables, isNotEmpty);
+        for (final drawable in drawables) {
+          expect(drawable.bounds.left, greaterThan(bar.left));
+          expect(drawable.bounds.right, lessThan(bar.right));
+        }
+      }
+      expect(
+        drawn.expand((drawables) => drawables),
+        unorderedEquals(line.systemAt(0).drawablesOf(ElementOwner(ref))),
+      );
+      expect(line.drawablesOf(ref, pass: 3), isEmpty);
+      expect(line.drawablesOf(eventRef(21, bar: 2), pass: 2), isEmpty);
+    });
+
+    test('keeps a tie into the bar played next with the pass it starts on', () {
+      final score = marked(quarters(3, tiedOn: {2}), {2: repeatEnd()});
+      final line = unrolled(score);
+      final ref = eventRef(14, bar: 1);
+
+      for (final pass in [1, 2]) {
+        final bar = barFor(line, 2, pass);
+        final ties = line
+            .drawablesOf(ref, pass: pass)
+            .where((drawable) => drawable.ink == InkRole.tie)
+            .map((drawable) => drawable.bounds);
+
+        expect(ties, hasLength(1));
+        expect(ties.single.left, greaterThan(bar.left));
+        expect(ties.single.right, greaterThan(bar.right));
+      }
+    });
+
+    test('draws all of itself on a page whatever the pass, moved down to its '
+        'system as its bounds are', () {
+      final score = endings().copyWith(meta: const ScoreMeta(title: 'Title'));
+      final page = SheetLayout(score, width: 40, text: const FakeMeasurer());
+      final ref = eventRef(1);
+      final index = page.systemOfRef(ref)!;
+      final top = page.tops[index];
+      final drawn = [
+        for (final drawable
+            in page
+                .systemAt(index)
+                .drawablesOf(
+                  ElementOwner(ref),
+                ))
+          drawable.shift(0, top),
+      ];
+
+      expect(top, greaterThan(0));
+      for (final pass in [1, 2, 3]) {
+        expect(page.drawablesOf(ref, pass: pass).toList(), drawn);
+      }
+      expect(
+        lineOf(score).drawablesOf(ref, pass: 2).toList(),
+        lineOf(score).systemAt(0).drawablesOf(ElementOwner(ref)).toList(),
+      );
+    });
+
+    test('has as bounds the box of what it draws on the pass', () {
+      final score = endings().copyWith(meta: const ScoreMeta(title: 'Title'));
+      final layouts = [
+        unrolled(score),
+        SheetLayout(score, width: 40, text: const FakeMeasurer()),
+      ];
+      var drawnSome = 0;
+
+      for (final layout in layouts) {
+        for (var bar = 0; bar < score.measures.length; bar++) {
+          for (var beat = 0; beat < 4; beat++) {
+            final ref = eventRef(bar * 10 + beat + 1, bar: bar);
+            for (final pass in [1, 2, 3]) {
+              final boxes = layout
+                  .drawablesOf(ref, pass: pass)
+                  .map((drawable) => drawable.bounds);
+              if (boxes.isNotEmpty) {
+                drawnSome++;
+              }
+              expect(
+                layout.boundsOf(ref, pass: pass),
+                boxes.isEmpty ? isNull : boxes.reduce((a, b) => a.union(b)),
+                reason: '$ref on pass $pass',
+              );
+            }
+          }
+        }
+      }
+      expect(drawnSome, 5 * 4 + 16 * 3);
+    });
+
     test('tapped names the pass of the bar it is drawn in', () {
       final line = unrolled(endings());
       final ref = eventRef(2);

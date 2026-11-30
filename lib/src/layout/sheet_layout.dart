@@ -68,7 +68,8 @@ PlacedBar? _copyNear(SystemLayout system, MeasureId measure, double x) {
 /// through [systemCount], [tops] and [heightOf]. A system's drawables are
 /// assembled the first time [systemAt] is asked for it and kept, so a view
 /// that shows five systems of a hundred assembles five. [hitTest],
-/// [signatureAt], [boundsOf] and [playheadAt] assemble the systems they read.
+/// [signatureAt], [drawablesOf], [boundsOf] and [playheadAt] assemble the
+/// systems they read.
 ///
 /// Sheet space has its origin at the top-left of the header block, y down.
 final class SheetLayout {
@@ -456,19 +457,36 @@ final class SheetLayout {
     null => null,
   };
 
-  /// In sheet space, or null when [ref] is drawn nowhere (a hidden staff,
-  /// or an event no longer in the score). On a line laid out in play order,
-  /// in the bar drawn for [pass] of its bar, and null when the bar plays
-  /// fewer times.
-  Box? boundsOf(ElementRef ref, {int pass = 1}) {
+  /// The box around [drawablesOf] [ref] on [pass], in sheet space, or null
+  /// when that is nothing: a hidden staff, an event no longer in the score,
+  /// or a pass its bar does not play.
+  Box? boundsOf(ElementRef ref, {int pass = 1}) =>
+      _union(drawablesOf(ref, pass: pass));
+
+  /// What [ref] draws, as `SystemLayout.drawablesOf` gives it, but in sheet
+  /// space: each drawable moved down by its system's top, so it lies in
+  /// [boundsOf]'s box. None when [ref] is drawn nowhere (a hidden staff, or
+  /// an event no longer in the score).
+  ///
+  /// On a line laid out in play order, where a bar is drawn once per pass,
+  /// only the drawables whose left edge is nearest the bar drawn for [pass]
+  /// of all the copies of the bar, so a tie running on into the next bar
+  /// stays with the pass it starts on. None when the bar plays fewer times.
+  /// On a page and on [SheetLayout.oneLine], where a bar stands for all its
+  /// passes, all of them whatever [pass].
+  Iterable<Drawable> drawablesOf(ElementRef ref, {int pass = 1}) {
     final index = systemOfRef(ref);
     if (index == null) {
-      return null;
+      return const [];
     }
     final measure = score.lookup(ref.event)!.ref.measure;
-    return _union(
-      _drawnIn(systemAt(index), ElementOwner(ref), measure, pass),
-    )?.shift(0, tops[index]);
+    final top = tops[index];
+    return _drawnIn(
+      systemAt(index),
+      ElementOwner(ref),
+      measure,
+      pass,
+    ).map((drawable) => drawable.shift(0, top));
   }
 
   /// The drawables of [owner] on [system], in [measure]. On a line laid out
