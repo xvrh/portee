@@ -12,6 +12,7 @@ import 'hit.dart';
 import 'ink.dart';
 import 'pinned_head.dart';
 import 'played_axis.dart';
+import 'played_line.dart';
 import 'signatures.dart';
 import 'style.dart';
 import 'system_layout.dart';
@@ -28,16 +29,32 @@ const Set<InkRole> _chordInk = {
   InkRole.rest,
 };
 
-/// The box of what [ref] draws on the beat in [system]: its chord's heads,
-/// accidentals and dots, or its rest. A grace note's glyphs are the ones
-/// drawn below full size.
-Box? _onTheBeat(SystemLayout system, EventRef ref) => system
-    .drawablesOf(ElementOwner(ref))
-    .where(
-      (d) => _chordInk.contains(d.ink) && !(d is GlyphDraw && d.scale != 1),
-    )
-    .map((d) => d.bounds)
-    .fold<Box?>(null, (a, b) => a?.union(b) ?? b);
+/// The box of what an event draws on the beat, of its [drawn] ink: its
+/// chord's heads, accidentals and dots, or its rest. A grace note's glyphs
+/// are the ones drawn below full size.
+Box? _onTheBeat(Iterable<Drawable> drawn) => _union(
+  drawn.where(
+    (d) => _chordInk.contains(d.ink) && !(d is GlyphDraw && d.scale != 1),
+  ),
+);
+
+Box? _union(Iterable<Drawable> drawn) =>
+    drawn.map((d) => d.bounds).fold<Box?>(null, (a, b) => a?.union(b) ?? b);
+
+/// The pass of the copy of [measure] on [system] nearest [x], or null on a
+/// page, where a bar is drawn once for all its passes.
+int? _passNear(SystemLayout system, MeasureId measure, double x) {
+  double gap(PlacedBar bar) =>
+      x < bar.left ? bar.left - x : (x > bar.right ? x - bar.right : 0);
+  PlacedBar? nearest;
+  for (final bar in system.bars) {
+    if (bar.measure == measure &&
+        (nearest == null || gap(bar) < gap(nearest))) {
+      nearest = bar;
+    }
+  }
+  return nearest?.pass;
+}
 
 /// A score laid out as a vertical stack of systems at one width, in staff
 /// spaces. The engine's only entry point.
@@ -82,8 +99,45 @@ final class SheetLayout {
     Score score, {
     required TextMeasurer text,
     EngravingStyle style = EngravingStyle.standard,
+  }) => SheetLayout._line(score, _bars(score, style, text), style, text);
+
+  /// [score] as one line of the bars [timeline] plays, in the order it plays
+  /// them: repeats, endings, D.C., D.S., coda and Fine followed, so that the
+  /// playhead only moves right and the bar the music reaches next is the bar
+  /// drawn next. Like [SheetLayout.oneLine], the file's breaks are ignored
+  /// and there is no header.
+  ///
+  /// The line's bars are `timeline.bars`, in order, each drawn once and
+  /// carrying its pass as [PlacedBar.pass]. Each is laid out between the bars
+  /// played before and after it, so clef, key and meter are restated where
+  /// the play order meets a change the page does not, and a tie crosses into
+  /// the bar played next. Nothing repeats on the line: repeat barlines are
+  /// plain, endings have no bracket, the navigation marks and their words are
+  /// left out, and a spanner written across a barline the line does not
+  /// follow is cut at that barline. A bar played twice between the same two
+  /// bars is laid out once.
+  ///
+  /// [timeline] is `Timeline(score)`. Throws an [ArgumentError] when it
+  /// plays a bar [score] does not have.
+  factory SheetLayout.unrolled(
+    Score score,
+    Timeline timeline, {
+    required TextMeasurer text,
+    EngravingStyle style = EngravingStyle.standard,
   }) {
-    final breaks = _broken(score, double.infinity, style, text);
+    final line = layOutPlayed(score, timeline.bars, style, text);
+    return SheetLayout._line(score, line.bars, style, text, line);
+  }
+
+  /// [bars] of [score] as one system at its natural width, with no header.
+  factory SheetLayout._line(
+    Score score,
+    List<BarLayout> bars,
+    EngravingStyle style,
+    TextMeasurer text, [
+    PlayedLine? line,
+  ]) {
+    final breaks = _broken(score, double.infinity, style, text, bars);
     return SheetLayout._(
       score: score,
       width: breaks.plans.single.width,
@@ -92,6 +146,7 @@ final class SheetLayout {
       tops: _stack(const [], breaks.plans, style),
       text: text,
       breaks: breaks,
+      line: line,
     );
   }
 
@@ -103,6 +158,7 @@ final class SheetLayout {
     required this.tops,
     required this._text,
     required this._breaks,
+    this._line,
   });
 
   static List<BarLayout> _bars(
@@ -126,9 +182,10 @@ final class SheetLayout {
     Score score,
     double width,
     EngravingStyle style,
-    TextMeasurer text,
-  ) => breakSystems(
-    bars: _bars(score, style, text),
+    TextMeasurer text, [
+    List<BarLayout>? bars,
+  ]) => breakSystems(
+    bars: bars ?? _bars(score, style, text),
     width: width,
     lead: systemLead(score, style, text),
     style: style,
@@ -153,6 +210,10 @@ final class SheetLayout {
 
   final TextMeasurer _text;
   final Breaks _breaks;
+
+  /// The bars in play order, on a line laid out by [SheetLayout.unrolled].
+  final PlayedLine? _line;
+
   final Map<int, SystemLayout> _memo = {};
   final Map<int, TextDraw> _labels = {};
   final Map<int, List<PinnedHead>> _pinned = {};
@@ -175,7 +236,12 @@ final class SheetLayout {
   /// System [index], assembled on first use. The same object on every ask.
   SystemLayout systemAt(int index) => _memo.putIfAbsent(
     index,
-    () => assembleSystem(_breaks.plans[index], style, _text),
+    () => assembleSystem(
+      _breaks.plans[index],
+      style,
+      _text,
+      passes: _line?.passes,
+    ),
   );
 
   /// The bar number printed at the start of system [index], in system
@@ -214,10 +280,15 @@ final class SheetLayout {
   /// [PinnedHead.to]. Left of 0 gives the first head, and past the
   /// system's width the last.
   PinnedHead pinnedHeadIn(int index, double x) {
-    final heads = _pinned.putIfAbsent(
-      index,
-      () => pinnedHeads(systemAt(index), score, style),
-    );
+    final heads = _pinned.putIfAbsent(index, () {
+      final system = systemAt(index);
+      return pinnedHeads(
+        system,
+        _line?.views ??
+            [for (final bar in system.bars) score.measureView(bar.measure)],
+        style,
+      );
+    });
     var low = 1;
     var high = heads.length;
     while (low < high) {
@@ -259,6 +330,8 @@ final class SheetLayout {
   ///    [voice] on [grid]. The grid's type keeps it from being finer than a
   ///    128th.
   /// 5. The staff step nearest the point's y, on the staff of step 3 or 4.
+  /// 6. On a line laid out in play order, the pass: that of the copy of the
+  ///    target's bar nearest the point, or of the bar of step 4.
   ///
   /// [reach] is a finger's reach in staff spaces. The view passes its touch
   /// slop over its pixels per staff space.
@@ -282,6 +355,7 @@ final class SheetLayout {
         at: ScorePoint(timed.ref.measure, timed.onset),
         staffStep: system.staffOf(timed.ref.staff)!.stepAt(local.y),
         target: target,
+        pass: _passNear(system, timed.ref.measure, local.x),
       );
     }
     return _entryIn(system, local, voice, grid, target);
@@ -338,6 +412,7 @@ final class SheetLayout {
       at: ScorePoint(bar.measure, snapTime(bar, times, local.x, grid)),
       staffStep: staff.stepAt(local.y),
       target: target,
+      pass: bar.pass,
     );
   }
 
@@ -382,12 +457,42 @@ final class SheetLayout {
   };
 
   /// In sheet space, or null when [ref] is drawn nowhere (a hidden staff,
-  /// or an event no longer in the score).
-  Box? boundsOf(ElementRef ref) {
+  /// or an event no longer in the score). On a line laid out in play order,
+  /// in the bar drawn for [pass] of its bar, and null when the bar plays
+  /// fewer times.
+  Box? boundsOf(ElementRef ref, {int pass = 1}) {
     final index = systemOfRef(ref);
-    return index == null
-        ? null
-        : systemAt(index).boundsOf(ElementOwner(ref))?.shift(0, tops[index]);
+    if (index == null) {
+      return null;
+    }
+    final measure = score.lookup(ref.event)!.ref.measure;
+    return _union(
+      _drawnIn(systemAt(index), ElementOwner(ref), measure, pass),
+    )?.shift(0, tops[index]);
+  }
+
+  /// The drawables of [owner] on [system], in [measure]. On a line laid out
+  /// in play order, where the bar is drawn once per pass, only those of the
+  /// bar drawn for [pass], which start between its left and the next bar's,
+  /// and none when the bar plays fewer times.
+  Iterable<Drawable> _drawnIn(
+    SystemLayout system,
+    Owner owner,
+    MeasureId measure,
+    int pass,
+  ) {
+    final drawn = system.drawablesOf(owner);
+    if (_line == null) {
+      return drawn;
+    }
+    final bars = system.bars;
+    final at = bars.indexWhere((bar) => bar.drawnFor(measure, pass));
+    if (at < 0) {
+      return const [];
+    }
+    final from = at == 0 ? double.negativeInfinity : bars[at].left;
+    final to = at + 1 < bars.length ? bars[at + 1].left : double.infinity;
+    return drawn.where((d) => from <= d.bounds.left && d.bounds.left < to);
   }
 
   /// The column over the playing [events] in the space of system [index],
@@ -405,14 +510,23 @@ final class SheetLayout {
   /// with it. The rest of a staff under a measure-repeat sign stands for
   /// the whole bar the sign repeats, and gives the bar's width, on both bars
   /// of a two-bar sign. Events on another system or a hidden staff have no
-  /// part in it.
-  Box? playingIn(int index, Iterable<EventRef> events) {
+  /// part in it. On a line laid out in play order it is in the bar drawn for
+  /// [pass], `PlaybackPoint.bar`'s.
+  Box? playingIn(int index, Iterable<EventRef> events, {int pass = 1}) {
     final system = systemAt(index);
     final drawn = [
       for (final ref in events)
         if (score.lookup(ref) case final timed?
             when systemOf(timed.ref.measure) == index)
-          if (_underSign(system, ref) ?? _onTheBeat(system, ref)
+          if (_underSign(system, ref, pass) ??
+                  _onTheBeat(
+                    _drawnIn(
+                      system,
+                      ElementOwner(ref),
+                      timed.ref.measure,
+                      pass,
+                    ),
+                  )
               case final bounds?)
             (timed: timed, bounds: bounds),
     ];
@@ -434,14 +548,17 @@ final class SheetLayout {
     return Box(across.left, 0, across.right, heightOf(index));
   }
 
-  /// The width of the bar of [ref] on [system], when [ref]'s staff there
-  /// is drawn and under a measure-repeat sign.
-  Box? _underSign(SystemLayout system, EventRef ref) {
+  /// The width of the bar of [ref] on [system] drawn for [pass], when
+  /// [ref]'s staff there is drawn and under a measure-repeat sign.
+  Box? _underSign(SystemLayout system, EventRef ref, int pass) {
     final EventRef(:measure, :staff) = ref;
     final sign = score.measures[score.indexOf(measure)]
         .staff(staff)
         .measureRepeat;
-    return switch ((sign, system.barOf(measure), system.staffOf(staff))) {
+    final bar = system.bars
+        .where((bar) => bar.drawnFor(measure, pass))
+        .firstOrNull;
+    return switch ((sign, bar, system.staffOf(staff))) {
       (_?, final bar?, _?) => Box(bar.left, 0, bar.right, 0),
       _ => null,
     };
@@ -462,13 +579,17 @@ final class SheetLayout {
   /// next on this system, the playhead runs on from the bar's last onset to
   /// that bar's downbeat instead of to the barline, so it meets each
   /// downbeat as it sounds rather than jumping across the barline. On a
-  /// one-line layout, `LineTrack` gives it for every moment and back.
+  /// line laid out in play order it is in the bar drawn for the point's
+  /// pass. On a one-line layout, `LineTrack` gives it for every moment and
+  /// back.
   double? playheadIn(int index, PlaybackPoint point) {
     if (systemOf(point.bar.measure) != index) {
       return null;
     }
     final bars = systemAt(index).bars;
-    final at = bars.indexWhere((bar) => bar.measure == point.bar.measure);
+    final at = bars.indexWhere(
+      (bar) => bar.drawnFor(point.bar.measure, point.bar.pass),
+    );
     if (at < 0) {
       return null;
     }

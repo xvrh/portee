@@ -338,13 +338,8 @@ Breaks breakSystems({
 }) {
   final oneLine = width.isInfinite;
   final units = foldBars(bars, style, breaks: !oneLine);
-  final starts = oneLine
-      ? [units.first.first.measure]
-      : _starts(units, width: width, lead: lead);
-  final indexOf = {
-    for (final (index, unit) in units.indexed) unit.first.measure: index,
-  };
-  final bounds = [for (final start in starts) indexOf[start]!, units.length];
+  final starts = oneLine ? [0] : _starts(units, width: width, lead: lead);
+  final bounds = [...starts, units.length];
   final edges = _carriedLyrics(units, bounds);
   final plans = [
     for (var system = 0; system < starts.length; system++)
@@ -365,7 +360,11 @@ Breaks breakSystems({
         text,
       ),
   ];
-  return (units: units, starts: starts, plans: plans);
+  return (
+    units: units,
+    starts: [for (final start in starts) units[start].first.measure],
+    plans: plans,
+  );
 }
 
 /// What is open at each system's edge, where [bounds] are the indices of the
@@ -408,15 +407,16 @@ List<LyricCarry> _carriedLyrics(List<BreakUnit> units, List<int> bounds) {
   return edges;
 }
 
-List<MeasureId> _starts(
+/// The index of the first unit of each system.
+List<int> _starts(
   List<BreakUnit> units, {
   required double width,
   required SystemLead lead,
 }) {
-  final starts = <MeasureId>[];
+  final starts = <int>[];
   var start = 0;
   while (start < units.length) {
-    starts.add(units[start].first.measure);
+    starts.add(start);
     final room = width - (start == 0 ? lead.firstIndent : lead.indent);
     start = _endOf(units, start, room) + 1;
   }

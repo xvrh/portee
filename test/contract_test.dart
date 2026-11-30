@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:portee/portee.dart';
 import 'package:test/test.dart';
 
+import 'layout/support/fake_measurer.dart';
 import 'snapshot.dart';
 
 final List<File> _corpus = [
@@ -139,6 +140,63 @@ void main() {
       }
     }
     expect(leaps, greaterThan(0));
+  });
+
+  test('the line in play order draws each played bar once, in order, and '
+      'its track only goes right; a piece with nothing to unroll draws as '
+      'the page line', () {
+    var compared = 0;
+    for (final file in _corpus) {
+      final (:score, layout: page) = oneLineOf(file.readAsStringSync());
+      final timeline = Timeline(score);
+      final layout = SheetLayout.unrolled(
+        score,
+        timeline,
+        text: const FakeMeasurer(),
+      );
+      final system = layout.systemAt(0);
+      final played = timeline.bars;
+      final reason = file.path;
+
+      expect(
+        [for (final bar in system.bars) (bar.measure, bar.pass)],
+        [for (final bar in played) (bar.measure, bar.pass)],
+        reason: reason,
+      );
+      final knots = LineTrack(layout, timeline).knots;
+      expect(knots.last.seconds, timeline.totalSeconds, reason: reason);
+      for (var i = 1; i < knots.length; i++) {
+        expect(knots[i].x, greaterThan(knots[i - 1].x), reason: '$reason $i');
+        expect(
+          knots[i].seconds,
+          greaterThan(knots[i - 1].seconds),
+          reason: '$reason $i',
+        );
+      }
+      if (played.length == score.measures.length &&
+          score.measures.every(
+            (column) =>
+                !column.repeatStart &&
+                column.repeatEnd == null &&
+                column.volta == null &&
+                column.navigation.isEmpty &&
+                (column.barline != Barline.finalBar ||
+                    identical(column, score.measures.last)),
+          )) {
+        compared++;
+        expect(
+          system.drawables.length,
+          page.systemAt(0).drawables.length,
+          reason: reason,
+        );
+        expect(
+          [for (final drawable in system.drawables) drawable.bounds],
+          [for (final drawable in page.systemAt(0).drawables) drawable.bounds],
+          reason: reason,
+        );
+      }
+    }
+    expect(compared, greaterThan(_corpus.length ~/ 2));
   });
 
   test('the pinned heads tile the line from 0 to its width, each on visible '

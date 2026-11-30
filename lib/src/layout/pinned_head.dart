@@ -61,20 +61,20 @@ final class PinnedHead {
 }
 
 /// The heads a view pins over [system], left to right, from a left edge at
-/// 0 to the system's width. [score] gives the clefs and keys of its bars,
-/// and the system's drawn signs where each change starts.
+/// 0 to the system's width. [views], one for each of the system's bars as it
+/// was laid out, give the clefs and keys of its bars, and the system's drawn
+/// signs where each change starts.
 List<PinnedHead> pinnedHeads(
   SystemLayout system,
-  Score score,
+  List<MeasureView> views,
   EngravingStyle style,
 ) {
   final starts = _signStarts(system);
-  final views = [for (final bar in system.bars) score.measureView(bar.measure)];
   final heads = _Heads(views.first, style);
   for (final (index, bar) in system.bars.indexed) {
     final view = views[index];
     double sign(SignatureKind kind, Moment offset) =>
-        starts[(kind, ScorePoint(bar.measure, offset))] ??
+        starts[(kind, ScorePoint(bar.measure, offset), bar.pass)] ??
         (offset.isZero ? bar.left : bar.time.xAt(offset));
     if (index > 0) {
       if (view.staves.any((staff) => staff.clefChanged)) {
@@ -104,13 +104,15 @@ List<PinnedHead> pinnedHeads(
   return heads.placed(system);
 }
 
-/// Where the signs of each kind drawn at each point of [system] start, the
-/// leftmost over its staves.
-Map<(SignatureKind, ScorePoint), double> _signStarts(SystemLayout system) {
-  final starts = <(SignatureKind, ScorePoint), double>{};
+/// Where the signs of each kind drawn at each point of [system] for each
+/// pass start, the leftmost over its staves.
+Map<(SignatureKind, ScorePoint, int?), double> _signStarts(
+  SystemLayout system,
+) {
+  final starts = <(SignatureKind, ScorePoint, int?), double>{};
   for (final PlacedSignature(:signature, :bounds) in system.signatures) {
     starts.update(
-      (signature.kind, signature.at),
+      (signature.kind, signature.at, signature.pass),
       (left) => math.min(left, bounds.left),
       ifAbsent: () => bounds.left,
     );

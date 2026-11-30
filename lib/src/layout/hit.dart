@@ -15,6 +15,7 @@ final class SheetHit {
     required this.at,
     required this.staffStep,
     this.target,
+    this.pass,
   });
 
   /// The staff of [target]'s event, else the visible staff nearest the tap.
@@ -43,6 +44,11 @@ final class SheetHit {
   /// near its line only, so a tap on the staff under a slur's arc has no
   /// target.
   final Owner? target;
+
+  /// The pass through the bar of [at] that the tapped bar is drawn for, the
+  /// [PlacedBar.pass] of the copy of [target]'s bar nearest the tap, or of the
+  /// bar under it. Null on a page, where a bar stands for all its passes.
+  final int? pass;
 }
 
 /// What a clef, a key signature, a time signature or a tempo mark drawn on
@@ -69,6 +75,7 @@ final class SignatureHit {
     required this.staff,
     required this.kind,
     required this.at,
+    this.pass,
   });
 
   /// The staff the sign is drawn on. Every staff of a part draws its own
@@ -90,18 +97,24 @@ final class SignatureHit {
   /// A tempo mark is drawn only where it stands, never restated.
   final ScorePoint at;
 
+  /// The [PlacedBar.pass] of the bar the sign is drawn for, which tells the
+  /// copies of a sign apart on a line laid out in play order. Null on a page.
+  final int? pass;
+
   @override
   bool operator ==(Object other) =>
       other is SignatureHit &&
       other.staff == staff &&
       other.kind == kind &&
-      other.at == at;
+      other.at == at &&
+      other.pass == pass;
 
   @override
-  int get hashCode => Object.hash(staff, kind, at);
+  int get hashCode => Object.hash(staff, kind, at, pass);
 
   @override
-  String toString() => 'SignatureHit($staff, ${kind.name}, $at)';
+  String toString() =>
+      'SignatureHit($staff, ${kind.name}, $at${pass == null ? '' : ', #$pass'})';
 }
 
 /// One voice of one bar in time. `onsets` holds its events' onsets in time

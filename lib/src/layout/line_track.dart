@@ -16,7 +16,9 @@ import 'system_layout.dart';
 /// it when that bar plays next. Where it leaves a bar for one not drawn
 /// after it, at a repeat, an ending skipped or a jump, two knots stand at one
 /// time: the end of the bar it leaves and the downbeat of the bar it goes
-/// to. x goes back only there.
+/// to. x goes back only there. On a line laid out in play order
+/// (`SheetLayout.unrolled`) every bar plays the one drawn after it, so there
+/// is one knot per stop and x only grows.
 ///
 /// Between two knots x moves in step with the bar's time, as
 /// [SheetLayout.playheadIn] moves it, and so in step with seconds wherever
@@ -30,12 +32,15 @@ final class LineTrack {
       throw ArgumentError.value(layout, 'layout', 'is not one line');
     }
     final drawn = layout.systemAt(0).bars;
-    final drawnAt = {for (final (i, bar) in drawn.indexed) bar.measure: i};
+    final drawnAt = {
+      for (final (i, bar) in drawn.indexed) (bar.measure, bar.pass): i,
+    };
     final played = timeline.bars;
     final spans = <_Span>[];
     final knots = <TrackKnot>[];
     for (final (k, bar) in played.indexed) {
-      final at = drawnAt[bar.measure];
+      final at =
+          drawnAt[(bar.measure, bar.pass)] ?? drawnAt[(bar.measure, null)];
       if (at == null) {
         throw ArgumentError.value(timeline, 'timeline', 'is of another score');
       }

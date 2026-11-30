@@ -5,7 +5,8 @@
 /// `SheetLayout.oneLine` lays it out as the line a reader scrolls, in staff
 /// spaces, taking text extents from a `TextMeasurer` the caller passes;
 /// `Timeline` times it, and `LineTrack` maps its time to the line's x and
-/// back.
+/// back. `SheetLayout.unrolled` lays the line out in the order the timeline
+/// plays it, repeats and jumps unrolled.
 library;
 
 export 'src/layout/layout.dart';

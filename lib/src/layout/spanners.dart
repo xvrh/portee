@@ -1372,7 +1372,10 @@ List<Glyph> _restatedGlyphs(SpannerKind kind) => switch (kind) {
 /// Pieces of one spanner in consecutive bars form one run. A run starts at
 /// its first piece's `from` when that piece `startsHere`, else at [left],
 /// and ends at its last piece's `until` when that piece `endsHere`, else
-/// at [right] of its staff.
+/// at [right] of its staff. On a line laid out in play order, a run that
+/// the bar before or after it does not carry on, where the line leaves the
+/// order of the page, is cut at that bar's own edge instead: after the
+/// barline before it, or before its end barline.
 ///
 /// A line is straight across its run, at the outermost baseline its pieces
 /// ask for, which is inside the room every one of them reserved or further
@@ -1389,8 +1392,10 @@ List<Drawable> placeSpanners(
   for (final run in _runs(bars))
     for (final drawable in _placeRun(
       run,
-      left: left,
-      right: right[run.first.piece.from.staff],
+      left: _cutAfter(run.first, bars.first) ? run.first.frame.left : left,
+      right: _cutBefore(run.last, bars.last)
+          ? run.last.frame.barline
+          : right[run.first.piece.from.staff],
       style: style,
       line: lines[run.first.piece.owner],
     ))
@@ -1562,15 +1567,28 @@ double _hairpinCentre(List<_Placed> run, EngravingStyle style) {
 
 typedef _Placed = ({SpannerPiece piece, BarFrame frame});
 
+/// Whether [first], a run's first piece, carries on a spanner that the bar
+/// before it on the system does not, which only a line in play order makes.
+bool _cutAfter(_Placed first, Framed<List<SpannerPiece>> systemFirst) =>
+    !first.piece.startsHere && !identical(first.frame, systemFirst.frame);
+
+/// Whether [last], a run's last piece, leaves for a bar that does not carry
+/// it on before the system's end, which only a line in play order makes.
+bool _cutBefore(_Placed last, Framed<List<SpannerPiece>> systemLast) =>
+    !last.piece.endsHere && !identical(last.frame, systemLast.frame);
+
 /// The pieces of [bars] grouped by spanner. A piece continues the run of
-/// the same spanner in the bar before, and starts one otherwise.
+/// the same spanner in the bar before, unless it starts the spanner, and
+/// starts one otherwise.
 List<List<_Placed>> _runs(List<Framed<List<SpannerPiece>>> bars) {
   final runs = <List<_Placed>>[];
   var open = <SpannerOwner, List<_Placed>>{};
   for (final (:of, :frame) in bars) {
     final next = <SpannerOwner, List<_Placed>>{};
     for (final piece in of) {
-      final run = open[piece.owner] ?? <_Placed>[];
+      final run = piece.startsHere
+          ? <_Placed>[]
+          : open[piece.owner] ?? <_Placed>[];
       if (run.isEmpty) {
         runs.add(run);
       }
