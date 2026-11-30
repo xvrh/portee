@@ -33,9 +33,10 @@ MeasureView buildMeasureView(Score score, int index) => _viewOf(
 /// from those bars, as playback reads them: a tie into a bar that is not the
 /// one written next crosses only from a note that ends its bar
 /// ([tieLinks]). Nothing repeats on the line, so the bar shows no repeat
-/// sign, ending or navigation mark, and a final barline the line plays on
-/// from is a double one. Where all that leaves the bar as the page has it,
-/// the view is `Score.measureView`.
+/// sign, ending or navigation mark. A final barline the line plays on from
+/// is a double one, and a Fine that ends the line ends it with a final
+/// barline. Where all that leaves the bar as the page has it, the view is
+/// `Score.measureView`.
 MeasureView buildPlayedView(
   Score score,
   int index, {
@@ -55,9 +56,11 @@ MeasureView buildPlayedView(
 /// [column] as a line in play order draws it, where it is the [last] bar of
 /// the line or not.
 MeasureColumn _playedColumn(MeasureColumn column, {required bool last}) {
-  final barline = column.barline == Barline.finalBar && !last
-      ? Barline.doubleBar
-      : column.barline;
+  final barline = switch (column.barline) {
+    Barline.finalBar when !last => Barline.doubleBar,
+    _ when last && column.navigation.contains(const Fine()) => Barline.finalBar,
+    final written => written,
+  };
   if (!column.repeatStart &&
       column.repeatEnd == null &&
       column.volta == null &&

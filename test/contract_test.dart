@@ -142,9 +142,9 @@ void main() {
     expect(leaps, greaterThan(0));
   });
 
-  test('the line in play order draws each played bar once, in order, and '
-      'its track only goes right; a piece with nothing to unroll draws as '
-      'the page line', () {
+  test('the line in play order draws each played bar once, in order, an '
+      'event\'s ink in the copy of its bar of each pass, and its track only '
+      'goes right; a piece with nothing to unroll draws as the page line', () {
     var compared = 0;
     for (final file in _corpus) {
       final (:score, layout: page) = oneLineOf(file.readAsStringSync());
@@ -163,6 +163,32 @@ void main() {
         [for (final bar in played) (bar.measure, bar.pass)],
         reason: reason,
       );
+      final copies = <MeasureId, List<PlacedBar>>{};
+      for (final bar in system.bars) {
+        (copies[bar.measure] ??= []).add(bar);
+      }
+      final owners = {
+        for (final drawable in system.drawables)
+          if (drawable.owner case ElementOwner(:final ref)) ref,
+      };
+      for (final ref in owners) {
+        final drawn = copies[score.lookup(ref.event)!.ref.measure]!;
+        if (drawn.length < 2) {
+          continue;
+        }
+        Box? all;
+        for (final copy in drawn) {
+          final box = layout.boundsOf(ref, pass: copy.pass!)!;
+          final middle = (box.left + box.right) / 2;
+          expect(
+            copy.left <= middle && middle <= copy.right,
+            isTrue,
+            reason: '$reason: $ref on pass ${copy.pass}',
+          );
+          all = all?.union(box) ?? box;
+        }
+        expect(all, system.boundsOf(ElementOwner(ref)), reason: reason);
+      }
       final knots = LineTrack(layout, timeline).knots;
       expect(knots.last.seconds, timeline.totalSeconds, reason: reason);
       for (var i = 1; i < knots.length; i++) {

@@ -254,7 +254,7 @@ void main() {
     });
 
     test('ends the written last bar with a double barline where the line '
-        'plays on from it, and keeps the barline of the Fine', () {
+        'plays on from it, and the line with a final one at the Fine', () {
       final bars = unrolled(alFine()).systemAt(0).bars;
 
       expect(
@@ -265,7 +265,7 @@ void main() {
           Barline.regular,
           Barline.doubleBar,
           Barline.regular,
-          Barline.doubleBar,
+          Barline.finalBar,
         ],
       );
     });
@@ -348,6 +348,38 @@ void main() {
       expect(slurs[1].left, greaterThan(barFor(line, 2, 2).left));
       expect(slurs[1].right, greaterThan(barFor(line, 3, 1).left));
     });
+  });
+
+  test('lays out without the kinds of marks the style omits', () {
+    final score = after(marked(quarters(3), {2: repeatEnd()}), [
+      SetLyric(eventRef(1), 1, const Lyric(verse: 1, text: 'la')),
+      AddSpanner(
+        kind: const Hairpin(crescendo: true),
+        staff: staffId(0),
+        first: ScorePoint(barId(1), at(1, 4)),
+        last: ScorePoint(barId(2), at(1, 4)),
+      ),
+    ]);
+    List<InkRole> inks(EngravingStyle style) => [
+      for (final drawable in SheetLayout.unrolled(
+        score,
+        Timeline(score),
+        text: const FakeMeasurer(),
+        style: style,
+      ).systemAt(0).drawables)
+        if (drawable.ink == InkRole.lyric || drawable.ink == InkRole.hairpin)
+          drawable.ink,
+    ];
+
+    final drawn = inks(EngravingStyle.standard);
+    expect(drawn.where((ink) => ink == InkRole.lyric), hasLength(2));
+    expect(drawn, contains(InkRole.hairpin));
+    expect(
+      inks(
+        const EngravingStyle(omit: {MarkKind.lyrics, MarkKind.dynamics}),
+      ),
+      isEmpty,
+    );
   });
 
   group('the track', () {

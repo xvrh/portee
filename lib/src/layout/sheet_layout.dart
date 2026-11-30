@@ -41,19 +41,19 @@ Box? _onTheBeat(Iterable<Drawable> drawn) => _union(
 Box? _union(Iterable<Drawable> drawn) =>
     drawn.map((d) => d.bounds).fold<Box?>(null, (a, b) => a?.union(b) ?? b);
 
-/// The pass of the copy of [measure] on [system] nearest [x], or null on a
-/// page, where a bar is drawn once for all its passes.
-int? _passNear(SystemLayout system, MeasureId measure, double x) {
+/// The copy of [measure] on [system] nearest [x], the later of two as near,
+/// or null when the bar is not drawn there.
+PlacedBar? _copyNear(SystemLayout system, MeasureId measure, double x) {
   double gap(PlacedBar bar) =>
       x < bar.left ? bar.left - x : (x > bar.right ? x - bar.right : 0);
   PlacedBar? nearest;
   for (final bar in system.bars) {
     if (bar.measure == measure &&
-        (nearest == null || gap(bar) < gap(nearest))) {
+        (nearest == null || gap(bar) <= gap(nearest))) {
       nearest = bar;
     }
   }
-  return nearest?.pass;
+  return nearest;
 }
 
 /// A score laid out as a vertical stack of systems at one width, in staff
@@ -355,7 +355,7 @@ final class SheetLayout {
         at: ScorePoint(timed.ref.measure, timed.onset),
         staffStep: system.staffOf(timed.ref.staff)!.stepAt(local.y),
         target: target,
-        pass: _passNear(system, timed.ref.measure, local.x),
+        pass: _copyNear(system, timed.ref.measure, local.x)?.pass,
       );
     }
     return _entryIn(system, local, voice, grid, target);
@@ -473,8 +473,10 @@ final class SheetLayout {
 
   /// The drawables of [owner] on [system], in [measure]. On a line laid out
   /// in play order, where the bar is drawn once per pass, only those of the
-  /// bar drawn for [pass], which start between its left and the next bar's,
-  /// and none when the bar plays fewer times.
+  /// bar drawn for [pass], and none when the bar plays fewer times: those
+  /// that start nearer that copy of the bar than any other. So ink that
+  /// hangs left over the barline, as a tie into the bar may, counts as the
+  /// bar's, unless the bar before is another copy of it.
   Iterable<Drawable> _drawnIn(
     SystemLayout system,
     Owner owner,
@@ -482,17 +484,11 @@ final class SheetLayout {
     int pass,
   ) {
     final drawn = system.drawablesOf(owner);
-    if (_line == null) {
-      return drawn;
-    }
-    final bars = system.bars;
-    final at = bars.indexWhere((bar) => bar.drawnFor(measure, pass));
-    if (at < 0) {
-      return const [];
-    }
-    final from = at == 0 ? double.negativeInfinity : bars[at].left;
-    final to = at + 1 < bars.length ? bars[at + 1].left : double.infinity;
-    return drawn.where((d) => from <= d.bounds.left && d.bounds.left < to);
+    return _line == null
+        ? drawn
+        : drawn.where(
+            (d) => _copyNear(system, measure, d.bounds.left)?.pass == pass,
+          );
   }
 
   /// The column over the playing [events] in the space of system [index],

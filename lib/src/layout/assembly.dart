@@ -35,7 +35,6 @@ SystemLayout assembleSystem(
 }) {
   final spec = plan.spec;
   final units = spec.units;
-  final unitPasses = _unitPasses(units, passes);
   final tops = plan.staffTops;
   final frames = frameUnits(plan);
   final last = frames.last;
@@ -68,19 +67,14 @@ SystemLayout assembleSystem(
   ];
   final edges = <Framed<PlacedEdges>>[];
   final singles = <({BarLayout bar, BarFrame frame})>[];
-  final signatures = _Signatures(staffIds);
-  void drawHead(BarHead head, double x, MeasureId measure, int? pass) {
+  final signatures = _Signatures(staffIds, units, spec.next, passes);
+  void drawHead(BarHead head, double x, int unit) {
     for (final item in head.items) {
       final drawable = item.drawable
           .shift(x, tops[item.staff])
           .onStaff(staffIds[item.staff]);
       drawables.add(drawable);
-      signatures.add(
-        drawable,
-        item.staff,
-        ScorePoint(measure, Moment.zero),
-        pass,
-      );
+      signatures.add(drawable, item.staff, unit, Moment.zero);
     }
   }
 
@@ -97,11 +91,9 @@ SystemLayout assembleSystem(
     final heads = unit.first.heads;
     final head = index == 0 ? heads.system : heads.inline.after;
     edges.add((of: (edges: unit.edges, head: head.width), frame: frame));
-    final measure = unit.first.measure;
-    final pass = unitPasses[index];
-    drawHead(head, frame.left, measure, pass);
+    drawHead(head, frame.left, index);
     if (index > 0) {
-      drawHead(heads.inline.before, frames[index - 1].right, measure, pass);
+      drawHead(heads.inline.before, frames[index - 1].right, index);
     }
     switch (unit) {
       case SingleBar(:final bar):
@@ -111,8 +103,8 @@ SystemLayout assembleSystem(
           final down = aligned.dynamicShift(index, item);
           final drawable = down == 0 ? placed : placed.shift(0, down);
           drawables.add(drawable);
-          final at = ScorePoint(measure, bar.slices[item.slice].at);
-          signatures.add(drawable, item.staff, at, pass);
+          final at = bar.slices[item.slice].at;
+          signatures.add(drawable, item.staff, index, at);
         }
         for (final beam in bar.beams) {
           final staff = frame.staffAt(beam.first.staff);
@@ -135,9 +127,9 @@ SystemLayout assembleSystem(
         );
     }
   }
-  if (spec.next case final next?) {
-    drawHead(courtesy.before, last.right, next.measure, null);
-    drawHead(courtesy.after, courtesyLeft, next.measure, null);
+  if (spec.next != null) {
+    drawHead(courtesy.before, last.right, units.length);
+    drawHead(courtesy.after, courtesyLeft, units.length);
   }
   drawables
     ..addAll(
@@ -198,14 +190,28 @@ SystemLayout assembleSystem(
 }
 
 /// The clefs, keys, meters and tempo marks of a system as it is assembled,
-/// with one box for each staff, kind and point.
+/// with one box for each staff, kind, point and pass.
 final class _Signatures {
-  _Signatures(this._staves);
+  /// The signs of a system of its units on its staves, followed by the next
+  /// system's first bar, if any. [passes], one for each bar of the units,
+  /// gives the pass each is drawn for on a line laid out in play order.
+  _Signatures(
+    this._staves,
+    this._units,
+    this._next,
+    List<int>? passes,
+  ) : _passes = _unitPasses(_units, passes);
 
   final List<StaffId> _staves;
+  final List<BreakUnit> _units;
+  final BarLayout? _next;
+  final List<int?> _passes;
   final Map<SignatureHit, Box> _boxes = {};
 
-  void add(Drawable drawable, int staff, ScorePoint at, int? pass) {
+  /// Adds [drawable] when it is a sign, drawn on [staff] for [offset] into
+  /// the first bar of unit [unit], or of the next system when [unit] is the
+  /// unit count.
+  void add(Drawable drawable, int staff, int unit, Moment offset) {
     final kind = switch (drawable.ink) {
       InkRole.clef => SignatureKind.clef,
       InkRole.keySignature => SignatureKind.key,
@@ -218,8 +224,14 @@ final class _Signatures {
     if (kind == null) {
       return;
     }
+    final bar = unit < _units.length ? _units[unit].first : _next!;
     _boxes.update(
-      SignatureHit(staff: _staves[staff], kind: kind, at: at, pass: pass),
+      SignatureHit(
+        staff: _staves[staff],
+        kind: kind,
+        at: ScorePoint(bar.measure, offset),
+        pass: _passes.elementAtOrNull(unit),
+      ),
       (box) => box.union(drawable.bounds),
       ifAbsent: () => drawable.bounds,
     );
