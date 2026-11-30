@@ -18,6 +18,7 @@ Set<InkRole> inksOf(MarkKind kind) => switch (kind) {
   MarkKind.lyrics => {InkRole.lyric},
   MarkKind.dynamics => {InkRole.dynamics, InkRole.hairpin},
   MarkKind.textDirections => {InkRole.expression},
+  MarkKind.tempos => {InkRole.tempo},
   MarkKind.fingerings => {InkRole.fingering},
   MarkKind.articulations => {InkRole.articulation},
 };
@@ -29,7 +30,9 @@ EngravingStyle omitting(MarkKind kind) => EngravingStyle(omit: {kind});
 /// and an accent, and the last of each bar a fermata and a breath mark.
 /// Each bar has chord symbols on its first and third beats and one between
 /// two notes, a dynamic with words, a hairpin to a dynamic of two signs,
-/// and a text above and one below between two notes.
+/// a text above and one below between two notes, and a tempo mark with
+/// words and a metronome mark between two notes. A rit. line runs from
+/// between the last two notes of each bar but the last into the next bar.
 Score markedScore() {
   var score = blankScore(bars: 4);
   for (var bar = 0; bar < 4; bar++) {
@@ -93,6 +96,27 @@ Score markedScore() {
       pointAt(score, bar, at(1, 2)),
       pointAt(score, bar, at(3, 4)),
     );
+    score = changeBar(
+      score,
+      bar,
+      (column) => column.copyWith(
+        tempos: Seq([
+          TempoMark(
+            offset: at(7, 16),
+            tempo: const Tempo(108),
+            text: 'Poco più mosso',
+          ),
+        ]),
+      ),
+    );
+  }
+  for (var bar = 0; bar < 3; bar++) {
+    score = withSpanner(
+      score,
+      TempoLine.ritardando,
+      pointAt(score, bar, at(13, 16)),
+      pointAt(score, bar + 1, at(1, 8)),
+    );
   }
   return score;
 }
@@ -104,14 +128,19 @@ Map<Owner?, double> headXs(SystemLayout system) => {
       drawable.owner: origin.x,
 };
 
+/// The signs a tap on [system] can find.
+Set<SignatureHit> signaturesOf(SystemLayout system) => {
+  for (final placed in system.signatures) placed.signature,
+};
+
 /// Every role [layout] draws in.
 Set<InkRole> inksDrawn(SheetLayout layout) => {
   for (var i = 0; i < layout.systemCount; i++)
     for (final drawable in layout.systemAt(i).drawables) drawable.ink,
 };
 
-/// Expects [actual] to break, stack and place its noteheads as [expected]
-/// does.
+/// Expects [actual] to break, stack and place its noteheads and signs as
+/// [expected] does.
 void expectSameRoom(SheetLayout actual, SheetLayout expected) {
   expect(actual.systemCount, expected.systemCount);
   expect(actual.width, closeTo(expected.width, tolerance));
@@ -129,6 +158,11 @@ void expectSameRoom(SheetLayout actual, SheetLayout expected) {
     for (final MapEntry(key: owner, value: x) in placed.entries) {
       expect(heads[owner], closeTo(x, tolerance), reason: '$owner, system $i');
     }
+    expect(
+      signaturesOf(actual.systemAt(i)),
+      signaturesOf(expected.systemAt(i)),
+      reason: 'system $i',
+    );
   }
 }
 
@@ -248,11 +282,82 @@ void main() {
       EngravingStyle.standard,
       EngravingStyle(omit: MarkKind.values.toSet()),
       omitting(MarkKind.dynamics),
+      omitting(MarkKind.tempos),
       EngravingStyle.standard,
     ]) {
       expectSameSheet(
         SheetLayout(score, width: width, text: text, style: style),
         SheetLayout(markedScore(), width: width, text: text, style: style),
+      );
+    }
+  });
+
+  test('without tempo marks, no tempo mark is left for a tap to find', () {
+    final score = markedScore();
+    bool hasTempo(SheetLayout layout) => [
+      for (var i = 0; i < layout.systemCount; i++)
+        ...signaturesOf(layout.systemAt(i)),
+    ].any((signature) => signature.kind == SignatureKind.tempo);
+
+    for (final (index, layout) in layoutsOf(score).indexed) {
+      expect(hasTempo(layout), isTrue);
+      expect(
+        hasTempo(layoutsOf(score, omitting(MarkKind.tempos))[index]),
+        isFalse,
+      );
+    }
+  });
+
+  test('without tempo marks, whole-bar rests under a tempo mark fold into a '
+      'multi-measure rest as if it were not there', () {
+    final score = changeBar(
+      blankScore(bars: 4),
+      2,
+      (column) => column.copyWith(
+        tempos: Seq(const [
+          TempoMark(offset: Moment.zero, tempo: Tempo(60), text: 'Adagio'),
+        ]),
+      ),
+    );
+    const folding = EngravingStyle(multiMeasureRests: true);
+    final omitted = SheetLayout.oneLine(
+      score,
+      text: text,
+      style: folding.copyWith(omit: {MarkKind.tempos}),
+    );
+
+    expectSameSheet(
+      omitted,
+      SheetLayout.oneLine(
+        const RemoveMarks(MarkKind.tempos).apply(score),
+        text: text,
+        style: folding,
+      ),
+    );
+    expect(
+      SheetLayout.oneLine(score, text: text, style: folding).width,
+      greaterThan(omitted.width + 1),
+    );
+  });
+
+  test('the line in play order without a kind of mark is that line of the '
+      'score without it, drawable for drawable', () {
+    final marked = markedScore();
+    final score = SetRepeatEnd(
+      marked.measures[2].id,
+      const RepeatEnd(),
+    ).apply(marked);
+
+    for (final kind in MarkKind.values) {
+      final bare = RemoveMarks(kind).apply(score);
+      expectSameSheet(
+        SheetLayout.unrolled(
+          score,
+          Timeline(score),
+          text: text,
+          style: omitting(kind),
+        ),
+        SheetLayout.unrolled(bare, Timeline(bare), text: text),
       );
     }
   });
