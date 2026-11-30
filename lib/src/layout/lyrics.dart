@@ -408,7 +408,8 @@ double lyricRoom(List<LyricRow> rows, EngravingStyle style) => rows.fold(
   (room, row) => room + style.lyricGap + row.ascent + row.descent,
 );
 
-/// The syllables of [view] and each lane's flow.
+/// The syllables of [view] and each lane's flow, with no syllable when
+/// `style.omit` holds the lyrics.
 ///
 /// A syllable is measured here because spacing needs its width. `Syllabic`
 /// gives what it leaves (`begin` and `middle` leave a hyphen), and
@@ -430,6 +431,7 @@ BarLyrics lyricsOf(
   final syllables = <Syllable>[];
   final lanes = <LyricLane, BarLane>{};
   final voices = <(StaffId, VoiceSlot), BarLane>{};
+  final sings = style.laysOut(MarkKind.lyrics);
   for (final staffView in view.staves) {
     final staff = staffView.source.staff;
     for (final voice in staffView.voices) {
@@ -440,7 +442,7 @@ BarLyrics lyricsOf(
       final sung = <LyricLane, List<Syllable>>{};
       for (final (index, timed) in events.indexed) {
         final event = timed.event;
-        if (event is! ChordEvent || event.lyrics.isEmpty) {
+        if (!sings || event is! ChordEvent || event.lyrics.isEmpty) {
           continue;
         }
         final placed = chords[event.id]!;

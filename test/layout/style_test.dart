@@ -36,6 +36,7 @@ void main() {
       quarterTones: QuarterToneGlyphs.gouldArrows,
       stringNumbers: StringNumbers.roman,
       chordSymbols: ChordSymbolSpelling.written,
+      omit: {MarkKind.lyrics},
     );
     const standard = EngravingStyle.standard;
     final parts = <String, (Object? Function(EngravingStyle), EngravingStyle)>{
@@ -100,6 +101,7 @@ void main() {
         (s) => s.chordSymbols,
         base.copyWith(chordSymbols: standard.chordSymbols),
       ),
+      'omit': ((s) => s.omit, base.copyWith(omit: standard.omit)),
     };
 
     expect(base.copyWith(), base);
@@ -152,24 +154,32 @@ void main() {
       'chordSymbols': const EngravingStyle(
         chordSymbols: ChordSymbolSpelling.written,
       ),
+      'omit': const EngravingStyle(omit: {MarkKind.lyrics}),
+      'omit of another kind': const EngravingStyle(
+        omit: {MarkKind.fingerings},
+      ),
     };
 
     for (final MapEntry(key: field, value: style) in changed.entries) {
       expect(style, isNot(EngravingStyle.standard), reason: field);
     }
     expect(changed['text'], isNot(changed['text of another role']));
+    expect(changed['omit'], isNot(changed['omit of another kind']));
 
-    EngravingStyle styleOf(double staffGap) => EngravingStyle(
-      font: renamed,
-      spacing: policyOf(1.6),
-      text: {TextRole.lyric: specOf(3)},
-      staffGap: staffGap,
-      barNumbers: false,
-    );
-    final first = styleOf(5);
-    final second = styleOf(5);
+    EngravingStyle styleOf(double staffGap, List<MarkKind> omit) =>
+        EngravingStyle(
+          font: renamed,
+          spacing: policyOf(1.6),
+          text: {TextRole.lyric: specOf(3)},
+          staffGap: staffGap,
+          barNumbers: false,
+          omit: omit.toSet(),
+        );
+    final first = styleOf(5, [MarkKind.lyrics, MarkKind.dynamics]);
+    final second = styleOf(5, [MarkKind.dynamics, MarkKind.lyrics]);
     expect(identical(first, second), isFalse);
     expect(identical(first.text, second.text), isFalse);
+    expect(identical(first.omit, second.omit), isFalse);
     expect(second, first);
     expect(second.hashCode, first.hashCode);
   });

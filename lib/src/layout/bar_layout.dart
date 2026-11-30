@@ -231,7 +231,7 @@ final class BarWidths {
       Object.hash(inlineHead, systemHead, courtesy, body, minBody);
 }
 
-/// Lays out [view] alone, for the cache.
+/// Lays out [stored] alone, for the cache.
 ///
 /// The order is fixed by what each step reads. Chords are planned before
 /// spacing, because spacing needs their reach. They are placed after it,
@@ -249,15 +249,19 @@ final class BarWidths {
 /// marks then stack over the top staff, outside what a slur or a line needs
 /// there, and the volta goes outermost.
 ///
+/// The marks of the kinds `style.omit` holds are left out before any of
+/// this, so the bar is laid out as if [stored] had none of them.
+///
 /// [curveSideOf] gives the side of each slur and trill line. Without it the
 /// bar decides from what it sees itself ([curveSide]), which is right for a
 /// spanner that does not leave it.
 BarLayout layoutBar(
-  MeasureView view,
+  MeasureView stored,
   EngravingStyle style,
   TextMeasurer text, {
   Side Function(Spanner)? curveSideOf,
 }) {
+  final view = _shownView(stored, style);
   final times = sliceTimes(view);
   final reach = List<SliceReach>.filled(times.length, noReach);
   final chords = _planEvents(view, times, reach, style);
@@ -347,52 +351,15 @@ BarLayout layoutBar(
   final xs = sliceXs(slices, 1, 0);
   final rods = sliceXs(slices, 0, 0);
 
-  final beams = <BeamPlan>[];
-  final rests = _placeRests(view, times, chords, style);
-  for (final (staff, staffView) in view.staves.indexed) {
-    for (final voice in staffView.voices) {
-      for (final timed in voice.events) {
-        final placed = chords[timed.event.id];
-        if (staffView.source.measureRepeat case final sign?) {
-          items.addAll(
-            placeMeasureRepeat(
-              sign: sign,
-              timed: timed,
-              slice: times.indexOf(timed.onset),
-              end: times.length - 1,
-              staff: staff,
-              style: style,
-            ),
-          );
-        } else if (placed == null) {
-          items.addAll(rests[timed.event.id]!);
-        } else {
-          items
-            ..addAll(placeChord(placed.plan, slice: placed.slice, staff: staff))
-            ..addAll(
-              graceItems(
-                placed.plan,
-                slice: placed.slice,
-                staff: staff,
-                ties: staffView.ties,
-                style: style,
-              ),
-            );
-        }
-      }
-      for (final group in voice.beams) {
-        beams.add(
-          planBeam(
-            group,
-            [for (final id in group.events) chords[id]!],
-            xs: xs,
-            rods: rods,
-            style: style,
-          ),
-        );
-      }
-    }
-  }
+  final beams = _placeEvents(
+    view,
+    chords,
+    items,
+    times: times,
+    xs: xs,
+    rods: rods,
+    style: style,
+  );
 
   final skylines = _skylines(view.staves.length, items, beams, xs);
   final ties = barTieEnds(
@@ -490,6 +457,155 @@ BarLayout layoutBar(
     volta: volta,
     lyrics: lyrics,
   );
+}
+
+/// [view] without the directions and the spanners of the kinds `style.omit`
+/// holds, and [view] itself when it holds no kind. The marks an event
+/// carries are left out where they are read.
+MeasureView _shownView(MeasureView view, EngravingStyle style) {
+  if (style.omit.isEmpty) {
+    return view;
+  }
+  bool shown(MarkKind? kind) => kind == null || style.laysOut(kind);
+  return MeasureView(
+    column: view.column,
+    index: view.index,
+    number: view.number,
+    meterChanged: view.meterChanged,
+    keyChanged: view.keyChanged,
+    previousKey: view.previousKey,
+    voltaStarts: view.voltaStarts,
+    voltaEnds: view.voltaEnds,
+    staves: [
+      for (final staff in view.staves)
+        _withDirections(staff, [
+          for (final direction in staff.source.directions)
+            if (shown(_directionKind(direction))) direction,
+        ]),
+    ],
+    spanners: [
+      for (final segment in view.spanners)
+        if (shown(_spannerMarkKind(segment.spanner.kind))) segment,
+    ],
+  );
+}
+
+/// [staff] with [directions] in place of its own, or [staff] itself when it
+/// keeps them all.
+StaffView _withDirections(StaffView staff, List<StaffDirection> directions) =>
+    directions.length == staff.source.directions.length
+    ? staff
+    : StaffView(
+        source: staff.source.copyWith(directions: Seq(directions)),
+        part: staff.part,
+        clefChanged: staff.clefChanged,
+        writtenKey: staff.writtenKey,
+        voices: staff.voices,
+        accidentals: staff.accidentals,
+        ties: staff.ties,
+        tiedIn: staff.tiedIn,
+        respelledIn: staff.respelledIn,
+        writtenPitches: staff.writtenPitches,
+      );
+
+MarkKind _directionKind(StaffDirection direction) => switch (direction) {
+  DynamicMark() => MarkKind.dynamics,
+  TextMark() => MarkKind.textDirections,
+  ChordSymbol() => MarkKind.chordSymbols,
+};
+
+/// The kind of mark a spanner of [kind] is, null for one that no style
+/// leaves out.
+MarkKind? _spannerMarkKind(SpannerKind kind) => switch (kind) {
+  Hairpin() => MarkKind.dynamics,
+  Slur() ||
+  OctaveLine() ||
+  TrillLine() ||
+  TempoLine() ||
+  PedalLine() ||
+  Glissando() => null,
+};
+
+/// Adds the items of every chord, rest and measure-repeat sign of [view] to
+/// [items], and gives the beams of its voices, planned at [xs].
+List<BeamPlan> _placeEvents(
+  MeasureView view,
+  Map<EventId, PlacedChord> chords,
+  List<BarItem> items, {
+  required List<Moment> times,
+  required List<double> xs,
+  required List<double> rods,
+  required EngravingStyle style,
+}) {
+  final beams = <BeamPlan>[];
+  final rests = _placeRests(view, times, chords, style);
+  for (final (staff, staffView) in view.staves.indexed) {
+    for (final voice in staffView.voices) {
+      for (final timed in voice.events) {
+        _addEventItems(
+          items,
+          timed,
+          staffView,
+          staff,
+          chords,
+          rests,
+          times,
+          style,
+        );
+      }
+      for (final group in voice.beams) {
+        beams.add(
+          planBeam(
+            group,
+            [for (final id in group.events) chords[id]!],
+            xs: xs,
+            rods: rods,
+            style: style,
+          ),
+        );
+      }
+    }
+  }
+  return beams;
+}
+
+void _addEventItems(
+  List<BarItem> items,
+  TimedEvent timed,
+  StaffView staffView,
+  int staff,
+  Map<EventId, PlacedChord> chords,
+  Map<EventId, List<BarItem>> rests,
+  List<Moment> times,
+  EngravingStyle style,
+) {
+  final placed = chords[timed.event.id];
+  if (staffView.source.measureRepeat case final sign?) {
+    items.addAll(
+      placeMeasureRepeat(
+        sign: sign,
+        timed: timed,
+        slice: times.indexOf(timed.onset),
+        end: times.length - 1,
+        staff: staff,
+        style: style,
+      ),
+    );
+  } else if (placed == null) {
+    items.addAll(rests[timed.event.id]!);
+  } else {
+    items
+      ..addAll(placeChord(placed.plan, slice: placed.slice, staff: staff))
+      ..addAll(
+        graceItems(
+          placed.plan,
+          slice: placed.slice,
+          staff: staff,
+          ties: staffView.ties,
+          style: style,
+        ),
+      );
+  }
 }
 
 /// Plans the chords of [view], those the voices of a staff start together
