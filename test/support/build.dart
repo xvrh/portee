@@ -742,3 +742,70 @@ final class AddToChord implements Change {
     );
   }
 }
+
+/// Every mark of [kind] taken out of the score, which a layout that omits
+/// [kind] reads as if it had been.
+final class RemoveMarks implements Change {
+  const RemoveMarks(this.kind);
+
+  final MarkKind kind;
+
+  @override
+  Score apply(Score score) => switch (kind) {
+    MarkKind.chordSymbols => _withoutDirections<ChordSymbol>(score),
+    MarkKind.lyrics => _events(
+      score,
+      (event) => event is ChordEvent
+          ? event.copyWith(lyrics: const Seq.empty())
+          : event,
+    ),
+    MarkKind.dynamics => _withoutDirections<DynamicMark>(score).copyWith(
+      spanners: Seq([
+        for (final spanner in score.spanners)
+          if (spanner.kind is! Hairpin) spanner,
+      ]),
+    ),
+    MarkKind.textDirections => _withoutDirections<TextMark>(score),
+    MarkKind.fingerings => _events(
+      score,
+      (event) => event is ChordEvent
+          ? event.copyWith(
+              notes: Seq([
+                for (final note in event.notes)
+                  note is PitchedNote
+                      ? note.copyWith(fingering: () => null)
+                      : note,
+              ]),
+            )
+          : event,
+    ),
+    MarkKind.articulations => _events(score, _unmarked),
+  };
+}
+
+Score _withoutDirections<T extends StaffDirection>(Score score) => _columns(
+  score,
+  (_) => true,
+  (column) => column.copyWith(
+    staves: Seq([
+      for (final staff in column.staves)
+        staff.copyWith(
+          directions: Seq([
+            for (final direction in staff.directions)
+              if (direction is! T) direction,
+          ]),
+        ),
+    ]),
+  ),
+);
+
+Event _unmarked(Event event) => switch (event) {
+  ChordEvent() => event.copyWith(articulations: const {}),
+  RestEvent(:final id, :final value, :final hidden, :final position) =>
+    RestEvent(id: id, value: value, hidden: hidden, position: position),
+  MeasureRest(:final id, :final span, :final position) => MeasureRest(
+    id: id,
+    span: span,
+    position: position,
+  ),
+};
