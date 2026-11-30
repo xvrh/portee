@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:portee/portee.dart';
 import 'package:portee/src/layout/bar_layout.dart';
 import 'package:portee/src/layout/bar_space.dart';
@@ -153,6 +155,231 @@ void main() {
     });
   });
 
+  group('rests beside another voice', () {
+    List<GlyphDraw> restsOf(BarLayout layout) => [
+      for (final item in layout.items)
+        if (item.drawable case final GlyphDraw rest
+            when rest.ink == InkRole.rest)
+          rest,
+    ];
+
+    test('a rest moves on a space at a time until it is clear of the other '
+        'voice', () {
+      final layout = layoutOf(
+        barOf([chordOf(1, 'A4')], two: [restOf(2, NoteValue.quarter)]),
+      );
+      final head = layout.items
+          .map((item) => item.drawable)
+          .singleWhere((drawable) => drawable.ink == InkRole.notehead);
+      final rest = restsOf(layout).single;
+
+      expect(rest.origin.y, 5);
+      expect(rest.bounds.top, greaterThan(head.bounds.bottom));
+    });
+
+    test('rests of both voices that start together move apart', () {
+      final layout = layoutOf(
+        barOf(
+          [restOf(1, NoteValue.quarter)],
+          two: [restOf(2, NoteValue.quarter)],
+        ),
+      );
+      final [one, two] = restsOf(layout).take(2).toList();
+
+      expect(one.origin.y, 0);
+      expect(two.origin.y, 4);
+      expect(one.bounds.bottom, lessThan(two.bounds.top));
+    });
+
+    test('a rest stands where the file puts it, under the other voice or '
+        'not', () {
+      final layout = layoutOf(
+        barOf(
+          [chordOf(1, 'F4')],
+          two: const [
+            RestEvent(
+              id: EventId(2),
+              value: NoteValue.quarter,
+              position: Pitch(Step.e, 4),
+            ),
+          ],
+        ),
+      );
+
+      expect(restsOf(layout).single.origin.y, yOfStep(0));
+    });
+
+    test('a whole-bar rest does not send the other voice\'s rest past notes '
+        'that come later', () {
+      final layout = layoutOf(
+        barOf(
+          [
+            restOf(1, NoteValue.quarter),
+            chordOf(2, 'C6'),
+            chordOf(3, 'C6'),
+            chordOf(4, 'C6'),
+          ],
+          two: [MeasureRest(id: const EventId(5), span: whole.length)],
+        ),
+      );
+      final quarter = restsOf(
+        layout,
+      ).singleWhere((rest) => rest.glyph == Glyph.restQuarter);
+      final bar = restsOf(
+        layout,
+      ).singleWhere((rest) => rest.glyph == Glyph.restWhole);
+
+      expect(quarter.origin.y, 1);
+      expect(bar.bounds.top, greaterThan(quarter.bounds.bottom));
+    });
+
+    test('a whole-bar rest clears every note of the other voice and takes a '
+        'ledger line off the staff', () {
+      final layout = layoutOf(
+        barOf(
+          [
+            chordOf(1, 'A4'),
+            chordOf(2, 'C4'),
+            chordOf(3, 'E4'),
+            chordOf(4, 'B4'),
+          ],
+          two: [MeasureRest(id: const EventId(5), span: whole.length)],
+        ),
+      );
+      final rest = restsOf(layout).single;
+      final ledger = layout.items.where(
+        (item) =>
+            item.drawable.ink == InkRole.ledgerLine &&
+            item.drawable.owner == rest.owner,
+      );
+
+      expect(rest.origin.y, 6);
+      expect(ledger.single.centred, isTrue);
+      expect(ledger.single.drawable.bounds.left, lessThan(rest.bounds.left));
+    });
+
+    test('a whole-bar rest clears the other voice\'s grace notes', () {
+      final layout = layoutOf(
+        barOf(
+          [
+            chordOf(1, 'E5', value: half),
+            chordOf(
+              2,
+              'C4',
+              value: half,
+              graces: [graceOf(3, 'G3'), graceOf(4, 'G3'), graceOf(5, 'G3')],
+            ),
+          ],
+          two: [MeasureRest(id: const EventId(6), span: whole.length)],
+        ),
+      );
+      final rest = restsOf(layout).single;
+      final drawn = [
+        for (final item in layout.items)
+          if (item.drawable.owner == rest.owner) item.drawable.bounds,
+      ];
+      final withGraces = [
+        for (final item in layout.items)
+          if (item.drawable.owner case ElementOwner(:final ref)
+              when ref.event.id == const EventId(2))
+            item.drawable.bounds,
+      ];
+
+      expect(
+        drawn.map((box) => box.top).reduce(math.min),
+        greaterThan(withGraces.map((box) => box.bottom).reduce(math.max)),
+      );
+    });
+
+    test('a rest\'s ledger line keeps clear of the other voice\'s '
+        'accidental', () {
+      final layout = layoutOf(
+        barOf(
+          [restOf(1, half)],
+          two: [chordOf(2, 'Eb5', value: eighth)],
+        ),
+      );
+      final ledger = layout.items
+          .map((item) => item.drawable)
+          .singleWhere((drawable) => drawable.ink == InkRole.ledgerLine);
+      final flat = layout.items
+          .map((item) => item.drawable)
+          .singleWhere((drawable) => drawable.ink == InkRole.accidental);
+
+      expect(
+        ledger.bounds.bottom < flat.bounds.top ||
+            ledger.bounds.right < flat.bounds.left,
+        isTrue,
+      );
+    });
+
+    test('a rest the file places is read under the clef in force where it '
+        'starts', () {
+      final score = scoreOf([
+        [
+          staffOf(const [
+            RestEvent(
+              id: EventId(1),
+              value: NoteValue.half,
+              position: Pitch(Step.b, 4),
+            ),
+            RestEvent(
+              id: EventId(2),
+              value: NoteValue.half,
+              position: Pitch(Step.d, 3),
+            ),
+          ]),
+        ],
+      ]);
+      final column = score.measures.single;
+      final view = viewOf(
+        score.copyWith(
+          measures: Seq([
+            column.withStaff(
+              column.staves.single.copyWith(
+                clefChanges: Seq([ClefChange(at(1, 2), Clef.bass)]),
+              ),
+            ),
+          ]),
+        ),
+      );
+      final [treble, bass] = restsOf(layoutOf(view));
+
+      expect(treble.origin.y, yOfStep(4));
+      expect(bass.origin.y, yOfStep(4));
+    });
+  });
+
+  group('the dots of a rest', () {
+    const dotted = NoteValue(DurationBase.quarter, dots: 1);
+    double dotOf(Pitch? position) =>
+        layoutOf(
+              barOf([
+                RestEvent(
+                  id: const EventId(1),
+                  value: dotted,
+                  position: position,
+                ),
+              ]),
+            ).items
+            .map((item) => item.drawable)
+            .whereType<GlyphDraw>()
+            .singleWhere((d) => d.ink == InkRole.dot)
+            .origin
+            .y;
+
+    test('stand in the space of a rest the file puts on a space', () {
+      expect(dotOf(const Pitch(Step.c, 5)), yOfStep(5));
+      expect(dotOf(const Pitch(Step.a, 4)), yOfStep(3));
+    });
+
+    test('stand in the space above a rest on a line', () {
+      expect(dotOf(null), yOfStep(5));
+      expect(dotOf(const Pitch(Step.g, 4)), yOfStep(3));
+      expect(dotOf(const Pitch(Step.a, 5)), yOfStep(11));
+    });
+  });
+
   group('content', () {
     test('beamed chords get a beam plan and no stem items', () {
       final layout = layoutOf(
@@ -185,9 +412,10 @@ void main() {
       );
       final glyphs = layout.items.map((i) => i.drawable).whereType<GlyphDraw>();
 
+      // A space higher than it stands alone, clear of the other voice's A4.
       expect(
         glyphs.where((g) => g.glyph == Glyph.restQuarter).single.origin.y,
-        1,
+        0,
       );
       expect(glyphs.where((g) => g.glyph == Glyph.restHalf).single.origin.y, 3);
       expect(glyphs.where((g) => g.glyph == Glyph.noteheadHalf), hasLength(2));

@@ -481,6 +481,7 @@ final class _Voices {
           id: rest.id,
           span: Moment.zero.until(end),
           articulations: _restMarks(rest),
+          position: rest.position,
         ),
       ];
     }
@@ -548,6 +549,7 @@ final class _Voices {
           value: value,
           articulations: i == 0 ? _restMarks(rest) : const {},
           hidden: rest.hidden,
+          position: rest.position,
         ),
     ];
   }
@@ -579,6 +581,7 @@ final class _Voices {
       value: value,
       articulations: _restMarks(item),
       hidden: item.hidden,
+      position: item.position,
     ),
     TupletRecord() => Tuplet(
       id: item.id,

@@ -3,34 +3,34 @@
 "size": [
 1,
 42.074,
-8.524
+12.492
 ],
 "staves": [
-[2,2.892,5]
+[2,4.992,5]
 ],
 "bars": [
 [3,"1","regular",false,null,16.6,41.914,"5/4",[["0",24.414],["1/4",27.914],["1/2",31.414],["3/4",34.914],["1",38.414],["5/4",41.914]]]
 ],
 "signatures": [
-["clef",2,"m3@0",[17.35,1.5,20.034,8.524]],
-["meter",2,"m3@0",[20.864,2.908,22.584,6.892]]
+["clef",2,"m3@0",[17.35,3.6,20.034,10.624]],
+["meter",2,"m3@0",[20.864,5.008,22.584,8.992]]
 ],
 "items": [
-["partName",2,null,"text","MusicXML Part",[0,5.492],2,false,false,null,false,[0,3.892,15.6,5.892]],
-["staffLine",2,null,"line",[16.6,6.892],[42.074,6.892],0.13,"solid"],
-["staffLine",2,null,"line",[16.6,5.892],[42.074,5.892],0.13,"solid"],
-["staffLine",2,null,"line",[16.6,4.892],[42.074,4.892],0.13,"solid"],
-["staffLine",2,null,"line",[16.6,3.892],[42.074,3.892],0.13,"solid"],
-["staffLine",2,null,"line",[16.6,2.892],[42.074,2.892],0.13,"solid"],
-["clef",2,null,"glyph","gClef",[17.35,5.892],1,1],
-["timeSignature",2,null,"glyph","timeSig5",[20.918,3.892],1,1],
-["timeSignature",2,null,"glyph","timeSig4",[20.784,5.892],1,1],
-["rest",2,"event 3.2.4","glyph","restQuarter",[24.414,4.892],1,1],
-["rest",2,"event 3.2.5","glyph","restQuarter",[27.914,4.892],1,1],
-["rest",2,"event 3.2.6","glyph","restQuarter",[31.414,4.892],1,1],
-["rest",2,"event 3.2.7","glyph","restQuarter",[34.914,4.892],1,1],
-["rest",2,"event 3.2.8","glyph","restQuarter",[38.414,4.892],1,1],
-["barline",2,null,"line",[41.994,2.892],[41.994,6.892],0.16,"solid"]
+["partName",2,null,"text","MusicXML Part",[0,7.592],2,false,false,null,false,[0,5.992,15.6,7.992]],
+["staffLine",2,null,"line",[16.6,8.992],[42.074,8.992],0.13,"solid"],
+["staffLine",2,null,"line",[16.6,7.992],[42.074,7.992],0.13,"solid"],
+["staffLine",2,null,"line",[16.6,6.992],[42.074,6.992],0.13,"solid"],
+["staffLine",2,null,"line",[16.6,5.992],[42.074,5.992],0.13,"solid"],
+["staffLine",2,null,"line",[16.6,4.992],[42.074,4.992],0.13,"solid"],
+["clef",2,null,"glyph","gClef",[17.35,7.992],1,1],
+["timeSignature",2,null,"glyph","timeSig5",[20.918,5.992],1,1],
+["timeSignature",2,null,"glyph","timeSig4",[20.784,7.992],1,1],
+["rest",2,"event 3.2.4","glyph","restQuarter",[24.414,6.992],1,1],
+["rest",2,"event 3.2.5","glyph","restQuarter",[27.914,8.992],1,1],
+["rest",2,"event 3.2.6","glyph","restQuarter",[31.414,4.992],1,1],
+["rest",2,"event 3.2.7","glyph","restQuarter",[34.914,10.992],1,1],
+["rest",2,"event 3.2.8","glyph","restQuarter",[38.414,2.992],1,1],
+["barline",2,null,"line",[41.994,4.992],[41.994,8.992],0.16,"solid"]
 ],
 "playedBars": [
 [3,1,"0","5",0,3]
