@@ -11,6 +11,7 @@ export 'geometry.dart';
 export 'glyphs.dart';
 export 'hit.dart' show SheetHit, SignatureHit, SignatureKind;
 export 'line_track.dart' show LineTrack, TrackKnot;
+export 'pinned_head.dart' show PinnedHead;
 export 'sheet_layout.dart';
 export 'signatures.dart' show keySignatureSteps, timeSignatureRows;
 export 'smufl_font.dart';

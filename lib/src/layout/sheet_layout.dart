@@ -10,6 +10,7 @@ import 'drawable.dart';
 import 'geometry.dart';
 import 'hit.dart';
 import 'ink.dart';
+import 'pinned_head.dart';
 import 'played_axis.dart';
 import 'signatures.dart';
 import 'style.dart';
@@ -154,6 +155,7 @@ final class SheetLayout {
   final Breaks _breaks;
   final Map<int, SystemLayout> _memo = {};
   final Map<int, TextDraw> _labels = {};
+  final Map<int, List<PinnedHead>> _pinned = {};
 
   late final Map<MeasureId, int> _systemOfBar = {
     for (final (index, plan) in _breaks.plans.indexed)
@@ -199,6 +201,34 @@ final class SheetLayout {
         ink: InkRole.barNumber,
       );
     });
+  }
+
+  /// The clef and key on each visible staff of system [index] that a view
+  /// whose left edge is at [x], in system space, pins over that edge as the
+  /// line scrolls: those the music right of the head reads in, laid out as
+  /// at a system start from x 0. See [PinnedHead].
+  ///
+  /// [x] changes every frame. The first ask assembles the system and lays
+  /// out a head for each change, and every later ask is a binary search
+  /// that gives the same object from its [PinnedHead.from] to its
+  /// [PinnedHead.to]. Left of 0 gives the first head, and past the
+  /// system's width the last.
+  PinnedHead pinnedHeadIn(int index, double x) {
+    final heads = _pinned.putIfAbsent(
+      index,
+      () => pinnedHeads(systemAt(index), score, style),
+    );
+    var low = 1;
+    var high = heads.length;
+    while (low < high) {
+      final mid = (low + high) >> 1;
+      if (heads[mid].from <= x) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    return heads[low - 1];
   }
 
   /// The system showing bar [measure], or null when the bar is not in the
