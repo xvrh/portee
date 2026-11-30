@@ -143,8 +143,9 @@ void main() {
   });
 
   test('the line in play order draws each played bar once, in order, an '
-      'event\'s ink in the copy of its bar of each pass, and its track only '
-      'goes right; a piece with nothing to unroll draws as the page line', () {
+      'event\'s ink shared out among the copies of its bar, one per pass, '
+      'and its track only goes right; a piece with nothing to unroll draws '
+      'as the page line', () {
     var compared = 0;
     for (final file in _corpus) {
       final (:score, layout: page) = oneLineOf(file.readAsStringSync());
@@ -177,17 +178,30 @@ void main() {
           continue;
         }
         Box? all;
+        final passes = <Drawable>[];
         for (final copy in drawn) {
           final box = layout.boundsOf(ref, pass: copy.pass!)!;
+          final drawables = layout.drawablesOf(ref, pass: copy.pass!).toList();
           final middle = (box.left + box.right) / 2;
           expect(
             copy.left <= middle && middle <= copy.right,
             isTrue,
             reason: '$reason: $ref on pass ${copy.pass}',
           );
+          expect(
+            drawables.map((d) => d.bounds).reduce((a, b) => a.union(b)),
+            box,
+            reason: '$reason: $ref on pass ${copy.pass}',
+          );
           all = all?.union(box) ?? box;
+          passes.addAll(drawables);
         }
         expect(all, system.boundsOf(ElementOwner(ref)), reason: reason);
+        expect(
+          passes,
+          unorderedEquals(system.drawablesOf(ElementOwner(ref))),
+          reason: reason,
+        );
       }
       final knots = LineTrack(layout, timeline).knots;
       expect(knots.last.seconds, timeline.totalSeconds, reason: reason);
