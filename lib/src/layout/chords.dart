@@ -105,7 +105,7 @@ final class HeadPlan {
 /// drawables, made once. Placing wraps them against a slice, and a beam
 /// reads the stem off them.
 final class ChordPlan {
-  const ChordPlan._(
+  ChordPlan._(
     this._ink, {
     required this.timed,
     required this.chord,
@@ -160,7 +160,7 @@ final class ChordPlan {
 
   /// What the chord covers against the slice line: its drawables, the stem
   /// its beam draws when it is beamed, and its graces' drawables.
-  Iterable<Box> get boxes => [
+  late final List<Box> boxes = [
     ..._ink.boxes,
     for (final grace in graces)
       for (final box in grace._ink.boxes) box.shift(grace.x, 0),
@@ -261,17 +261,12 @@ List<ChordPlan> planChords(
   required int lines,
   required EngravingStyle style,
 }) {
+  if (starts.length == 1) {
+    return [planChord(starts.first, staff: staff, lines: lines, style: style)];
+  }
   final clef = staff.source.clefAt(starts.first.timed.onset);
   final shapes = [
-    for (final (timed: _, :chord, :stem, :beamed) in starts)
-      ChordShape.of(
-        _planHeads(chord.notes, chord.value.base, stem, staff, clef, style),
-        stem: stem,
-        value: chord.value,
-        beamed: beamed,
-        scale: 1,
-        style: style,
-      ),
+    for (final start in starts) _shapeOf(start, staff, clef, style),
   ];
   final inks = _drawChords(
     starts,
@@ -286,32 +281,121 @@ List<ChordPlan> planChords(
     double.infinity,
     (edge, ink) => math.min(edge, ink.left),
   );
-  final plans = <ChordPlan>[];
-  for (final (i, start) in starts.indexed) {
-    final graces = _planGraces(
-      start,
-      staff: staff,
-      clef: clef,
-      lines: lines,
-      before: edge,
-      style: style,
-    );
-    plans.add(
-      ChordPlan._(
+  return [
+    for (final (i, start) in starts.indexed)
+      _planOf(
+        start,
+        shapes[i],
         inks[i],
-        timed: start.timed,
-        chord: start.chord,
-        stem: start.stem,
-        heads: shapes[i].heads,
-        reach: (
-          left: math.max(0, -math.min(inks[i].left, graces.left)),
-          right: math.max(0, inks[i].right),
-        ),
-        graces: graces.plans,
+        staff: staff,
+        clef: clef,
+        lines: lines,
+        before: edge,
+        style: style,
       ),
-    );
-  }
-  return plans;
+  ];
+}
+
+/// Plans [start], a chord that no other voice of [staff] starts with it, as
+/// [planChords] plans a slice of one chord.
+ChordPlan planChord(
+  ChordStart start, {
+  required StaffView staff,
+  required int lines,
+  required EngravingStyle style,
+}) {
+  final clef = staff.source.clefAt(start.timed.onset);
+  final shape = _shapeOf(start, staff, clef, style);
+  final ink = _inkAlone(
+    _draftOf(start, shape, lines: lines, style: style),
+    twoVoices: staff.voices.length >= 2,
+    style: style,
+  );
+  return _planOf(
+    start,
+    shape,
+    ink,
+    staff: staff,
+    clef: clef,
+    lines: lines,
+    before: ink.left,
+    style: style,
+  );
+}
+
+/// The heads of [start] in their columns, at full size.
+ChordShape _shapeOf(
+  ChordStart start,
+  StaffView staff,
+  Clef clef,
+  EngravingStyle style,
+) {
+  final (timed: _, :chord, :stem, :beamed) = start;
+  return ChordShape.of(
+    _planHeads(chord.notes, chord.value.base, stem, staff, clef, style),
+    stem: stem,
+    value: chord.value,
+    beamed: beamed,
+    scale: 1,
+    style: style,
+  );
+}
+
+/// The draft of [start] with its heads where [shape] stands them.
+_Draft _draftOf(
+  ChordStart start,
+  ChordShape shape, {
+  required int lines,
+  required EngravingStyle style,
+}) {
+  final (:timed, :chord, :stem, :beamed) = start;
+  return _Draft(
+    shape,
+    lines: lines,
+    flag: _flagOf(chord.value.base, stem),
+    tremolo: chord.tremolo,
+    stemming: beamed ? _Stemming.byBeam : _stemmingOf(chord.value.base),
+    slashed: false,
+    owner: ElementOwner(timed.ref),
+    headOwner: (head) => ElementOwner(NoteRef(timed.ref, head.id)),
+    style: style,
+  );
+}
+
+/// The plan of [start], drawn as [ink], with its graces left of [before].
+ChordPlan _planOf(
+  ChordStart start,
+  ChordShape shape,
+  _ChordInk ink, {
+  required StaffView staff,
+  required Clef clef,
+  required int lines,
+  required double before,
+  required EngravingStyle style,
+}) {
+  final graces = _planGraces(
+    start,
+    staff: staff,
+    clef: clef,
+    lines: lines,
+    before: before,
+    style: style,
+  );
+  final left = graces.isEmpty
+      ? before
+      : graces.first.x + graces.first._ink.left;
+  return ChordPlan._(
+    ink,
+    timed: start.timed,
+    chord: start.chord,
+    stem: start.stem,
+    heads: shape.heads,
+    reach: (
+      left: math.max(0, -math.min(ink.left, left)),
+      right: math.max(0, ink.right),
+    ),
+    graces: graces,
+  );
 }
 
 /// The drawables of [starts], whose heads [shapes] holds, each moved beside
@@ -324,25 +408,18 @@ List<_ChordInk> _drawChords(
   required EngravingStyle style,
 }) {
   final offsets = voiceOffsets(
-    shapes.length < 2
-        ? shapes
-        : [
-            for (final (i, shape) in shapes.indexed)
-              shape.flagged(_flagBox(shape, starts[i], style)),
-          ],
+    [
+      for (final (i, shape) in shapes.indexed)
+        shape.flagged(_flagBox(shape, starts[i], style)),
+    ],
     room: (i) => _accidentalsRoom(shapes[i], lines: lines, style: style),
   );
   final drafts = [
-    for (final (i, (:timed, :chord, :stem, :beamed)) in starts.indexed)
-      _Draft(
+    for (final (i, start) in starts.indexed)
+      _draftOf(
+        start,
         shapes[i].shift(offsets[i].x),
         lines: lines,
-        flag: _flagOf(chord.value.base, stem),
-        tremolo: chord.tremolo,
-        stemming: beamed ? _Stemming.byBeam : _stemmingOf(chord.value.base),
-        slashed: false,
-        owner: ElementOwner(timed.ref),
-        headOwner: (head) => ElementOwner(NoteRef(timed.ref, head.id)),
         style: style,
       ),
   ];
@@ -350,6 +427,28 @@ List<_ChordInk> _drawChords(
   _placeDots(drafts, twoVoices: twoVoices, font: style.font);
   return [for (final draft in drafts) _ChordInk.of(draft, style)];
 }
+
+/// The drawables of [draft], a chord that no other starts with it: its
+/// accidentals left of its own heads and ledger lines, and its dots right of
+/// its heads.
+_ChordInk _inkAlone(
+  _Draft draft, {
+  required bool twoVoices,
+  required EngravingStyle style,
+}) {
+  final shape = draft.shape;
+  if (shape.heads.any(_hasAccidental)) {
+    final signs = <_Sign>[];
+    _addSigns(signs, shape, 0);
+    _stackAccidentals([draft], signs, left: draft.headsLeft, font: style.font);
+  }
+  if (shape.value.dots > 0) {
+    _placeDots([draft], twoVoices: twoVoices, font: style.font);
+  }
+  return _ChordInk.of(draft, style);
+}
+
+bool _hasAccidental(HeadPlan head) => head.accidental != null;
 
 /// The box of the flag [start] draws, on its [shape] where it stands alone,
 /// or null for none.
@@ -367,9 +466,8 @@ Box? _flagBox(ChordShape shape, ChordStart start, EngravingStyle style) {
         ).flag?.bounds;
 }
 
-/// The grace chords of [start] at their places left of [before], and how far
-/// left they reach.
-({List<GracePlan> plans, double left}) _planGraces(
+/// The grace chords of [start] at their places left of [before].
+List<GracePlan> _planGraces(
   ChordStart start, {
   required StaffView staff,
   required Clef clef,
@@ -379,7 +477,7 @@ Box? _flagBox(ChordShape shape, ChordStart start, EngravingStyle style) {
 }) {
   final (:timed, :chord, stem: _, beamed: _) = start;
   if (chord.graces.isEmpty) {
-    return (plans: const [], left: before);
+    return const [];
   }
   var left = before;
   final graces = <GracePlan>[];
@@ -409,19 +507,13 @@ Box? _flagBox(ChordShape shape, ChordStart start, EngravingStyle style) {
       headOwner: (head) => ElementOwner(NoteRef(timed.ref, head.id)),
       style: style,
     );
-    _placeAccidentals(
-      [draft],
-      offsets: const [(x: 0, ownAccidentals: false)],
-      font: style.font,
-    );
-    _placeDots([draft], twoVoices: false, font: style.font);
-    final ink = _ChordInk.of(draft, style);
+    final ink = _inkAlone(draft, twoVoices: false, style: style);
     final gap = graces.isEmpty ? _graceGap : _graceSpacing;
     final x = left - gap - ink.right;
     graces.insert(0, GracePlan._(ink, source: grace, x: x));
     left = x + ink.left;
   }
-  return (plans: graces, left: left);
+  return graces;
 }
 
 /// The chord's items against [slice]. They are heads, accidentals, dots, ledger
@@ -592,6 +684,26 @@ Map<EventId, List<BarItem>> placeRests(
       rest.timed.event.id: rest.items(slice: slice, staff: staff),
   };
 }
+
+/// The items of [rest], which no other voice of its staff starts with it, as
+/// [placeRests] places it with nothing beside it.
+List<BarItem> placeRest(
+  TimedEvent rest, {
+  required int slice,
+  required int staff,
+  required int voiceCount,
+  required int lines,
+  required Clef clef,
+  required EngravingStyle style,
+}) =>
+    _Rest.of(
+      rest,
+      voiceCount: voiceCount,
+      lines: lines,
+      clef: clef,
+      font: style.font,
+    )?.items(slice: slice, staff: staff) ??
+    const [];
 
 /// Moves the rests that may move until each is clear of [beside] and of the
 /// others. Two that meet move apart, each its own way.
@@ -1181,8 +1293,10 @@ final class ChordShape {
       heads: heads,
       origins: origins,
       boxes: [
-        for (final (i, head) in heads.indexed)
-          font[head.glyph].box.scaled(scale).shift(origins[i].x, origins[i].y),
+        for (var i = 0; i < heads.length; i++)
+          font[heads[i].glyph].box
+              .scaled(scale)
+              .shift(origins[i].x, origins[i].y),
       ],
       stem: stem,
       stemLeft: stemLeft,
@@ -1331,8 +1445,10 @@ final class _Draft {
   final Owner? Function(HeadPlan head) headOwner;
   final List<LineDraw> ledgers;
   final _Stem stem;
-  final List<GlyphDraw> accidentals = [];
-  final List<Drawable> dots = [];
+
+  /// The accidentals and dots placed, null before the first.
+  List<GlyphDraw>? accidentals;
+  List<Drawable>? dots;
 
   /// The left edge of the heads and their ledger lines.
   double get headsLeft => _leftOfLedgers(shape, ledgers);
@@ -1381,12 +1497,14 @@ List<LineDraw> _ledgerLines(
   final defaults = style.font.defaults;
   final extension = defaults.legerLineExtension * shape.scale;
   LineDraw line(int at, bool Function(int step) served) {
-    final span = [
-      for (final (i, head) in shape.heads.indexed)
-        if (served(head.step)) shape.boxes[i],
-    ].reduce((a, b) => a.union(b));
+    Box? span;
+    for (var i = 0; i < shape.heads.length; i++) {
+      if (served(shape.heads[i].step)) {
+        span = span?.union(shape.boxes[i]) ?? shape.boxes[i];
+      }
+    }
     return LineDraw(
-      SpPoint(span.left - extension, yOfStep(at)),
+      SpPoint(span!.left - extension, yOfStep(at)),
       SpPoint(span.right + extension, yOfStep(at)),
       thickness: defaults.legerLineThickness * shape.scale,
       ink: InkRole.ledgerLine,
@@ -1404,13 +1522,21 @@ List<LineDraw> _ledgerLines(
 
 /// A chord's stem: the y of the head it reaches past and of its tip, the y a
 /// beam's inner edge must stay beyond, and its flag and tremolo strokes.
-typedef _Stem = ({
-  double far,
-  double tip,
-  double keep,
-  GlyphDraw? flag,
-  GlyphDraw? strokes,
-});
+final class _Stem {
+  const _Stem({
+    required this.far,
+    required this.tip,
+    required this.keep,
+    required this.flag,
+    required this.strokes,
+  });
+
+  final double far;
+  final double tip;
+  final double keep;
+  final GlyphDraw? flag;
+  final GlyphDraw? strokes;
+}
 
 /// The [tremolo] strokes of [shape], through its stem near the far head, or
 /// centred on a chord without one. Null for no strokes.
@@ -1490,7 +1616,7 @@ _Stem _stemFor(
       owner: owner,
     );
   }
-  return (
+  return _Stem(
     far: farY,
     tip: tip,
     keep: strokes == null
@@ -1504,7 +1630,15 @@ _Stem _stemFor(
 }
 
 /// The accidental of one head, with its parentheses, and the chord it is of.
-typedef _Sign = ({int chord, HeadPlan head, List<Glyph> run});
+/// A class, not a record: a list takes a record with a list in it only after
+/// a slow check of each of its fields.
+final class _Sign {
+  const _Sign(this.chord, this.head, this.run);
+
+  final int chord;
+  final HeadPlan head;
+  final List<Glyph> run;
+}
 
 /// Adds to [signs] the accidentals of [shape], the chord at index [chord],
 /// from its top head down. A sign another chord has on the same step is not
@@ -1523,15 +1657,13 @@ void _addSigns(List<_Sign> signs, ChordShape shape, int chord) {
         )) {
       continue;
     }
-    signs.add((
-      chord: chord,
-      head: head,
-      run: [
+    signs.add(
+      _Sign(chord, head, [
         if (head.cautionary) Glyph.accidentalParensLeft,
         accidental,
         if (head.cautionary) Glyph.accidentalParensRight,
-      ],
-    ));
+      ]),
+    );
   }
 }
 
@@ -1677,7 +1809,7 @@ void _stackAccidentals(
       for (final glyph in sign.run.reversed) {
         final box = font[glyph].box.scaled(scale);
         x -= box.right;
-        draft.accidentals.add(
+        (draft.accidentals ??= []).add(
           glyphAt(
             font,
             glyph,
@@ -1735,7 +1867,9 @@ void _placeDots(
     }
     for (final y in rows) {
       for (var i = 0; i < shape.value.dots; i++) {
-        draft.dots.add(_dot(dot, from, i, y, shape.scale, draft.owner));
+        (draft.dots ??= []).add(
+          _dot(dot, from, i, y, shape.scale, draft.owner),
+        );
       }
     }
   }
@@ -1745,14 +1879,16 @@ void _placeDots(
 /// a line the space above it. [below] takes the space under the line, unless
 /// two heads would then share a row that they have apart above.
 List<double> _dotRows(List<HeadPlan> heads, {required bool below}) {
-  Set<int> spaces(int toLine) => {
-    for (final head in heads) head.step.isOdd ? head.step : head.step + toLine,
-  };
-  final above = spaces(1);
-  final under = below ? spaces(-1) : null;
+  final above = _dotSpaces(heads, 1);
+  final under = below ? _dotSpaces(heads, -1) : null;
   final steps = under != null && under.length >= above.length ? under : above;
   return [for (final step in steps) yOfStep(step)];
 }
+
+/// The spaces of [heads], a head on a line taking the one [toLine] of it.
+Set<int> _dotSpaces(List<HeadPlan> heads, int toLine) => {
+  for (final head in heads) head.step.isOdd ? head.step : head.step + toLine,
+};
 
 /// The drawables of one chord or grace chord against its own slice line,
 /// at one scale, and what later steps read off them.
@@ -1772,22 +1908,23 @@ final class _ChordInk {
 
   factory _ChordInk.of(_Draft draft, EngravingStyle style) {
     final shape = draft.shape;
+    final heads = shape.heads;
     final stemX = shape.stemLeft + shape.stemThickness / 2;
     final stemmed = draft.stemming == _Stemming.drawn;
     final drawables = <Drawable>[
-      for (final (i, head) in shape.heads.indexed)
+      for (var i = 0; i < heads.length; i++)
         glyphAt(
           style.font,
-          head.glyph,
+          heads[i].glyph,
           shape.origins[i],
           scale: shape.scale,
-          owner: draft.headOwner(head),
-          ink: head.ink,
+          owner: draft.headOwner(heads[i]),
+          ink: heads[i].ink,
         ),
       ...draft.ledgers,
-      ...draft.accidentals,
-      ...draft.dots,
-      if (stemmed) ...[
+      ...?draft.accidentals,
+      ...?draft.dots,
+      if (stemmed)
         LineDraw(
           SpPoint(stemX, shape.stemStart),
           SpPoint(stemX, draft.stem.tip),
@@ -1795,9 +1932,8 @@ final class _ChordInk {
           ink: InkRole.stem,
           owner: draft.owner,
         ),
-        ?draft.stem.flag,
-        if (draft.slashed) ?_graceSlash(draft, style.font),
-      ],
+      if (stemmed) ?draft.stem.flag,
+      if (stemmed && draft.slashed) ?_graceSlash(draft, style.font),
       ?draft.stem.strokes,
     ];
 
@@ -1810,7 +1946,7 @@ final class _ChordInk {
     return _ChordInk(
       drawables: drawables,
       headBoxes: {
-        for (final (i, head) in shape.heads.indexed) head.id: shape.boxes[i],
+        for (var i = 0; i < heads.length; i++) heads[i].id: shape.boxes[i],
       },
       headsBox: shape.headsBox,
       left: left,

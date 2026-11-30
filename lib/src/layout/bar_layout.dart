@@ -501,46 +501,77 @@ Map<EventId, PlacedChord> _planEvents(
   EngravingStyle style,
 ) {
   final chords = <EventId, PlacedChord>{};
+  for (final (staff, staffView) in view.staves.indexed) {
+    _planStaff(staffView, staff, times, reach, chords, style);
+  }
+  return chords;
+}
+
+/// Plans the chords of [staffView], staff [staff] of its bar, into [chords],
+/// and widens [reach] to hold them and the rests. A voice alone starts one
+/// chord at a time, so it plans each as it comes.
+void _planStaff(
+  StaffView staffView,
+  int staff,
+  List<Moment> times,
+  List<SliceReach> reach,
+  Map<EventId, PlacedChord> chords,
+  EngravingStyle style,
+) {
   void widen(int slice, SliceReach by) =>
       reach[slice] = widest(reach[slice], by);
-  for (final (staff, staffView) in view.staves.indexed) {
-    final together = <int, List<ChordStart>>{};
-    for (final voice in staffView.voices) {
-      final sides = beamStemSides(voice, staffView);
-      for (final timed in voice.events) {
-        final slice = times.indexOf(timed.onset);
-        final event = timed.event;
-        if (event is ChordEvent) {
-          (together[slice] ??= []).add((
-            timed: timed,
-            chord: event,
-            stem: drawnStemSide(timed, staffView, sides),
-            beamed: sides.containsKey(event.id),
-          ));
-        } else if (staffView.source.measureRepeat case final sign?) {
-          final end = times.length - 1;
-          for (final at in [slice, end]) {
-            widen(at, measureRepeatReach(sign, at, end, style));
-          }
+  void add(ChordPlan plan, int slice) {
+    chords[plan.chord.id] = (plan: plan, slice: slice, staff: staff);
+    widen(slice, plan.reach);
+  }
+
+  final lines = _linesOf(staffView);
+  final together = staffView.voices.length < 2
+      ? null
+      : <int, List<ChordStart>>{};
+  for (final voice in staffView.voices) {
+    final sides = beamStemSides(voice, staffView);
+    for (final timed in voice.events) {
+      final slice = times.indexOf(timed.onset);
+      final event = timed.event;
+      if (event is ChordEvent) {
+        final start = (
+          timed: timed,
+          chord: event,
+          stem: drawnStemSide(timed, staffView, sides),
+          beamed: sides.containsKey(event.id),
+        );
+        if (together == null) {
+          add(
+            planChord(start, staff: staffView, lines: lines, style: style),
+            slice,
+          );
         } else {
-          widen(slice, restReach(event, style));
+          (together[slice] ??= []).add(start);
         }
-      }
-    }
-    for (final MapEntry(key: slice, value: starts) in together.entries) {
-      final plans = planChords(
-        starts,
-        staff: staffView,
-        lines: _linesOf(staffView),
-        style: style,
-      );
-      for (final plan in plans) {
-        chords[plan.chord.id] = (plan: plan, slice: slice, staff: staff);
-        widen(slice, plan.reach);
+      } else if (staffView.source.measureRepeat case final sign?) {
+        final end = times.length - 1;
+        for (final at in [slice, end]) {
+          widen(at, measureRepeatReach(sign, at, end, style));
+        }
+      } else {
+        widen(slice, restReach(event, style));
       }
     }
   }
-  return chords;
+  if (together == null) {
+    return;
+  }
+  for (final MapEntry(key: slice, value: starts) in together.entries) {
+    for (final plan in planChords(
+      starts,
+      staff: staffView,
+      lines: lines,
+      style: style,
+    )) {
+      add(plan, slice);
+    }
+  }
 }
 
 /// The items of every rest of [view], by event, each clear of what the other
@@ -556,54 +587,98 @@ Map<EventId, List<BarItem>> _placeRests(
 ) {
   final rests = <EventId, List<BarItem>>{};
   for (final (staff, staffView) in view.staves.indexed) {
-    final together = <int, List<TimedEvent>>{};
+    final others = <TimedEvent>[];
     final wholeBar = <TimedEvent>[];
     for (final voice in staffView.voices) {
       for (final timed in voice.events) {
         if (timed.event is MeasureRest) {
           wholeBar.add(timed);
         } else if (timed.event is! ChordEvent) {
-          (together[times.indexOf(timed.onset)] ??= []).add(timed);
+          others.add(timed);
         }
       }
     }
-    // A voice alone has nothing beside its rests.
-    final alone = staffView.voices.length < 2;
-    final here = alone || (together.isEmpty && wholeBar.isEmpty)
-        ? const <PlacedChord>[]
-        : [
-            for (final placed in chords.values)
-              if (placed.staff == staff) placed,
-          ];
-    void place(List<TimedEvent> starts, int slice, List<Box> beside) =>
-        rests.addAll(
-          placeRests(
-            starts,
-            slice: slice,
-            staff: staff,
-            voiceCount: staffView.voices.length,
-            lines: _linesOf(staffView),
-            clef: staffView.source.clefAt(starts.first.onset),
-            beside: beside,
-            style: style,
-          ),
-        );
-    for (final MapEntry(key: slice, value: starts) in together.entries) {
-      place(starts, slice, [
-        for (final placed in here)
-          if (placed.slice == slice) ...placed.plan.boxes,
-      ]);
-    }
-    if (wholeBar.isNotEmpty) {
-      place(wholeBar, 0, [
-        for (final placed in here) ...placed.plan.boxes,
-        for (final starts in together.values)
-          for (final timed in starts)
-            for (final item in rests[timed.event.id]!) item.drawable.bounds,
-      ]);
+    if (others.isNotEmpty || wholeBar.isNotEmpty) {
+      _placeStaffRests(
+        rests,
+        staffView,
+        staff: staff,
+        others: others,
+        wholeBar: wholeBar,
+        // A voice alone has nothing beside its rests.
+        chords: staffView.voices.length < 2
+            ? const []
+            : [
+                for (final placed in chords.values)
+                  if (placed.staff == staff) placed,
+              ],
+        times: times,
+        style: style,
+      );
     }
   }
   return rests;
+}
+
+/// Adds to [rests] the items of the rests of [staffView], staff [staff] of
+/// its bar: [others], each clear of the [chords] of its slice, then
+/// [wholeBar], clear of every chord and of [others]. A voice alone starts one
+/// rest at a time.
+void _placeStaffRests(
+  Map<EventId, List<BarItem>> rests,
+  StaffView staffView, {
+  required int staff,
+  required List<TimedEvent> others,
+  required List<TimedEvent> wholeBar,
+  required List<PlacedChord> chords,
+  required List<Moment> times,
+  required EngravingStyle style,
+}) {
+  final lines = _linesOf(staffView);
+  void place(List<TimedEvent> starts, int slice, List<Box> beside) =>
+      rests.addAll(
+        placeRests(
+          starts,
+          slice: slice,
+          staff: staff,
+          voiceCount: staffView.voices.length,
+          lines: lines,
+          clef: staffView.source.clefAt(starts.first.onset),
+          beside: beside,
+          style: style,
+        ),
+      );
+  if (staffView.voices.length < 2) {
+    for (final timed in others) {
+      rests[timed.event.id] = placeRest(
+        timed,
+        slice: times.indexOf(timed.onset),
+        staff: staff,
+        voiceCount: staffView.voices.length,
+        lines: lines,
+        clef: staffView.source.clefAt(timed.onset),
+        style: style,
+      );
+    }
+  } else {
+    final together = <int, List<TimedEvent>>{};
+    for (final timed in others) {
+      (together[times.indexOf(timed.onset)] ??= []).add(timed);
+    }
+    for (final MapEntry(key: slice, value: starts) in together.entries) {
+      place(starts, slice, [
+        for (final placed in chords)
+          if (placed.slice == slice) ...placed.plan.boxes,
+      ]);
+    }
+  }
+  if (wholeBar.isNotEmpty) {
+    place(wholeBar, 0, [
+      for (final placed in chords) ...placed.plan.boxes,
+      for (final timed in others)
+        for (final item in rests[timed.event.id]!) item.drawable.bounds,
+    ]);
+  }
 }
 
 /// The outline of each of [count] staves as its chords and beams draw it.
