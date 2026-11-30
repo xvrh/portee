@@ -1148,6 +1148,18 @@ void main() {
       expect(inSpace, hasLength(2));
       expect(inSpace.first.bounds, inSpace.last.bounds);
     });
+
+    test('a chord the other voice starts clear of is drawn as it is alone', () {
+      final view = barOf(
+        [chordOf(1, 'F#5 A5', value: dottedQuarter)],
+        two: [chordOf(2, 'C4', value: dottedQuarter)],
+      );
+      List<Drawable> drawn(ChordPlan plan) => [
+        for (final item in placeChord(plan, slice: 0, staff: 0)) item.drawable,
+      ];
+
+      expect(drawn(voicesOf(view).first), drawn(planOf(view)));
+    });
   });
 
   group('chords of three voices that start together', () {
