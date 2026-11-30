@@ -172,10 +172,17 @@ final class PlacedBar {
     this.barline = Barline.regular,
     this.repeatStart = false,
     this.repeatEnd,
+    this.pass,
   });
 
   /// Which bar of the score this is.
   final MeasureId measure;
+
+  /// The pass through [measure] this bar is drawn for, counted as
+  /// `PlayedBar.pass` counts it, on a line laid out in play order
+  /// (`SheetLayout.unrolled`). Null on a page, where a bar is drawn once for
+  /// all its passes.
+  final int? pass;
 
   /// x where the bar starts, after the barline before it or at the system's
   /// content start. A bar inside a rest run starts where its share of the
@@ -203,6 +210,11 @@ final class PlacedBar {
 
   /// The end repeat that closes the bar, or null.
   final RepeatEnd? repeatEnd;
+
+  /// Whether this is the bar drawn for pass [pass] through [measure]. A bar
+  /// without a [PlacedBar.pass] is drawn for all of them.
+  bool drawnFor(MeasureId measure, int pass) =>
+      this.measure == measure && (this.pass ?? pass) == pass;
 }
 
 /// Maps time in a bar to x in system space, and back.

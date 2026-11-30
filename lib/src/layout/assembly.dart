@@ -24,12 +24,15 @@ import 'text.dart';
 ///
 /// The plan already fixed the stretch, the staff tops and the height, so this
 /// only places. A pure function of the plan, the style and the text
-/// measurer, which measures the lyric hyphen.
+/// measurer, which measures the lyric hyphen. [passes], on a line laid out in
+/// play order, gives the pass each of the plan's bars is drawn for, which its
+/// placed bar and signs carry.
 SystemLayout assembleSystem(
   SystemPlan plan,
   EngravingStyle style,
-  TextMeasurer text,
-) {
+  TextMeasurer text, {
+  List<int>? passes,
+}) {
   final spec = plan.spec;
   final units = spec.units;
   final tops = plan.staffTops;
@@ -64,14 +67,14 @@ SystemLayout assembleSystem(
   ];
   final edges = <Framed<PlacedEdges>>[];
   final singles = <({BarLayout bar, BarFrame frame})>[];
-  final signatures = _Signatures(staffIds);
-  void drawHead(BarHead head, double x, MeasureId measure) {
+  final signatures = _Signatures(staffIds, units, spec.next, passes);
+  void drawHead(BarHead head, double x, int unit) {
     for (final item in head.items) {
       final drawable = item.drawable
           .shift(x, tops[item.staff])
           .onStaff(staffIds[item.staff]);
       drawables.add(drawable);
-      signatures.add(drawable, item.staff, measure, Moment.zero);
+      signatures.add(drawable, item.staff, unit, Moment.zero);
     }
   }
 
@@ -88,10 +91,9 @@ SystemLayout assembleSystem(
     final heads = unit.first.heads;
     final head = index == 0 ? heads.system : heads.inline.after;
     edges.add((of: (edges: unit.edges, head: head.width), frame: frame));
-    final measure = unit.first.measure;
-    drawHead(head, frame.left, measure);
+    drawHead(head, frame.left, index);
     if (index > 0) {
-      drawHead(heads.inline.before, frames[index - 1].right, measure);
+      drawHead(heads.inline.before, frames[index - 1].right, index);
     }
     switch (unit) {
       case SingleBar(:final bar):
@@ -102,7 +104,7 @@ SystemLayout assembleSystem(
           final drawable = down == 0 ? placed : placed.shift(0, down);
           drawables.add(drawable);
           final at = bar.slices[item.slice].at;
-          signatures.add(drawable, item.staff, measure, at);
+          signatures.add(drawable, item.staff, index, at);
         }
         for (final beam in bar.beams) {
           final staff = frame.staffAt(beam.first.staff);
@@ -125,9 +127,9 @@ SystemLayout assembleSystem(
         );
     }
   }
-  if (spec.next case final next?) {
-    drawHead(courtesy.before, last.right, next.measure);
-    drawHead(courtesy.after, courtesyLeft, next.measure);
+  if (spec.next != null) {
+    drawHead(courtesy.before, last.right, units.length);
+    drawHead(courtesy.after, courtesyLeft, units.length);
   }
   drawables
     ..addAll(
@@ -176,10 +178,7 @@ SystemLayout assembleSystem(
   );
   return SystemLayout(
     drawables: alignChordSymbols(drawables),
-    bars: [
-      for (final (index, unit) in units.indexed)
-        ..._placedBars(unit, frames[index]),
-    ],
+    bars: _placedBarsOf(units, frames, passes),
     staves: [
       for (final (index, staff) in units.first.staves.indexed)
         PlacedStaff(staff: staff.staff, top: tops[index], lines: staff.lines),
@@ -191,14 +190,28 @@ SystemLayout assembleSystem(
 }
 
 /// The clefs, keys, meters and tempo marks of a system as it is assembled,
-/// with one box for each staff, kind and point.
+/// with one box for each staff, kind, point and pass.
 final class _Signatures {
-  _Signatures(this._staves);
+  /// The signs of a system of its units on its staves, followed by the next
+  /// system's first bar, if any. [passes], one for each bar of the units,
+  /// gives the pass each is drawn for on a line laid out in play order.
+  _Signatures(
+    this._staves,
+    this._units,
+    this._next,
+    List<int>? passes,
+  ) : _passes = _unitPasses(_units, passes);
 
   final List<StaffId> _staves;
+  final List<BreakUnit> _units;
+  final BarLayout? _next;
+  final List<int?> _passes;
   final Map<SignatureHit, Box> _boxes = {};
 
-  void add(Drawable drawable, int staff, MeasureId measure, Moment offset) {
+  /// Adds [drawable] when it is a sign, drawn on [staff] for [offset] into
+  /// the first bar of unit [unit], or of the next system when [unit] is the
+  /// unit count.
+  void add(Drawable drawable, int staff, int unit, Moment offset) {
     final kind = switch (drawable.ink) {
       InkRole.clef => SignatureKind.clef,
       InkRole.keySignature => SignatureKind.key,
@@ -211,11 +224,13 @@ final class _Signatures {
     if (kind == null) {
       return;
     }
+    final bar = unit < _units.length ? _units[unit].first : _next!;
     _boxes.update(
       SignatureHit(
         staff: _staves[staff],
         kind: kind,
-        at: ScorePoint(measure, offset),
+        at: ScorePoint(bar.measure, offset),
+        pass: _passes.elementAtOrNull(unit),
       ),
       (box) => box.union(drawable.bounds),
       ifAbsent: () => drawable.bounds,
@@ -316,10 +331,48 @@ List<BarFrame> frameUnits(SystemPlan plan) {
   return frames;
 }
 
-/// The bars of [unit] as the overlays see them. The bars of a rest run
-/// share the run's content evenly, so each still has a place to tap and a
-/// place for the caret, and the first keeps the head.
-List<PlacedBar> _placedBars(BreakUnit unit, BarFrame frame) {
+/// The pass each of [units] is drawn for, its first bar's of [passes], which
+/// has one for each of the units' bars. Null for each without [passes].
+List<int?> _unitPasses(List<BreakUnit> units, List<int>? passes) {
+  final firsts = <int?>[];
+  var bar = 0;
+  for (final unit in units) {
+    firsts.add(passes?[bar]);
+    bar += unit.bars.length;
+  }
+  return firsts;
+}
+
+/// The bars of [units], each in its frame of [frames] and drawn for its pass
+/// of [passes] when there are passes.
+List<PlacedBar> _placedBarsOf(
+  List<BreakUnit> units,
+  List<BarFrame> frames,
+  List<int>? passes,
+) {
+  final placed = <PlacedBar>[];
+  for (final (index, unit) in units.indexed) {
+    final from = placed.length;
+    placed.addAll(
+      _placedBars(
+        unit,
+        frames[index],
+        passes?.sublist(from, from + unit.bars.length),
+      ),
+    );
+  }
+  return placed;
+}
+
+/// The bars of [unit] as the overlays see them, drawn for [passes] when
+/// given. The bars of a rest run share the run's content evenly, so each
+/// still has a place to tap and a place for the caret, and the first keeps
+/// the head.
+List<PlacedBar> _placedBars(
+  BreakUnit unit,
+  BarFrame frame,
+  List<int>? passes,
+) {
   switch (unit) {
     case SingleBar(:final bar):
       return [
@@ -331,6 +384,7 @@ List<PlacedBar> _placedBars(BreakUnit unit, BarFrame frame) {
             for (final (index, slice) in bar.slices.indexed)
               (slice.at, frame.xs[index]),
           ]),
+          pass: passes?.single,
         ),
       ];
     case RestRun(:final bars):
@@ -348,6 +402,7 @@ List<PlacedBar> _placedBars(BreakUnit unit, BarFrame frame) {
               (bar.slices.first.at, at(index)),
               (bar.slices.last.at, at(index + 1)),
             ]),
+            pass: passes?[index],
           ),
       ];
   }
@@ -358,6 +413,7 @@ PlacedBar _placedBar(
   required double left,
   required double right,
   required TimeAxis time,
+  int? pass,
 }) => PlacedBar(
   measure: bar.measure,
   number: bar.number,
@@ -368,6 +424,7 @@ PlacedBar _placedBar(
   barline: bar.edges.end,
   repeatStart: bar.edges.repeatStart,
   repeatEnd: bar.edges.repeatEnd,
+  pass: pass,
 );
 
 /// How far a drawable may pass its band and still count as inside, in

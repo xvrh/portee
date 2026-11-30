@@ -7,6 +7,7 @@ import 'measure.dart';
 import 'pitch.dart';
 import 'refs.dart';
 import 'score.dart';
+import 'seq.dart';
 import 'spanner_ends.dart';
 import 'stable_sort.dart';
 import 'ties.dart';
@@ -16,35 +17,88 @@ import 'voice_walk.dart';
 
 /// The view of bar [index] of [score]. Reads the previous column for printed
 /// changes and tie arrivals, and the next column for tie targets.
-MeasureView buildMeasureView(Score score, int index) {
+MeasureView buildMeasureView(Score score, int index) => _viewOf(
+  score,
+  index,
+  score.measures[index],
+  previous: index > 0 ? index - 1 : null,
+  next: index + 1 < score.measures.length ? index + 1 : null,
+);
+
+/// The view of bar [index] of [score] on a line laid out in play order,
+/// played after the bar at index [previous] and before the bar at index
+/// [next], each null at an end of the line.
+///
+/// Its clef, key and meter changes and the ties across its barlines are read
+/// from those bars, as playback reads them: a tie into a bar that is not the
+/// one written next crosses only from a note that ends its bar
+/// ([tieLinks]). Nothing repeats on the line, so the bar shows no repeat
+/// sign, ending or navigation mark. A final barline the line plays on from
+/// is a double one, and a Fine that ends the line ends it with a final
+/// barline. Where all that leaves the bar as the page has it, the view is
+/// `Score.measureView`.
+MeasureView buildPlayedView(
+  Score score,
+  int index, {
+  required int? previous,
+  required int? next,
+}) {
   final column = score.measures[index];
-  final previous = index > 0 ? score.measures[index - 1] : null;
-  final next = index + 1 < score.measures.length
-      ? score.measures[index + 1]
-      : null;
+  final played = _playedColumn(column, last: next == null);
+  final asWritten =
+      previous == (index > 0 ? index - 1 : null) &&
+      next == (index + 1 < score.measures.length ? index + 1 : null);
+  return asWritten && identical(played, column)
+      ? score.measureView(column.id)
+      : _viewOf(score, index, played, previous: previous, next: next);
+}
+
+/// [column] as a line in play order draws it, where it is the [last] bar of
+/// the line or not.
+MeasureColumn _playedColumn(MeasureColumn column, {required bool last}) {
+  final barline = switch (column.barline) {
+    Barline.finalBar when !last => Barline.doubleBar,
+    _ when last && column.navigation.contains(const Fine()) => Barline.finalBar,
+    final written => written,
+  };
+  if (!column.repeatStart &&
+      column.repeatEnd == null &&
+      column.volta == null &&
+      column.navigation.isEmpty &&
+      barline == column.barline) {
+    return column;
+  }
+  return column.copyWith(
+    barline: barline,
+    repeatStart: false,
+    repeatEnd: () => null,
+    volta: () => null,
+    navigation: const Seq.empty(),
+  );
+}
+
+/// The view of [column], bar [index] of [score], between the bars at index
+/// [previous] and [next].
+MeasureView _viewOf(
+  Score score,
+  int index,
+  MeasureColumn column, {
+  required int? previous,
+  required int? next,
+}) {
+  final before = previous == null ? null : score.measures[previous];
+  final after = next == null ? null : score.measures[next];
   final segments = [
     for (final spanner in score.spannersTouching(column.id))
       _segment(score, column, spanner),
   ];
-  bool samePart(StaffId a, StaffId b) => score.partOf(a) == score.partOf(b);
-  final ties = !startsTies(column)
-      ? const <TieLink>[]
-      : tieLinks(
-          chordsOf(column),
-          column.length,
-          next: next == null ? const [] : chordsOf(next),
-          samePart: samePart,
-        );
-  final arriving = [
-    if (previous != null && startsTies(previous))
-      for (final link in tieLinks(
-        chordsOf(previous),
-        previous.length,
-        next: chordsOf(column),
-        samePart: samePart,
-      ))
-        if (link.crosses) link,
-  ];
+  final ties = _leaving(score, column, after, jumps: next != index + 1);
+  final arriving = _arriving(
+    score,
+    column,
+    before,
+    jumps: previous != index - 1,
+  );
   final staves = [
     for (final part in score.parts)
       if (!part.hidden)
@@ -53,8 +107,8 @@ MeasureView buildMeasureView(Score score, int index) {
             part,
             staff.id,
             column,
-            previous,
-            next,
+            before,
+            after,
             segments,
             ties: [
               for (final link in ties)
@@ -71,11 +125,11 @@ MeasureView buildMeasureView(Score score, int index) {
     column: column,
     index: index,
     number: score.barNumberOf(column.id),
-    meterChanged: previous == null || previous.meter != column.meter,
-    keyChanged: previous == null || previous.key.fifths != column.key.fifths,
-    previousKey: previous?.key,
-    voltaStarts: column.volta != null && previous?.volta != column.volta,
-    voltaEnds: column.volta != null && next?.volta != column.volta,
+    meterChanged: before == null || before.meter != column.meter,
+    keyChanged: before == null || before.key.fifths != column.key.fifths,
+    previousKey: before?.key,
+    voltaStarts: column.volta != null && before?.volta != column.volta,
+    voltaEnds: column.volta != null && after?.volta != column.volta,
     staves: staves,
     spanners: [
       for (final segment in segments)
@@ -83,6 +137,43 @@ MeasureView buildMeasureView(Score score, int index) {
     ],
   );
 }
+
+/// The ties of [column] that leave it, inside it or for [next], the bar
+/// played after it. [jumps] says that [next] is not the bar written after
+/// it.
+List<TieLink> _leaving(
+  Score score,
+  MeasureColumn column,
+  MeasureColumn? next, {
+  required bool jumps,
+}) => !startsTies(column)
+    ? const <TieLink>[]
+    : tieLinks(
+        chordsOf(column),
+        column.length,
+        next: next == null ? const [] : chordsOf(next),
+        samePart: (a, b) => score.partOf(a) == score.partOf(b),
+        jumps: (_) => jumps,
+      );
+
+/// The ties that cross into [column] from [previous], the bar played before
+/// it. [jumps] says that [column] is not the bar written after [previous].
+List<TieLink> _arriving(
+  Score score,
+  MeasureColumn column,
+  MeasureColumn? previous, {
+  required bool jumps,
+}) => [
+  if (previous != null && startsTies(previous))
+    for (final link in tieLinks(
+      chordsOf(previous),
+      previous.length,
+      next: chordsOf(column),
+      samePart: (a, b) => score.partOf(a) == score.partOf(b),
+      jumps: (_) => jumps,
+    ))
+      if (link.crosses) link,
+];
 
 /// The piece of [spanner] in [column]. It ends at `Score.endOf` in the
 /// spanner's last bar and at the bar's end before it.
