@@ -40,12 +40,17 @@ typedef StaffSpec = ({
 StaffSpec staffOf(
   List<VoiceItem> one, {
   List<VoiceItem> two = const [],
+  List<VoiceItem> three = const [],
   Clef clef = Clef.treble,
   int lines = 5,
   Instrument instrument = piano,
 }) => (
   clef: clef,
-  voices: [one, if (two.isNotEmpty) two],
+  voices: [
+    one,
+    if (two.isNotEmpty || three.isNotEmpty) two,
+    if (three.isNotEmpty) three,
+  ],
   lines: lines,
   instrument: instrument,
 );
@@ -124,13 +129,21 @@ MeasureView viewOf(Score score, [int bar = 0]) =>
 MeasureView barOf(
   List<VoiceItem> one, {
   List<VoiceItem> two = const [],
+  List<VoiceItem> three = const [],
   Clef clef = Clef.treble,
   int lines = 5,
   Instrument instrument = piano,
 }) => viewOf(
   scoreOf([
     [
-      staffOf(one, two: two, clef: clef, lines: lines, instrument: instrument),
+      staffOf(
+        one,
+        two: two,
+        three: three,
+        clef: clef,
+        lines: lines,
+        instrument: instrument,
+      ),
     ],
   ]),
 );

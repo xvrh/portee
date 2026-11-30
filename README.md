@@ -20,6 +20,7 @@ One package, `portee`, imported as `package:portee/portee.dart`.
 |---|---|
 | `lib/src/model/` | The score model, the MusicXML import and the timeline |
 | `lib/src/layout/` | The layout: systems, glyphs, spacing, collisions, hit tests |
+| `fonts/` | Bravura, the music font the glyph table is measured from, declared for Flutter as `packages/portee/Bravura` |
 | `test/` | The tests, and the snapshots of every corpus piece |
 | `harness/` | An SVG writer over the layout's drawables, and probes |
 | `tool/check/` | The check against Verovio: 95 pieces, notes, timing, markings, collisions, engraving quality |
@@ -59,8 +60,9 @@ macOS, and the benchmark, quickly, on macOS and Linux arm64.
 
 MIT (`LICENSE`). The engine started as khuur 0.7.0 by Tseku210, MIT; the first
 commit is that release unchanged, so `git diff` from it shows everything changed
-since. The Bravura font and its metadata (Steinberg) are under the SIL Open
-Font License 1.1 (`OFL.txt`, `tool/check/assets/OFL.txt`). The pieces of
+since. The Bravura font (`fonts/Bravura.otf`, shipped unmodified), its
+metadata and the glyph table generated from it (Steinberg) are under the SIL
+Open Font License 1.1 (`fonts/OFL.txt`). The pieces of
 `tool/check/corpus/suite/` are the LilyPond project's MusicXML test suite, as
 shipped in music21: MIT too, under their own copyright
 (`tool/check/corpus/suite/LICENSE`).

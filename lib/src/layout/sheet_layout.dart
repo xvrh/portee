@@ -10,6 +10,8 @@ import 'drawable.dart';
 import 'geometry.dart';
 import 'hit.dart';
 import 'ink.dart';
+import 'pinned_head.dart';
+import 'played_axis.dart';
 import 'signatures.dart';
 import 'style.dart';
 import 'system_layout.dart';
@@ -153,6 +155,7 @@ final class SheetLayout {
   final Breaks _breaks;
   final Map<int, SystemLayout> _memo = {};
   final Map<int, TextDraw> _labels = {};
+  final Map<int, List<PinnedHead>> _pinned = {};
 
   late final Map<MeasureId, int> _systemOfBar = {
     for (final (index, plan) in _breaks.plans.indexed)
@@ -198,6 +201,34 @@ final class SheetLayout {
         ink: InkRole.barNumber,
       );
     });
+  }
+
+  /// The clef and key on each visible staff of system [index] that a view
+  /// whose left edge is at [x], in system space, pins over that edge as the
+  /// line scrolls: those the music right of the head reads in, laid out as
+  /// at a system start from x 0. See [PinnedHead].
+  ///
+  /// [x] changes every frame. The first ask assembles the system and lays
+  /// out a head for each change, and every later ask is a binary search
+  /// that gives the same object from its [PinnedHead.from] to its
+  /// [PinnedHead.to]. Left of 0 gives the first head, and past the
+  /// system's width the last.
+  PinnedHead pinnedHeadIn(int index, double x) {
+    final heads = _pinned.putIfAbsent(
+      index,
+      () => pinnedHeads(systemAt(index), score, style),
+    );
+    var low = 1;
+    var high = heads.length;
+    while (low < high) {
+      final mid = (low + high) >> 1;
+      if (heads[mid].from <= x) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    return heads[low - 1];
   }
 
   /// The system showing bar [measure], or null when the bar is not in the
@@ -430,7 +461,8 @@ final class SheetLayout {
   /// is on another system. When the bar that plays next is the one drawn
   /// next on this system, the playhead runs on from the bar's last onset to
   /// that bar's downbeat instead of to the barline, so it meets each
-  /// downbeat as it sounds rather than jumping across the barline.
+  /// downbeat as it sounds rather than jumping across the barline. On a
+  /// one-line layout, `LineTrack` gives it for every moment and back.
   double? playheadIn(int index, PlaybackPoint point) {
     if (systemOf(point.bar.measure) != index) {
       return null;
@@ -440,16 +472,11 @@ final class SheetLayout {
     if (at < 0) {
       return null;
     }
-    final time = bars[at].time;
-    final following = at + 1 < bars.length ? bars[at + 1] : null;
-    if (following == null || following.measure != point.next?.measure) {
-      return time.xAtWholeNotes(point.offset);
-    }
-    final (end, _) = time.stops.last;
-    return TimeAxis([
-      ...time.stops.take(time.stops.length - 1),
-      (end, following.time.xAtWholeNotes(0)),
-    ]).xAtWholeNotes(point.offset);
+    return playedAxis(
+      bars,
+      at,
+      point.next?.measure,
+    ).xAtWholeNotes(point.offset);
   }
 
   static List<Drawable> _header(

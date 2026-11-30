@@ -74,6 +74,117 @@ void main() {
     }
   });
 
+  test('the line\'s track goes right but at a repeat or jump, and stands '
+      'where the playhead does at every knot and back', () {
+    var leaps = 0;
+    for (final file in _corpus) {
+      final (:score, :layout) = oneLineOf(file.readAsStringSync());
+      final timeline = Timeline(score);
+      final track = LineTrack(layout, timeline);
+      final knots = track.knots;
+      final drawn = layout.systemAt(0).bars;
+      final drawnAfter = {
+        for (var i = 1; i < drawn.length; i++)
+          drawn[i - 1].measure: drawn[i].measure,
+      };
+      final played = timeline.bars;
+
+      expect(knots.first.seconds, 0, reason: file.path);
+      expect(knots.last.seconds, timeline.totalSeconds, reason: file.path);
+      for (final (i, knot) in knots.indexed) {
+        final reason = '${file.path}: knot $i';
+        final point = PlaybackPoint(
+          bar: knot.bar,
+          offset: knot.offset.wholeNotes.toDouble(),
+          next: played.elementAtOrNull(knot.bar.index + 1),
+        );
+        final back = track.secondsAt(knot.x, near: knot.seconds);
+
+        expect(layout.playheadIn(0, point), closeTo(knot.x, 1e-9));
+        expect(back, closeTo(knot.seconds, 1e-9), reason: reason);
+        expect(track.xAt(back), closeTo(knot.x, 1e-9), reason: reason);
+        if (i == 0) {
+          continue;
+        }
+        final before = knots[i - 1];
+        if (knot.seconds > before.seconds) {
+          expect(knot.x, greaterThanOrEqualTo(before.x), reason: reason);
+          final mid = (before.seconds + knot.seconds) / 2;
+          expect(
+            track.xAt(mid),
+            layout.playheadIn(0, timeline.pointAt(mid)!),
+            reason: reason,
+          );
+          expect(
+            track.secondsAt(track.xAt(mid), near: mid),
+            closeTo(mid, 1e-9),
+            reason: reason,
+          );
+          continue;
+        }
+        leaps++;
+        expect(knot.seconds, before.seconds, reason: reason);
+        expect(knot.bar.index, before.bar.index + 1, reason: reason);
+        expect(
+          before.offset.wholeNotes * Fraction(4),
+          before.bar.length,
+          reason: reason,
+        );
+        expect(knot.offset, Moment.zero, reason: reason);
+        expect(
+          drawnAfter[before.bar.measure],
+          isNot(knot.bar.measure),
+          reason: reason,
+        );
+      }
+    }
+    expect(leaps, greaterThan(0));
+  });
+
+  test('the pinned heads tile the line from 0 to its width, each on visible '
+      'staves, and the first draws the line\'s own head from x 0', () {
+    const signs = {InkRole.clef, InkRole.keySignature, InkRole.timeSignature};
+    String place(GlyphDraw draw, double dx) =>
+        '${draw.glyph.name} ${draw.staff} '
+        '${(draw.origin.x + dx).toStringAsFixed(6)} '
+        '${draw.origin.y.toStringAsFixed(6)}';
+    for (final file in _corpus) {
+      final (score: _, :layout) = oneLineOf(file.readAsStringSync());
+      final system = layout.systemAt(0);
+      final first = layout.pinnedHeadIn(0, 0);
+      final reason = file.path;
+      var head = first;
+      while (head.to < system.width) {
+        final next = layout.pinnedHeadIn(0, head.to);
+        expect(next.from, head.to, reason: reason);
+        expect(next.to, greaterThan(next.from), reason: reason);
+        head = next;
+      }
+      for (var x = 0.0; x < system.width; x += 7) {
+        final at = layout.pinnedHeadIn(0, x);
+        expect(at.from <= x && x < at.to, isTrue, reason: '$reason at $x');
+        for (final drawable in at.drawables) {
+          expect(signs, contains(drawable.ink), reason: reason);
+          expect(system.staffOf(drawable.staff!), isNotNull, reason: reason);
+        }
+      }
+      final bar = system.bars.first;
+      expect(
+        [
+          for (final draw in first.drawables.cast<GlyphDraw>())
+            place(draw, bar.left),
+        ]..sort(),
+        [
+          for (final draw in system.drawables.whereType<GlyphDraw>())
+            if (signs.contains(draw.ink) &&
+                draw.bounds.left < bar.time.xAt(Moment.zero))
+              place(draw, 0),
+        ]..sort(),
+        reason: reason,
+      );
+    }
+  });
+
   test('reading a file twice gives the same notes, and every attack names a '
       'drawn head', () {
     for (final file in _corpus) {

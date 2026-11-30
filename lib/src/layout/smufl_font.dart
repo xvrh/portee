@@ -49,6 +49,12 @@ final class SmuflFont {
 
   /// Bravura 1.392, shipped unmodified as the package font
   /// `fonts/Bravura.otf`, with metrics generated from its metadata.
+  ///
+  /// The package declares the font to Flutter, so a Flutter painter asks for
+  /// the family `packages/portee/Bravura` (`fontFamily: 'Bravura'` with
+  /// `package: 'portee'`) and the app bundles no copy of its own. Another
+  /// version of the font would draw glyphs whose boxes are not the ones
+  /// layout spaced and hit-tested.
   static const bravura = SmuflFont(
     family: 'Bravura',
     glyphs: bravuraGlyphs,

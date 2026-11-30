@@ -254,7 +254,8 @@ typedef ChordStart = ({
 /// right to left by descending step, left of every head level with them, and
 /// their dots stand right of every head level with them, in the space of the
 /// head or the next one up. A downstem chord of a staff with two voices or
-/// more takes the next one down.
+/// more takes the next one down. Chords of one value on one stem draw one
+/// flag, and dots in one space are one dot.
 List<ChordPlan> planChords(
   List<ChordStart> starts, {
   required StaffView staff,
@@ -354,7 +355,7 @@ _Draft _draftOf(
     lines: lines,
     flag: _flagOf(chord.value.base, stem),
     tremolo: chord.tremolo,
-    stemming: beamed ? _Stemming.byBeam : _stemmingOf(chord.value.base),
+    stemming: _stemmingOf(chord.value.base, beamed: beamed),
     slashed: false,
     owner: ElementOwner(timed.ref),
     headOwner: (head) => ElementOwner(NoteRef(timed.ref, head.id)),
@@ -410,9 +411,9 @@ List<_ChordInk> _drawChords(
   final offsets = voiceOffsets(
     [
       for (final (i, shape) in shapes.indexed)
-        shape.flagged(_flagBox(shape, starts[i], style)),
+        _withStem(shape, starts[i], style),
     ],
-    room: (i) => _accidentalsRoom(shapes[i], lines: lines, style: style),
+    accidentals: (i) => _ownAccidentals(shapes[i], lines: lines, style: style),
   );
   final drafts = [
     for (final (i, start) in starts.indexed)
@@ -423,6 +424,7 @@ List<_ChordInk> _drawChords(
         style: style,
       ),
   ];
+  _shareFlags(drafts);
   _placeAccidentals(drafts, offsets: offsets, font: style.font);
   _placeDots(drafts, twoVoices: twoVoices, font: style.font);
   return [for (final draft in drafts) _ChordInk.of(draft, style)];
@@ -450,20 +452,65 @@ _ChordInk _inkAlone(
 
 bool _hasAccidental(HeadPlan head) => head.accidental != null;
 
-/// The box of the flag [start] draws, on its [shape] where it stands alone,
-/// or null for none.
-Box? _flagBox(ChordShape shape, ChordStart start, EngravingStyle style) {
+/// [shape] with the stem and the flag [start] draws where it stands alone.
+ChordShape _withStem(ChordShape shape, ChordStart start, EngravingStyle style) {
   final (timed: _, :chord, :stem, :beamed) = start;
-  return beamed || !shape.stemmed
-      ? null
-      : _stemFor(
-          shape,
-          flag: _flagOf(chord.value.base, stem),
-          tremolo: chord.tremolo,
-          stemming: _Stemming.drawn,
-          owner: null,
-          style: style,
-        ).flag?.bounds;
+  final stemming = _stemmingOf(chord.value.base, beamed: beamed);
+  final drawn = _stemFor(
+    shape,
+    flag: stemming == _Stemming.drawn ? _flagOf(chord.value.base, stem) : null,
+    tremolo: chord.tremolo,
+    stemming: stemming,
+    owner: null,
+    style: style,
+  );
+  return shape.withStem(
+    run: _runOf(shape, stemming, drawn.tip),
+    flag: drawn.flag?.bounds,
+  );
+}
+
+/// Gives chords of one value whose stems point one way and meet on one line
+/// one flag, at the furthest tip: the others leave theirs out.
+void _shareFlags(List<_Draft> drafts) {
+  if (drafts.length < 2) {
+    return;
+  }
+  for (final draft in drafts) {
+    final tip = draft.stem.tip;
+    final up = draft.shape.stem == StemSide.up;
+    final beyond = drafts.any(
+      (other) =>
+          other != draft &&
+          other.stem.flag != null &&
+          _joins(draft, other) &&
+          (up ? other.stem.tip <= tip : other.stem.tip >= tip),
+    );
+    if (beyond) {
+      draft.stem = _Stem(
+        far: draft.stem.far,
+        tip: tip,
+        keep: draft.stem.keep,
+        flag: null,
+        strokes: draft.stem.strokes,
+      );
+    }
+  }
+}
+
+/// Whether the drawn stems of [a] and [b] run on one line, for one value, and
+/// meet.
+bool _joins(_Draft a, _Draft b) {
+  final (one, two) = (a._stemRun, b._stemRun);
+  return a.stemming == _Stemming.drawn &&
+      b.stemming == _Stemming.drawn &&
+      a.shape.stem == b.shape.stem &&
+      a.shape.value == b.shape.value &&
+      one != null &&
+      two != null &&
+      (one.left - two.left).abs() < 1e-9 &&
+      one.top <= two.bottom &&
+      two.top <= one.bottom;
 }
 
 /// The grace chords of [start] at their places left of [before].
@@ -1211,8 +1258,9 @@ InkRole _inkOf(Note note, Instrument instrument) {
   return outside ? InkRole.outOfRange : InkRole.notehead;
 }
 
-_Stemming _stemmingOf(DurationBase base) =>
-    base == DurationBase.whole || base == DurationBase.breve
+_Stemming _stemmingOf(DurationBase base, {bool beamed = false}) => beamed
+    ? _Stemming.byBeam
+    : base == DurationBase.whole || base == DurationBase.breve
     ? _Stemming.none
     : _Stemming.drawn;
 
@@ -1258,6 +1306,7 @@ final class ChordShape {
     required this.value,
     required this.beamed,
     required this.scale,
+    this.stemRun,
     this.flag,
   });
 
@@ -1338,7 +1387,10 @@ final class ChordShape {
   /// The size against a full one, below 1 for a grace chord.
   final double scale;
 
-  /// The box of the flag, where it was given one ([flagged]).
+  /// Where the stem runs, where it was given one ([withStem]).
+  final Box? stemRun;
+
+  /// The box of the flag, where it was given one ([withStem]).
   final Box? flag;
 
   /// Whether the value has a stem.
@@ -1367,11 +1419,12 @@ final class ChordShape {
           value: value,
           beamed: beamed,
           scale: scale,
+          stemRun: stemRun?.shift(dx, 0),
           flag: flag?.shift(dx, 0),
         );
 
-  /// This chord with [box] as its flag.
-  ChordShape flagged(Box? box) => ChordShape._(
+  /// This chord with its stem running over [run] and [flag] as its flag.
+  ChordShape withStem({required Box? run, required Box? flag}) => ChordShape._(
     heads: heads,
     origins: origins,
     boxes: boxes,
@@ -1382,7 +1435,8 @@ final class ChordShape {
     value: value,
     beamed: beamed,
     scale: scale,
-    flag: box,
+    stemRun: run,
+    flag: flag,
   );
 }
 
@@ -1444,7 +1498,7 @@ final class _Draft {
   final Owner? owner;
   final Owner? Function(HeadPlan head) headOwner;
   final List<LineDraw> ledgers;
-  final _Stem stem;
+  _Stem stem;
 
   /// The accidentals and dots placed, null before the first.
   List<GlyphDraw>? accidentals;
@@ -1463,23 +1517,33 @@ final class _Draft {
     ?stem.flag?.bounds,
   ];
 
-  /// Where the stem runs, or null without one. A beam decides how far a
-  /// beamed stem goes, so it runs on without end.
-  Box? get _stemRun {
-    if (stemming == _Stemming.none) {
-      return null;
-    }
-    final endless = shape.stem == StemSide.up
-        ? double.negativeInfinity
-        : double.infinity;
-    final end = stemming == _Stemming.byBeam ? endless : stem.tip;
-    return Box(
-      shape.stemLeft,
-      math.min(shape.stemStart, end),
-      shape.stemLeft + shape.stemThickness,
-      math.max(shape.stemStart, end),
-    );
+  /// What another chord's dots must not be drawn over: [solid] and the
+  /// accidentals.
+  Iterable<Box> get inked => [
+    ...solid,
+    for (final accidental in accidentals ?? const <GlyphDraw>[])
+      accidental.bounds,
+  ];
+
+  Box? get _stemRun => _runOf(shape, stemming, stem.tip);
+}
+
+/// Where the stem of [shape] runs to [tip], or null without one. A beam
+/// decides how far a beamed stem goes, so it runs on without end.
+Box? _runOf(ChordShape shape, _Stemming stemming, double tip) {
+  if (stemming == _Stemming.none) {
+    return null;
   }
+  final endless = shape.stem == StemSide.up
+      ? double.negativeInfinity
+      : double.infinity;
+  final end = stemming == _Stemming.byBeam ? endless : tip;
+  return Box(
+    shape.stemLeft,
+    math.min(shape.stemStart, end),
+    shape.stemLeft + shape.stemThickness,
+    math.max(shape.stemStart, end),
+  );
 }
 
 /// The ledger lines of [shape], each spanning the heads on it or beyond it. A
@@ -1707,9 +1771,10 @@ List<_AccidentalColumn> _accidentalColumns(
   return columns;
 }
 
-/// The room the accidentals of [shape] take between its heads and a head
-/// left of them, clear of both and of its ledger lines, or 0 without any.
-double _accidentalsRoom(
+/// The accidentals of [shape] stacked against its own heads alone: the room
+/// they take between its heads and a head left of them, clear of both and of
+/// its ledger lines, and their boxes. No room and no boxes without any.
+OwnAccidentals _ownAccidentals(
   ChordShape shape, {
   required int lines,
   required EngravingStyle style,
@@ -1717,14 +1782,23 @@ double _accidentalsRoom(
   final signs = <_Sign>[];
   _addSigns(signs, shape, 0);
   if (signs.isEmpty) {
-    return 0;
+    return (room: 0, boxes: const []);
   }
-  final columns = _accidentalColumns(signs, shape.scale, style.font);
+  final font = style.font;
+  final scale = shape.scale;
+  final columns = _accidentalColumns(signs, scale, font);
   final ledgers = _ledgerLines(shape, lines: lines, owner: null, style: style);
-  final gap = _accidentalGap * shape.scale;
-  return columns.fold(
-    gap + shape.left - _leftOfLedgers(shape, ledgers),
-    (room, column) => room + column.width + gap,
+  final left = _leftOfLedgers(shape, ledgers);
+  final gap = _accidentalGap * scale;
+  return (
+    room: columns.fold(
+      gap + shape.left - left,
+      (room, column) => room + column.width + gap,
+    ),
+    boxes: [
+      for (final (sign: _, :glyph, :at) in _stacked(columns, left, scale, font))
+        font[glyph].box.scaled(scale).shift(at.x, at.y),
+    ],
   );
 }
 
@@ -1734,14 +1808,21 @@ double _leftOfLedgers(ChordShape shape, List<LineDraw> ledgers) => ledgers.fold(
   (left, line) => math.min(left, line.from.x),
 );
 
-/// Gives [drafts] their accidentals: those of chords that share columns left
-/// of what [_leftOf] says they clear, and those of a draft whose offset says
-/// it has its own, left of its own heads.
+/// Gives [drafts] their accidentals: those of a draft whose offset says it
+/// has its own, left of its own heads, and those of chords that share
+/// columns left of what [_leftOf] says they clear.
 void _placeAccidentals(
   List<_Draft> drafts, {
   required List<VoiceOffset> offsets,
   required SmuflFont font,
 }) {
+  for (var i = 0; i < drafts.length; i++) {
+    if (offsets[i].ownAccidentals) {
+      final signs = <_Sign>[];
+      _addSigns(signs, drafts[i].shape, i);
+      _stackAccidentals(drafts, signs, left: drafts[i].headsLeft, font: font);
+    }
+  }
   final shared = <_Sign>[];
   for (var i = 0; i < drafts.length; i++) {
     if (!offsets[i].ownAccidentals) {
@@ -1752,17 +1833,10 @@ void _placeAccidentals(
     final left = _leftOf(drafts, shared, font);
     _stackAccidentals(drafts, shared, left: left, font: font);
   }
-  for (var i = 0; i < drafts.length; i++) {
-    if (offsets[i].ownAccidentals) {
-      final signs = <_Sign>[];
-      _addSigns(signs, drafts[i].shape, i);
-      _stackAccidentals(drafts, signs, left: drafts[i].headsLeft, font: font);
-    }
-  }
 }
 
 /// The edge [signs] stand left of: the heads and ledger lines of their own
-/// chords, and what is [_Draft.solid] in any of [drafts] level with them.
+/// chords, and what is [_Draft.inked] in any of [drafts] level with them.
 double _leftOf(List<_Draft> drafts, List<_Sign> signs, SmuflFont font) {
   var left = double.infinity;
   var top = double.infinity;
@@ -1780,7 +1854,7 @@ double _leftOf(List<_Draft> drafts, List<_Sign> signs, SmuflFont font) {
     return left;
   }
   for (final draft in drafts) {
-    for (final box in draft.solid) {
+    for (final box in draft.inked) {
       if (box.top < bottom && box.bottom > top) {
         left = math.min(left, box.left);
       }
@@ -1801,78 +1875,176 @@ void _stackAccidentals(
     return;
   }
   final scale = drafts.first.shape.scale;
+  final columns = _accidentalColumns(signs, scale, font);
+  for (final (:sign, :glyph, :at) in _stacked(columns, left, scale, font)) {
+    final draft = drafts[sign.chord];
+    (draft.accidentals ??= []).add(
+      glyphAt(
+        font,
+        glyph,
+        at,
+        ink: InkRole.accidental,
+        scale: scale,
+        owner: draft.headOwner(sign.head),
+      ),
+    );
+  }
+}
+
+/// Where each glyph of [columns] stands, the first column right against
+/// [left] past the accidental gap and each next one left of it.
+List<({_Sign sign, Glyph glyph, SpPoint at})> _stacked(
+  List<_AccidentalColumn> columns,
+  double left,
+  double scale,
+  SmuflFont font,
+) {
+  final glyphs = <({_Sign sign, Glyph glyph, SpPoint at})>[];
   var edge = left - _accidentalGap * scale;
-  for (final column in _accidentalColumns(signs, scale, font)) {
+  for (final column in columns) {
     for (final (:sign, :y, top: _, bottom: _) in column.entries) {
-      final draft = drafts[sign.chord];
       var x = edge;
       for (final glyph in sign.run.reversed) {
         final box = font[glyph].box.scaled(scale);
         x -= box.right;
-        (draft.accidentals ??= []).add(
-          glyphAt(
-            font,
-            glyph,
-            SpPoint(x, y),
-            ink: InkRole.accidental,
-            scale: scale,
-            owner: draft.headOwner(sign.head),
-          ),
-        );
+        glyphs.add((sign: sign, glyph: glyph, at: SpPoint(x, y)));
         x += box.left;
       }
     }
     edge -= column.width + _accidentalGap * scale;
   }
+  return glyphs;
 }
 
-/// Gives [drafts] their dots, right of their own heads, and past the head of
-/// another chord or a flag that reaches the dot's row.
+/// Gives [drafts] their dots, right of their own heads, past the head of
+/// another chord or a flag that reaches the dot's row, and past another chord
+/// whose ink a dot would be drawn over. Dots in one space, and those of
+/// chords on one stem, stand at one x.
 void _placeDots(
   List<_Draft> drafts, {
   required bool twoVoices,
   required SmuflFont font,
 }) {
-  for (final draft in drafts) {
+  final dotted = [
+    for (final draft in drafts)
+      if (draft.shape.value.dots > 0) draft,
+  ];
+  if (dotted.isEmpty) {
+    return;
+  }
+  final rows = [
+    for (final draft in dotted)
+      _dotRows(draft.shape.heads, below: _dotsBelow(draft, drafts, twoVoices)),
+  ];
+  final from = [
+    for (final (i, draft) in dotted.indexed)
+      _dotsBeside(draft, rows[i], drafts, font),
+  ];
+  for (var moved = drafts.length > 1; moved;) {
+    moved = false;
+    for (final (i, draft) in dotted.indexed) {
+      var x = _dotsPast(draft, rows[i], from[i], drafts, font);
+      for (final (j, other) in dotted.indexed) {
+        if (rows[j].any(rows[i].contains) || _joins(draft, other)) {
+          x = math.max(x, from[j]);
+        }
+      }
+      if (x > from[i]) {
+        from[i] = x;
+        moved = true;
+      }
+    }
+  }
+  for (final (i, draft) in dotted.indexed) {
     final shape = draft.shape;
-    if (shape.value.dots == 0) {
-      continue;
-    }
-    // A head two voices share has one dot, so both put it in one space.
-    final below =
-        twoVoices &&
-        shape.stem == StemSide.down &&
-        (drafts.length == 1 ||
-            !drafts.any(
-              (other) => other != draft && sharesHead(shape, other.shape),
-            ));
     final dot = font[Glyph.augmentationDot].box.scaled(shape.scale);
-    final rows = _dotRows(shape.heads, below: below);
-    var from = shape.right;
-    for (final other in drafts) {
-      // A head a space or less from a row is beside its dot.
-      if (other != draft &&
-          other.shape.heads.any(
-            (head) => rows.any((y) => (yOfStep(head.step) - y).abs() <= 1),
-          )) {
-        from = math.max(from, other.shape.right);
-      }
-      final flag = other.stem.flag?.bounds;
-      if (flag != null &&
-          rows.any(
-            (y) => y + dot.top < flag.bottom && y + dot.bottom > flag.top,
-          )) {
-        from = math.max(from, flag.right);
-      }
-    }
-    for (final y in rows) {
-      for (var i = 0; i < shape.value.dots; i++) {
+    for (final y in rows[i]) {
+      for (var k = 0; k < shape.value.dots; k++) {
         (draft.dots ??= []).add(
-          _dot(dot, from, i, y, shape.scale, draft.owner),
+          _dot(dot, from[i], k, y, shape.scale, draft.owner),
         );
       }
     }
   }
+}
+
+/// Whether the dots of [draft] take the space under a head on a line: those
+/// of a downstem chord of a staff with two voices or more, unless it writes
+/// a head with another chord, which has one dot for both.
+bool _dotsBelow(_Draft draft, List<_Draft> drafts, bool twoVoices) =>
+    twoVoices &&
+    draft.shape.stem == StemSide.down &&
+    (drafts.length == 1 ||
+        !drafts.any(
+          (other) => other != draft && sharesHead(draft.shape, other.shape),
+        ));
+
+/// Where the dots of [draft] in [rows] start from: right of its heads, of
+/// the heads of another chord a space or less from a row, and of a flag that
+/// reaches a row.
+double _dotsBeside(
+  _Draft draft,
+  List<double> rows,
+  List<_Draft> drafts,
+  SmuflFont font,
+) {
+  final dot = font[Glyph.augmentationDot].box.scaled(draft.shape.scale);
+  var from = draft.shape.right;
+  for (final other in drafts) {
+    if (other != draft &&
+        other.shape.heads.any(
+          (head) => rows.any((y) => (yOfStep(head.step) - y).abs() <= 1),
+        )) {
+      from = math.max(from, other.shape.right);
+    }
+    final flag = other.stem.flag?.bounds;
+    if (flag != null &&
+        rows.any(
+          (y) => y + dot.top < flag.bottom && y + dot.bottom > flag.top,
+        )) {
+      from = math.max(from, flag.right);
+    }
+  }
+  return from;
+}
+
+/// [from], or past the heads and the ink of another chord of [drafts] that a
+/// dot of [draft] in [rows] after [from] would be drawn over.
+double _dotsPast(
+  _Draft draft,
+  List<double> rows,
+  double from,
+  List<_Draft> drafts,
+  SmuflFont font,
+) {
+  if (drafts.length == 1) {
+    return from;
+  }
+  final shape = draft.shape;
+  final dot = font[Glyph.augmentationDot].box.scaled(shape.scale);
+  final dots = [
+    for (final y in rows)
+      for (var k = 0; k < shape.value.dots; k++)
+        _dot(dot, from, k, y, shape.scale, null).bounds,
+  ];
+  var past = from;
+  for (final other in drafts) {
+    if (other == draft) {
+      continue;
+    }
+    for (final box in other.inked) {
+      if (dots.any(
+        (dot) =>
+            dot.left < box.right &&
+            box.left < dot.right &&
+            dot.top < box.bottom &&
+            box.top < dot.bottom,
+      )) {
+        past = math.max(past, math.max(box.right, other.shape.right));
+      }
+    }
+  }
+  return past;
 }
 
 /// The y of each row of dots of [heads]: the head's space, or for a head on

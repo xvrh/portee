@@ -32,6 +32,7 @@ void main() {
       justify: false,
       justifyLastSystemFrom: 0.5,
       barNumbers: false,
+      partNames: false,
       quarterTones: QuarterToneGlyphs.gouldArrows,
       stringNumbers: StringNumbers.roman,
       chordSymbols: ChordSymbolSpelling.written,
@@ -82,6 +83,10 @@ void main() {
       'barNumbers': (
         (s) => s.barNumbers,
         base.copyWith(barNumbers: standard.barNumbers),
+      ),
+      'partNames': (
+        (s) => s.partNames,
+        base.copyWith(partNames: standard.partNames),
       ),
       'quarterTones': (
         (s) => s.quarterTones,
@@ -139,6 +144,7 @@ void main() {
       'justify': const EngravingStyle(justify: false),
       'justifyLastSystemFrom': const EngravingStyle(justifyLastSystemFrom: 0.5),
       'barNumbers': const EngravingStyle(barNumbers: false),
+      'partNames': const EngravingStyle(partNames: false),
       'quarterTones': const EngravingStyle(
         quarterTones: QuarterToneGlyphs.gouldArrows,
       ),
