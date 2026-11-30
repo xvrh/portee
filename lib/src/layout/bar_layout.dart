@@ -459,16 +459,18 @@ BarLayout layoutBar(
   );
 }
 
-/// [view] without the directions and the spanners of the kinds `style.omit`
-/// holds, and [view] itself when it holds no kind. The marks an event
-/// carries are left out where they are read.
+/// [view] without the tempo marks, the directions and the spanners of the
+/// kinds `style.omit` holds, and [view] itself when it holds no kind. The
+/// marks an event carries are left out where they are read.
 MeasureView _shownView(MeasureView view, EngravingStyle style) {
   if (style.omit.isEmpty) {
     return view;
   }
   bool shown(MarkKind? kind) => kind == null || style.laysOut(kind);
   return MeasureView(
-    column: view.column,
+    column: shown(MarkKind.tempos) || view.column.tempos.isEmpty
+        ? view.column
+        : view.column.copyWith(tempos: const Seq.empty()),
     index: view.index,
     number: view.number,
     meterChanged: view.meterChanged,
@@ -518,12 +520,8 @@ MarkKind _directionKind(StaffDirection direction) => switch (direction) {
 /// leaves out.
 MarkKind? _spannerMarkKind(SpannerKind kind) => switch (kind) {
   Hairpin() => MarkKind.dynamics,
-  Slur() ||
-  OctaveLine() ||
-  TrillLine() ||
-  TempoLine() ||
-  PedalLine() ||
-  Glissando() => null,
+  TempoLine() => MarkKind.tempos,
+  Slur() || OctaveLine() || TrillLine() || PedalLine() || Glissando() => null,
 };
 
 /// Adds the items of every chord, rest and measure-repeat sign of [view] to

@@ -766,6 +766,17 @@ final class RemoveMarks implements Change {
       ]),
     ),
     MarkKind.textDirections => _withoutDirections<TextMark>(score),
+    MarkKind.tempos =>
+      _columns(
+        score,
+        (_) => true,
+        (column) => column.copyWith(tempos: const Seq.empty()),
+      ).copyWith(
+        spanners: Seq([
+          for (final spanner in score.spanners)
+            if (spanner.kind is! TempoLine) spanner,
+        ]),
+      ),
     MarkKind.fingerings => _events(
       score,
       (event) => event is ChordEvent

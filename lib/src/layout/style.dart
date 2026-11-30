@@ -284,6 +284,10 @@ enum MarkKind {
   /// Every `TextMark`.
   textDirections,
 
+  /// Every `TempoMark`, its words and its metronome mark, and every
+  /// `TempoLine` with its dashed line. Playback still follows them.
+  tempos,
+
   /// Every `PitchedNote.fingering`.
   fingerings,
 
